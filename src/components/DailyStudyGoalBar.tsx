@@ -73,6 +73,7 @@ interface DailyStudyGoalBarProps {
   snapshot: DailyStudyGoalSnapshot;
   targetGrade?: number;
   recentDeltaMinutes: number | null;
+  externalStartSignal?: number;
   onSnapshotUpdated: (next: DailyStudyGoalSnapshot) => void;
   onStreakUpdated?: (nextStreakDays: number) => void;
   onGoalUpdated?: () => Promise<void> | void;
@@ -97,6 +98,7 @@ function formatActivityTime(iso: string): string {
 export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
   snapshot,
   recentDeltaMinutes,
+  externalStartSignal = 0,
   onSnapshotUpdated,
   onStreakUpdated,
   onGoalUpdated,
@@ -135,6 +137,14 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
     }, 1000);
     return () => window.clearInterval(interval);
   }, [timerRunning]);
+
+  useEffect(() => {
+    if (externalStartSignal > 0) {
+      setShowLogPanel(false);
+      setTimerLabel('Evening Catch-Up Session');
+      setTimerRunning(true);
+    }
+  }, [externalStartSignal]);
 
   const goalType: DailyStudyGoalType = snapshot.goalType ?? 'TIME';
   const isExerciseMode = goalType === 'EXERCISES';
@@ -299,7 +309,10 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
   const threeQuarterMark = Math.round((isExerciseMode ? targetExercises : dailyGoal) * 0.75);
 
   return (
-    <div className="rounded-xl bg-surface-container-low/80 p-5 flex flex-col gap-4 relative z-10">
+    <div
+      id="daily-study-goal-card"
+      className="rounded-xl bg-surface-container-low/80 p-5 flex flex-col gap-4 relative z-10 scroll-mt-24"
+    >
       {/* Header Row */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex flex-col gap-1">

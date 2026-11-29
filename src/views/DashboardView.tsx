@@ -37,6 +37,7 @@ import {
   DailyStudyGoalBar,
   DailyStudyGoalSnapshot,
 } from '../components/DailyStudyGoalBar';
+import { DailyGoalReminderToast } from '../components/DailyGoalReminderToast';
 import { subscribeStudyProgressUpdated } from '../lib/studyProgressEvents';
 import {
   fetchDailyStudyGoalSnapshot,
@@ -281,6 +282,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return () => window.clearTimeout(timer);
   }, [celebratingMilestone, celebrationKey]);
 
+  const [quickStartSessionSignal, setQuickStartSessionSignal] = useState(0);
+
+  const handleStartQuickSessionFromToast = useCallback(() => {
+    setQuickStartSessionSignal((prev) => prev + 1);
+    const goalCard = document.getElementById('daily-study-goal-card');
+    if (goalCard) {
+      goalCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, []);
+
   const handleReplayCelebration = useCallback(() => {
     if (!reachedMilestone) return;
     setCelebratingMilestone(reachedMilestone);
@@ -468,6 +479,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           snapshot={activeDailyGoalSnapshot}
           targetGrade={profile.targetGrade}
           recentDeltaMinutes={recentDeltaMinutes}
+          externalStartSignal={quickStartSessionSignal}
           onSnapshotUpdated={applyDailyGoalSnapshot}
           onStreakUpdated={(nextStreakDays) => {
             setData((prev) =>
@@ -886,6 +898,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </section>
         </div>
       </div>
+
+      {/* Subtle End-of-Day Daily Goal Pace Reminder Toast */}
+      <DailyGoalReminderToast
+        snapshot={activeDailyGoalSnapshot}
+        studentKey={profile.email}
+        loading={loading}
+        onStartStudySession={handleStartQuickSessionFromToast}
+        onStartExercisePractice={onStartSimulator}
+      />
     </div>
   );
 };
