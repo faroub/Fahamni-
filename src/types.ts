@@ -7,7 +7,12 @@ export type PageId =
   | 'active-exam'
   | 'my-learning'
   | 'my-progress'
-  | 'profile-settings';
+  | 'profile-settings'
+  | 'admin-dashboard';
+
+export type UserRole = 'STUDENT' | 'ADMIN';
+export type EducationLevel = 'BEM' | 'BAC' | 'UNIVERSITY';
+export type PlanTier = 'FREE' | 'STUDENT_PRO' | 'PREMIUM';
 
 export type UiLang = 'ar' | 'fr' | 'en';
 
@@ -194,6 +199,14 @@ export interface StudentProfile {
     ebbinghausReminders: boolean;
     wilayaRankings: boolean;
   };
+  role?: UserRole;
+  educationLevel?: EducationLevel;
+  academicYear?: string;
+  dailyGoalMinutes?: number;
+  studyStreakDays?: number;
+  planTier?: PlanTier;
+  onboardingCompleted?: boolean;
+  avatarUrl?: string;
 }
 
 export interface SimulationConfig {

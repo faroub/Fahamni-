@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Award,
+  AlertCircle,
   BarChart3,
   Bot,
   Calendar,
@@ -13,21 +13,21 @@ import {
   Hourglass,
   Landmark,
   Lightbulb,
+  Loader2,
   Play,
   PlayCircle,
+  RefreshCw,
   Route,
   SearchCheck,
   Sparkles,
   Terminal,
-  Timer,
   Verified,
-  Wand2,
-  AlertTriangle,
   Zap,
   Brain,
 } from 'lucide-react';
 import { PageId, StudentProfile } from '../types';
 import { MathText } from '../components/MathText';
+import { apiFetch } from '../lib/api';
 
 interface DashboardViewProps {
   profile: StudentProfile;
@@ -38,6 +38,61 @@ interface DashboardViewProps {
   onStartSimulator: () => void;
 }
 
+interface DashboardPayload {
+  stats: {
+    studyStreakDays: number;
+    dailyGoalMinutes: number;
+    studyMinutesLogged: number;
+    examsPublishedTotal: number;
+    examsViewedCount: number;
+    examsMasteredCount: number;
+    favoritesCount: number;
+    aiConversationsCount: number;
+    quizAttemptsCount: number;
+    avgAccuracyPercent: number;
+  };
+  recommendedLessons: {
+    courseId: number;
+    slug: string;
+    title: string;
+    arabicTitle: string;
+    description: string;
+    subjectName: string;
+    coefficient: number;
+    estimatedMinutes: number;
+    lessonsCount: number;
+    completedCount: number;
+    progressPercent: number;
+    nextLessonTitle: string;
+    sampleFormula: string;
+  }[];
+  recentlyViewedExams: {
+    id: number;
+    slug: string;
+    title: string;
+    program: string;
+    year: number;
+    subjectName: string;
+    status: string;
+    masteryPercent: number;
+    isHistory: boolean;
+  }[];
+  subjectMastery: {
+    subjectId: number;
+    name: string;
+    arabicName: string;
+    coefficient: number;
+    masteryPercent: number;
+    colorToken: string;
+  }[];
+  upcomingExams: {
+    title: string;
+    dateLabel: string;
+    daysLeft: number;
+    badge: string;
+  }[];
+}
+
 export const DashboardView: React.FC<DashboardViewProps> = ({
   profile,
   onNavigate,
@@ -46,36 +101,101 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenUpgrade,
   onStartSimulator,
 }) => {
+  const [data, setData] = useState<DashboardPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchDashboard = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await apiFetch('/api/dashboard');
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.error || 'Unable to load dashboard telemetry.');
+      }
+      setData(json as DashboardPayload);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load dashboard.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchDashboard();
+  }, [fetchDashboard]);
+
+  const firstName = profile.fullName.split(' ')[0] || 'Student';
+  const arabicFirst = profile.arabicName ? profile.arabicName.split(' ')[0] : firstName;
+  const levelLabel = profile.educationLevel || 'BAC';
+  const dailyGoal = data?.stats.dailyGoalMinutes ?? profile.dailyGoalMinutes ?? 90;
+  const loggedMinutes = data?.stats.studyMinutesLogged ?? 0;
+  const goalPct = Math.min(100, Math.round((loggedMinutes / Math.max(1, dailyGoal)) * 100));
+  const remainingMins = Math.max(0, dailyGoal - loggedMinutes);
+  const nextMilestone = data?.upcomingExams[0] ?? {
+    title: 'Baccalauréat Officiel (ONEC)',
+    dateLabel: 'Juin 2026',
+    daysLeft: 84,
+    badge: levelLabel,
+  };
+
   return (
     <div className="px-6 lg:px-12 py-8 flex flex-col gap-8 max-w-[1520px] mx-auto w-full">
+      {error && (
+        <div
+          role="alert"
+          className="p-4 rounded-2xl bg-error-container text-on-error-container text-xs font-medium flex items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={fetchDashboard}
+            className="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Retry</span>
+          </button>
+        </div>
+      )}
+
       {/* TOP SECTION: Welcome Banner & Diagnostic Metrics */}
       <section className="relative overflow-hidden rounded-2xl bg-surface-container-lowest shadow-sm p-6 lg:p-8 flex flex-col gap-6">
-        <div className="absolute -right-24 -top-24 w-96 h-96 rounded-full bg-surface-container-high/40 blur-3xl pointer-events-none" />
-        <div className="absolute right-1/3 -bottom-20 w-72 h-72 rounded-full bg-secondary-container/30 blur-2xl pointer-events-none" />
+        <div className="absolute -end-24 -top-24 w-96 h-96 rounded-full bg-surface-container-high/40 blur-3xl pointer-events-none" />
+        <div className="absolute end-1/3 -bottom-20 w-72 h-72 rounded-full bg-secondary-container/30 blur-2xl pointer-events-none" />
 
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-6 relative z-10">
           <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary text-on-primary text-[11px] font-bold uppercase tracking-wider">
-                <span className="w-1.5 h-1.5 rounded-full bg-secondary-fixed" />
-                BAC 2025 SESSION
+            <div className="flex flex-wrap items-center gap-2.5 text-xs text-on-surface-variant">
+              <span className="font-bold text-primary uppercase tracking-wider">
+                {levelLabel} · {profile.academicYear || '3AS'}
               </span>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-high text-on-surface text-[11px] font-semibold">
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1.5 font-semibold text-on-surface">
                 <Landmark className="w-3.5 h-3.5 text-primary" />
-                {profile.branch} • {profile.lycee.split('(')[0].trim()}
+                {profile.branch} · {profile.lycee.split('(')[0].trim()}
               </span>
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-bold font-code-formula">
-                ID: {profile.matricule}
-              </span>
+              {profile.matricule && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-code-formula text-secondary font-bold">
+                    {profile.matricule}
+                  </span>
+                </>
+              )}
             </div>
-            <h1 className="font-display-heading text-2xl sm:text-3xl font-bold text-on-surface tracking-tight mt-1">
-              <span className="font-arabic text-primary font-bold">مرحباً أمين!</span> Bonjour{' '}
-              {profile.fullName.split(' ')[0]} — Ready to conquer your BAC goals today?
+
+            <h1 className="font-display-heading text-2xl sm:text-3xl font-bold text-on-surface tracking-tight mt-1 text-balance">
+              <span className="font-arabic text-primary font-bold">مرحباً {arabicFirst}!</span>{' '}
+              Bonjour {firstName} — Ready to reach {profile.targetGrade.toFixed(1)}/20?
             </h1>
             <p className="text-sm sm:text-[15px] text-on-surface-variant max-w-3xl leading-relaxed">
-              Autonomous neural synthesis initialized. Your personalized revision trajectory for today prioritizes{' '}
-              <strong className="text-on-surface font-semibold">Analyse Mathématique</strong> and{' '}
-              <strong className="text-on-surface font-semibold">Génétique Moléculaire</strong>.
+              Your AI-only academic studio is synced with your{' '}
+              <strong className="text-on-surface font-semibold">{profile.branch}</strong> curriculum in{' '}
+              <strong className="text-on-surface font-semibold">{profile.wilaya}</strong>. Study directly with Gemini AI, official exam papers, and adaptive drills.
             </p>
           </div>
 
@@ -85,21 +205,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
             <div className="flex flex-col">
               <span className="text-[11px] text-on-surface-variant uppercase tracking-wider font-semibold">
-                National Exam Clock
+                {nextMilestone.title}
               </span>
               <div className="flex items-baseline gap-1.5">
-                <span className="font-code-formula text-2xl font-bold text-primary">84</span>
+                <span className="font-code-formula text-2xl font-bold text-primary">
+                  {nextMilestone.daysLeft}
+                </span>
                 <span className="text-sm font-medium text-on-surface">Days Left</span>
-                <span className="text-xs text-on-surface-variant">/ Juin 2025</span>
+                <span className="text-xs text-on-surface-variant">/ {nextMilestone.dateLabel}</span>
               </div>
               <span className="text-[11px] text-secondary font-semibold">
-                Official ONEC Schedule Sync active
+                Algerian Official Calendar · {nextMilestone.badge}
               </span>
             </div>
           </div>
         </div>
 
-        {/* Quick Metrics Bar */}
+        {/* Live PostgreSQL Metrics Bar */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 relative z-10">
           <div className="flex items-center gap-4 p-4 rounded-xl bg-surface-container-low/70">
             <div className="flex items-center justify-center w-12 h-12 rounded-full bg-tertiary-fixed text-on-tertiary-fixed shadow-xs shrink-0">
@@ -107,13 +229,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
             <div className="flex flex-col">
               <div className="flex items-center gap-2">
-                <span className="text-base font-bold text-on-surface">14 Days Streak!</span>
-                <span className="px-2 py-0.5 rounded bg-tertiary/10 text-tertiary text-[10px] font-bold">
-                  TOP 5%
+                <span className="text-base font-bold text-on-surface font-code-formula">
+                  {data?.stats.studyStreakDays ?? profile.studyStreakDays ?? 1} Days Streak
                 </span>
               </div>
               <span className="text-xs text-on-surface-variant">
-                High-frequency study pace in Wilaya d&apos;Alger
+                {profile.wilaya} · Target {profile.targetGrade}/20
               </span>
             </div>
           </div>
@@ -134,23 +255,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
                     fill="none"
                     stroke="currentColor"
-                    strokeDasharray="75, 100"
+                    strokeDasharray={`${goalPct}, 100`}
                     strokeLinecap="round"
                     strokeWidth="3.5"
                   />
                 </svg>
-                <span className="absolute font-code-formula text-[11px] font-bold text-primary">75%</span>
+                <span className="absolute font-code-formula text-[11px] font-bold text-primary">
+                  {goalPct}%
+                </span>
               </div>
               <div className="flex flex-col">
                 <span className="text-[11px] text-on-surface-variant uppercase font-semibold">
-                  Daily Goal (AI Pacing)
+                  Daily Learning Goal
                 </span>
-                <span className="text-base font-bold text-on-surface">
-                  2h 15m <span className="text-xs text-on-surface-variant font-normal">/ 3h 00m</span>
+                <span className="text-base font-bold text-on-surface font-code-formula">
+                  {loggedMinutes}m{' '}
+                  <span className="text-xs text-on-surface-variant font-normal">/ {dailyGoal}m</span>
                 </span>
               </div>
             </div>
-            <span className="text-xs text-secondary font-semibold whitespace-nowrap">45m to goal</span>
+            <span className="text-xs text-secondary font-semibold whitespace-nowrap font-code-formula">
+              {remainingMins === 0 ? 'Goal reached' : `${remainingMins}m left`}
+            </span>
           </div>
 
           <div className="flex items-center gap-4 p-4 rounded-xl bg-surface-container-low/70">
@@ -158,12 +284,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <Verified className="w-6 h-6" />
             </div>
             <div className="flex flex-col">
-              <div className="flex items-center gap-1.5">
-                <span className="text-base font-bold text-on-surface">BAC Projected: 16.40</span>
-                <span className="text-secondary text-xs font-bold font-code-formula">▲ +0.8</span>
+              <div className="flex items-center gap-2">
+                <span className="text-base font-bold text-on-surface font-code-formula">
+                  {data?.stats.examsMasteredCount ?? 0} Mastered · {data?.stats.favoritesCount ?? 0} Saved
+                </span>
               </div>
               <span className="text-xs text-on-surface-variant">
-                Mention Très Bien • Confidence 94.2%
+                {data?.stats.examsViewedCount ?? 0} exams opened · {data?.stats.quizAttemptsCount ?? 0} quizzes completed
               </span>
             </div>
           </div>
@@ -178,17 +305,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <span className="w-10 h-10 rounded-xl bg-primary-container text-on-primary flex items-center justify-center">
                 <Bot className="w-5 h-5" />
               </span>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[10px] font-bold">
-                <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse" />
-                OCR &amp; Audio Ready
-              </span>
+              <span className="text-[11px] font-bold text-secondary">OCR &amp; Multilingual</span>
             </div>
             <div>
               <h2 className="text-lg font-bold text-on-surface">Ask AI Tutor</h2>
               <span className="text-xs text-primary font-bold font-arabic">أستاذك الذكي 24/7</span>
             </div>
             <p className="text-xs text-on-surface-variant leading-relaxed">
-              Instant mathematical formula breakdown, complex physics calculations, and photo parsing of handwritten exercises.
+              Step-by-step pedagogical explanations in Arabic, Algerian Darija, French, or English with image &amp; PDF parsing.
             </p>
           </div>
           <button
@@ -197,7 +321,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             className="mt-5 w-full py-2.5 px-4 rounded-lg bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-all flex items-center justify-center gap-2 shadow-[0_2px_8px_rgba(36,89,211,0.25)] cursor-pointer whitespace-nowrap"
           >
             <Sparkles className="w-4 h-4" />
-            <span>Launch AI Solver</span>
+            <span>Launch AI Tutor</span>
           </button>
         </div>
 
@@ -207,16 +331,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <span className="w-10 h-10 rounded-xl bg-surface-container-high text-primary flex items-center justify-center">
                 <FolderOpen className="w-5 h-5" />
               </span>
-              <span className="text-[11px] px-2 py-0.5 rounded bg-surface-container text-on-surface-variant font-semibold font-code-formula">
-                2008 – 2024
+              <span className="text-[11px] font-semibold font-code-formula text-on-surface-variant">
+                {data?.stats.examsPublishedTotal ?? 10} Live Papers
               </span>
             </div>
             <div>
-              <h2 className="text-lg font-bold text-on-surface">BAC &amp; BEM Archive</h2>
+              <h2 className="text-lg font-bold text-on-surface">BAC, BEM &amp; Univ Archive</h2>
               <span className="text-xs text-primary font-bold font-arabic">بنك الامتحانات الرسمية</span>
             </div>
             <p className="text-xs text-on-surface-variant leading-relaxed">
-              Full ministerial repository with step-by-step algorithmic mark scheme analysis and question categorization.
+              Official ministry &amp; Algerian university exams filterable by branch, faculty, semester, and year.
             </p>
           </div>
           <button
@@ -225,7 +349,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             className="mt-5 w-full py-2.5 px-4 rounded-lg bg-surface-container-low text-on-surface text-xs font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
           >
             <SearchCheck className="w-4 h-4" />
-            <span>Browse 1,840+ Papers</span>
+            <span>Browse Exam Archive</span>
           </button>
         </div>
 
@@ -235,16 +359,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <span className="w-10 h-10 rounded-xl bg-secondary-container text-on-secondary-container flex items-center justify-center">
                 <Brain className="w-5 h-5" />
               </span>
-              <span className="text-[11px] px-2 py-0.5 rounded bg-secondary-container/50 text-secondary font-bold">
-                Timed Modes
-              </span>
+              <span className="text-[11px] font-bold text-secondary">Timed Modes</span>
             </div>
             <div>
-              <h2 className="text-lg font-bold text-on-surface">Interactive Center</h2>
+              <h2 className="text-lg font-bold text-on-surface">Practice Center</h2>
               <span className="text-xs text-primary font-bold font-arabic">مركز التدريب والتحديات</span>
             </div>
             <p className="text-xs text-on-surface-variant leading-relaxed">
-              Algorithmic quizzes tuned to Algerian exam weighting matrices with real-time error heatmaps and hints.
+              Interactive quizzes, flashcards, and timed Wilaya BAC Blanc simulations with automatic AI grading.
             </p>
           </div>
           <button
@@ -253,7 +375,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             className="mt-5 w-full py-2.5 px-4 rounded-lg bg-surface-container-low text-on-surface text-xs font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
           >
             <PlayCircle className="w-4 h-4" />
-            <span>Start Timed Drill</span>
+            <span>Start Practice Drill</span>
           </button>
         </div>
 
@@ -263,16 +385,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <span className="w-10 h-10 rounded-xl bg-surface-container-high text-primary flex items-center justify-center">
                 <Route className="w-5 h-5" />
               </span>
-              <span className="text-[11px] px-2 py-0.5 rounded bg-surface-container text-on-surface-variant font-semibold">
-                Live Adaptive
-              </span>
+              <span className="text-[11px] font-semibold text-on-surface-variant">Digital Paths</span>
             </div>
             <div>
               <h2 className="text-lg font-bold text-on-surface">Learning Roadmap</h2>
               <span className="text-xs text-primary font-bold font-arabic">خطة المراجعة الذكية</span>
             </div>
             <p className="text-xs text-on-surface-variant leading-relaxed">
-              Dynamic calendar balancing Math coefficient 7, Sciences coefficient 6, and Physics coefficient 5 before June.
+              Structured digital lessons and revision schedules prioritized by official Algerian coefficients.
             </p>
           </div>
           <button
@@ -290,377 +410,211 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* LEFT COLUMN */}
         <div className="lg:col-span-8 flex flex-col gap-8">
-          {/* Continue Learning */}
+          {/* Recommended Digital Lessons from PostgreSQL */}
           <section className="flex flex-col gap-4">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <span className="w-2.5 h-6 rounded-full bg-primary-container" />
-                <h2 className="text-xl font-bold text-on-surface tracking-tight">
-                  Continue Learning{' '}
-                  <span className="text-on-surface-variant font-normal text-base font-arabic">
-                    / واصل المراجعة
-                  </span>
-                </h2>
-              </div>
+              <h2 className="text-xl font-bold text-on-surface tracking-tight">
+                Recommended Digital Lessons{' '}
+                <span className="text-on-surface-variant font-normal text-base font-arabic">
+                  / دروس موصى بها لمستواك
+                </span>
+              </h2>
               <button
                 type="button"
                 onClick={() => onNavigate('my-learning')}
                 className="text-xs text-primary hover:underline font-semibold flex items-center gap-1 cursor-pointer"
               >
-                Curriculum Map <ChevronRight className="w-4 h-4" />
+                Full Roadmap <ChevronRight className="w-4 h-4 rtl:rotate-180" />
               </button>
             </div>
 
-            <div className="flex flex-col gap-3.5">
-              {/* Card 1: Maths */}
-              <div className="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col gap-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-11 h-11 rounded-xl bg-surface-container-high flex items-center justify-center text-primary font-code-formula font-bold text-base shrink-0">
-                      f(x)
+            {loading ? (
+              <div className="rounded-2xl bg-surface-container-lowest p-8 flex items-center justify-center gap-2 text-xs text-on-surface-variant">
+                <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                <span>Loading recommended courses from PostgreSQL...</span>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-3.5">
+                {(data?.recommendedLessons ?? []).map((course) => (
+                  <div
+                    key={course.courseId}
+                    className="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col gap-4"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-11 h-11 rounded-xl bg-surface-container-high flex items-center justify-center text-primary font-code-formula font-bold text-sm shrink-0">
+                          C{course.coefficient}
+                        </div>
+                        <div className="flex flex-col">
+                          <div className="flex items-center gap-2 text-xs text-on-surface-variant">
+                            <span className="font-bold text-primary">{course.subjectName}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-code-formula">Coeff {course.coefficient}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-code-formula text-secondary font-semibold">
+                              {course.progressPercent}% Complete
+                            </span>
+                          </div>
+                          <h3 className="text-base text-on-surface font-bold mt-0.5">
+                            {course.title}
+                          </h3>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onAskTutorTopic(
+                            `Explique-moi le cours "${course.title}" (${course.nextLessonTitle}) étape par étape avec un exercice type examen algérien.`,
+                            course.subjectName
+                          )
+                        }
+                        className="shrink-0 py-2 px-4 rounded-lg bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-all flex items-center justify-center gap-2 shadow-xs cursor-pointer whitespace-nowrap"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <span>Study with AI</span>
+                      </button>
                     </div>
-                    <div className="flex flex-col">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-surface-container-highest text-primary uppercase">
-                          Mathématiques • Coeff 7
+
+                    <div className="flex flex-col gap-2">
+                      <div className="w-full h-2 rounded-full bg-surface-container-high overflow-hidden">
+                        <div
+                          className="h-full bg-primary-container rounded-full transition-all"
+                          style={{ width: `${Math.max(8, course.progressPercent)}%` }}
+                        />
+                      </div>
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between text-xs text-on-surface-variant gap-1">
+                        <span>
+                          Next Lesson:{' '}
+                          <strong className="text-on-surface">{course.nextLessonTitle}</strong>
                         </span>
-                        <span className="font-code-formula text-xs font-semibold text-secondary">
-                          78% Complete
+                        <span className="font-code-formula text-xs">
+                          {course.completedCount}/{course.lessonsCount} lessons · {course.estimatedMinutes} min
                         </span>
                       </div>
-                      <h3 className="text-base text-on-surface font-bold mt-0.5">
-                        Fonctions Numériques, Limites &amp; Continuité
-                      </h3>
                     </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onAskTutorTopic(
-                        "Explique-moi le Théorème des Valeurs Intermédiaires (T.V.I.) avec un exemple type BAC algérien et la rédaction exacte.",
-                        'Maths (رياضيات)'
-                      )
-                    }
-                    className="shrink-0 py-2 px-4 rounded-lg bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-all flex items-center justify-center gap-2 shadow-xs cursor-pointer whitespace-nowrap"
-                  >
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                    <span>Resume with AI</span>
-                  </button>
-                </div>
 
-                <div className="flex flex-col gap-2">
-                  <div className="w-full h-2 rounded-full bg-surface-container-high overflow-hidden">
-                    <div className="h-full bg-primary-container rounded-full w-[78%]" />
-                  </div>
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between text-xs text-on-surface-variant gap-1">
-                    <span>
-                      Current Module:{' '}
-                      <strong className="text-on-surface">Théorème des Valeurs Intermédiaires (T.V.I.)</strong>
-                    </span>
-                    <span className="font-code-formula text-xs text-primary font-medium">
-                      Next: Dérivation &amp; Asymptotes Obliques
-                    </span>
-                  </div>
-                </div>
-
-                <div className="p-3 rounded-xl bg-surface-container-low flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <div className="flex items-center gap-2 text-on-surface">
-                    <FunctionSquare className="w-4 h-4 text-primary shrink-0" />
-                    <MathText text="Si $f$ est continue sur $[a,b]$ avec $f(a)\\cdot f(b) < 0 \\implies \\exists c \\in ]a,b[: f(c) = 0$" />
-                  </div>
-                  <span className="text-on-surface-variant text-[11px] font-semibold">
-                    TVI Reference Matrix
-                  </span>
-                </div>
-              </div>
-
-              {/* Card 2: Physics */}
-              <div className="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col gap-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-11 h-11 rounded-xl bg-secondary-container flex items-center justify-center text-on-secondary-container font-code-formula font-bold text-base shrink-0">
-                      ⚛
-                    </div>
-                    <div className="flex flex-col">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-surface-container-highest text-secondary uppercase">
-                          Physique-Chimie • Coeff 5
-                        </span>
-                        <span className="font-code-formula text-xs font-semibold text-secondary">
-                          45% Complete
-                        </span>
+                    {course.sampleFormula && (
+                      <div className="p-3 rounded-xl bg-surface-container-low flex items-center gap-2 text-xs text-on-surface overflow-x-auto">
+                        <FunctionSquare className="w-4 h-4 text-primary shrink-0" />
+                        <MathText text={course.sampleFormula} pureLatex />
                       </div>
-                      <h3 className="text-base text-on-surface font-bold mt-0.5">
-                        Réactions d&apos;Oxydoréduction &amp; Décroissance Radioactive
-                      </h3>
-                    </div>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onAskTutorTopic(
-                        'Rappelle-moi les lois de Soddy et la démonstration du temps de demi-vie t1/2 = ln(2)/λ pour le BAC Physique.',
-                        'Physique-Chimie'
-                      )
-                    }
-                    className="shrink-0 py-2 px-4 rounded-lg bg-surface-container-low text-on-surface text-xs font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
-                  >
-                    <Play className="w-3.5 h-3.5" />
-                    <span>Continue</span>
-                  </button>
-                </div>
-
-                <div className="flex flex-col gap-2">
-                  <div className="w-full h-2 rounded-full bg-surface-container-high overflow-hidden">
-                    <div className="h-full bg-secondary rounded-full w-[45%]" />
-                  </div>
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between text-xs text-on-surface-variant gap-1">
-                    <span>
-                      Current Module:{' '}
-                      <strong className="text-on-surface">Lois de Soddy &amp; Temps de demi-vie (t₁/₂)</strong>
-                    </span>
-                    <span className="font-code-formula text-xs text-on-surface-variant">Step 4 of 9</span>
-                  </div>
-                </div>
+                ))}
               </div>
-            </div>
+            )}
           </section>
 
-          {/* Daily AI Challenge Section */}
-          <section className="rounded-2xl bg-gradient-to-br from-primary-container to-primary text-on-primary p-6 sm:p-7 shadow-md relative overflow-hidden flex flex-col gap-5">
-            <div className="absolute -right-16 -bottom-16 w-64 h-64 rounded-full bg-surface-container-lowest/10 blur-xl pointer-events-none" />
+          {/* Daily AI Exam Simulation Card */}
+          <section className="rounded-2xl bg-gradient-to-br from-primary-container to-primary text-on-primary p-6 sm:p-7 shadow-md relative overflow-hidden flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-3 relative z-10">
-              <div className="flex items-center gap-2">
-                <span className="px-2.5 py-1 rounded-md bg-secondary text-on-secondary text-[11px] uppercase font-bold tracking-wider">
-                  Daily Algorithmic Duel
-                </span>
-                <span className="text-xs text-on-primary-container font-arabic">
-                  تحدي اليوم المحاكي للبكالوريا
-                </span>
-              </div>
-              <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-inverse-surface/40 font-code-formula text-xs font-bold">
-                <Timer className="w-4 h-4 text-secondary-fixed" />
-                <span>18:42 Remaining</span>
-              </div>
+              <span className="text-xs font-bold text-secondary-fixed uppercase tracking-wider">
+                Timed Mock Exam Simulation · محاكاة رسمية
+              </span>
+              <span className="font-code-formula text-xs text-on-primary-container">
+                ONEC 0.25-pt Rubric
+              </span>
             </div>
 
-            <div className="flex flex-col gap-2 relative z-10">
-              <span className="text-xs text-primary-fixed uppercase tracking-wider font-semibold">
-                BAC Blanc National 2023 • Session Normale
-              </span>
+            <div className="flex flex-col gap-1.5 relative z-10">
               <h3 className="text-xl font-bold text-on-primary leading-snug">
-                Exercice 3: Nombres Complexes, Transformations Géométriques &amp; Lieux de Points
+                Wilaya BAC Blanc Simulator &amp; Instant AI Grading
               </h3>
               <p className="text-xs sm:text-sm text-on-primary-container max-w-2xl leading-relaxed">
-                Solve the 4-part synthesis problem on the complex plane. Automated AI scoring evaluates algebraic rigor,
-                geometric interpretation, and final argument derivation according to Algerian inspectorate grids.
+                Practice under authentic timed exam conditions with Sujet 1 / Sujet 2 selection, handwritten sheet upload, and immediate step-by-step AI grading.
               </p>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-4 pt-2 relative z-10">
-              <div className="flex items-center gap-4">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-secondary-fixed">
-                  <Award className="w-4 h-4" />
-                  <span>+50 XP Mastery Score</span>
-                </div>
-                <span className="text-on-primary-container text-xs">•</span>
-                <span className="text-xs text-on-primary-container font-medium">
-                  Estimated time: 25 mins
-                </span>
-              </div>
+              <span className="text-xs text-on-primary-container">
+                Tailored to {profile.branch} ({levelLabel})
+              </span>
               <button
                 type="button"
                 onClick={onStartSimulator}
                 className="py-2.5 px-5 rounded-lg bg-surface-container-lowest text-primary text-xs font-bold hover:bg-surface-container-low transition-all shadow-sm flex items-center gap-2 cursor-pointer whitespace-nowrap"
               >
                 <Terminal className="w-4 h-4" />
-                <span>Start Challenge Now</span>
+                <span>Launch Timed Simulator</span>
               </button>
-            </div>
-          </section>
-
-          {/* Targeted AI Remediation */}
-          <section className="flex flex-col gap-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <span className="w-2.5 h-6 rounded-full bg-secondary" />
-                <h2 className="text-xl font-bold text-on-surface tracking-tight">
-                  Targeted AI Remediation{' '}
-                  <span className="text-on-surface-variant font-normal text-base font-arabic">
-                    / دروس مخصصة لنقاط الضعف
-                  </span>
-                </h2>
-              </div>
-              <span className="text-xs text-on-surface-variant">Continuous Diagnostic Loop</span>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="rounded-2xl p-5 bg-surface-container-lowest shadow-sm flex flex-col justify-between gap-4">
-                <div className="flex flex-col gap-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="px-2 py-0.5 rounded bg-tertiary-container/15 text-tertiary text-[10px] font-bold">
-                      Sciences Naturelles
-                    </span>
-                    <span className="text-[11px] text-error font-semibold flex items-center gap-1">
-                      <AlertTriangle className="w-3.5 h-3.5" /> 3 Errors in Quiz #4
-                    </span>
-                  </div>
-                  <h3 className="text-base font-bold text-on-surface">
-                    Brassage Inter &amp; Intra-chromosomique (Méiose)
-                  </h3>
-                  <p className="text-xs text-on-surface-variant leading-relaxed">
-                    Algorithmic engine noticed confusion between crossing-over mechanisms during Prophase I and independent assortment during Anaphase I.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onAskTutorTopic(
-                      'Explique la différence entre le brassage intra-chromosomique (Prophase I) et inter-chromosomique (Anaphase I) avec un schéma type BAC SNV.',
-                      'Sciences Naturelles'
-                    )
-                  }
-                  className="w-full py-2 px-3 rounded-lg bg-surface-container-low text-primary text-xs font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <Wand2 className="w-4 h-4" />
-                  <span>AI Conceptual Repair (12 min)</span>
-                </button>
-              </div>
-
-              <div className="rounded-2xl p-5 bg-surface-container-lowest shadow-sm flex flex-col justify-between gap-4">
-                <div className="flex flex-col gap-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="px-2 py-0.5 rounded bg-primary-container/15 text-primary text-[10px] font-bold">
-                      Mathématiques
-                    </span>
-                    <span className="text-[11px] text-tertiary font-semibold flex items-center gap-1">
-                      <Zap className="w-3.5 h-3.5" /> Speed Deficiency
-                    </span>
-                  </div>
-                  <h3 className="text-base font-bold text-on-surface">
-                    Fonction Logarithme Néperien (ln x) : Croissance Comparée
-                  </h3>
-                  <p className="text-xs text-on-surface-variant leading-relaxed">
-                    Average solution time for indeterminate forms [0/0 and ∞/∞] was 4.2 mins (Standard BAC benchmark: 2.1 mins).
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('practice-center')}
-                  className="w-full py-2 px-3 rounded-lg bg-surface-container-low text-primary text-xs font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <Zap className="w-4 h-4" />
-                  <span>Speed Drill &amp; Shortcuts</span>
-                </button>
-              </div>
             </div>
           </section>
         </div>
 
         {/* RIGHT COLUMN */}
         <div className="lg:col-span-4 flex flex-col gap-8">
-          {/* Curricular Mastery Index */}
-          <section className="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col gap-5">
+          {/* Upcoming Algerian Exams */}
+          <section className="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col gap-4">
             <div className="flex items-center justify-between">
-              <div className="flex flex-col">
-                <h2 className="text-base font-bold text-on-surface">Curricular Mastery Index</h2>
-                <span className="text-xs text-on-surface-variant">BAC Sciences Expérimentales Matrix</span>
-              </div>
-              <span className="font-code-formula text-xs text-primary font-bold">81.8% Avg</span>
+              <h2 className="text-base font-bold text-on-surface">Upcoming Exams</h2>
+              <span className="text-xs font-bold text-primary">{levelLabel}</span>
             </div>
-
-            <div className="flex flex-col gap-4">
-              {[
-                { label: 'Mathématiques (Coeff 7)', pct: 86, color: 'bg-primary-container', text: 'text-primary' },
-                { label: 'Sciences Naturelles (Coeff 6)', pct: 82, color: 'bg-secondary', text: 'text-secondary' },
-                { label: 'Physique-Chimie (Coeff 5)', pct: 74, color: 'bg-tertiary-fixed-dim', text: 'text-tertiary' },
-                { label: 'اللغة العربية وآدابها (Coeff 3)', pct: 91, color: 'bg-primary-container', text: 'text-primary' },
-                { label: 'Français & Anglais (Coeff 4)', pct: 88, color: 'bg-secondary', text: 'text-secondary' },
-                { label: 'الفلسفة (Coeff 2)', pct: 68, color: 'bg-outline', text: 'text-on-surface-variant' },
-              ].map((row) => (
-                <div key={row.label} className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-on-surface font-medium">{row.label}</span>
-                    <span className={`font-code-formula font-bold ${row.text}`}>{row.pct}%</span>
+            <div className="flex flex-col gap-3">
+              {(data?.upcomingExams ?? [nextMilestone]).map((item) => (
+                <div
+                  key={item.title}
+                  className="p-3.5 rounded-xl bg-surface-container-low flex items-center justify-between gap-3"
+                >
+                  <div className="flex flex-col">
+                    <span className="text-xs font-bold text-on-surface">{item.title}</span>
+                    <span className="text-[11px] text-on-surface-variant">{item.dateLabel}</span>
                   </div>
-                  <div className="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden">
-                    <div className={`h-full ${row.color} rounded-full`} style={{ width: `${row.pct}%` }} />
-                  </div>
+                  <span className="font-code-formula text-xs font-bold text-primary whitespace-nowrap">
+                    J-{item.daysLeft}
+                  </span>
                 </div>
               ))}
             </div>
-
-            <button
-              type="button"
-              onClick={() => onNavigate('my-progress')}
-              className="w-full py-2 px-3 rounded-lg bg-surface-container-low text-on-surface text-xs font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <BarChart3 className="w-4 h-4" />
-              <span>View Detailed Coefficient Report</span>
-            </button>
           </section>
 
-          {/* Recent Exam Archive */}
+          {/* Recently Viewed Exams (from PostgreSQL) */}
           <section className="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col gap-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-on-surface">Recent Exam Archive</h2>
+              <h2 className="text-base font-bold text-on-surface">
+                {data?.recentlyViewedExams?.[0]?.isHistory
+                  ? 'Recently Viewed Exams'
+                  : 'Recommended Exam Papers'}
+              </h2>
               <button
                 type="button"
                 onClick={() => onNavigate('exam-archive')}
                 className="text-xs text-primary font-semibold hover:underline cursor-pointer"
               >
-                View History
+                Full Archive
               </button>
             </div>
 
             <div className="flex flex-col gap-3">
-              {[
-                {
-                  id: 'bac-2024-math-se',
-                  title: 'BAC 2024 Math Sujet 1',
-                  sub: 'Série Sciences Expérimentales',
-                  badge: 'Solved 92%',
-                  badgeClass: 'bg-primary-fixed text-on-primary-fixed',
-                },
-                {
-                  id: 'bac-2024-phys-se',
-                  title: 'BAC 2024 Physique Sujet 1',
-                  sub: 'Série Math & Sc. Expérimentales',
-                  badge: 'In Progress',
-                  badgeClass: 'bg-surface-container-highest text-on-surface',
-                },
-                {
-                  id: 'bac-2024-snv-se',
-                  title: 'BAC 2024 Sciences Nat.',
-                  sub: 'Sciences Naturelles (Sujet Unifié)',
-                  badge: 'Archived',
-                  badgeClass: 'bg-surface-container-highest text-on-surface',
-                },
-              ].map((item) => (
-                <div key={item.id} className="p-3.5 rounded-xl bg-surface-container-low flex flex-col gap-3">
+              {(data?.recentlyViewedExams ?? []).map((item) => (
+                <div
+                  key={item.id}
+                  className="p-3.5 rounded-xl bg-surface-container-low flex flex-col gap-3"
+                >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex flex-col">
-                      <span className="text-xs font-bold text-on-surface leading-snug">{item.title}</span>
-                      <span className="text-[11px] text-on-surface-variant">{item.sub}</span>
+                      <span className="text-xs font-bold text-on-surface leading-snug">
+                        {item.title}
+                      </span>
+                      <span className="text-[11px] text-on-surface-variant">
+                        {item.program} {item.year} · {item.subjectName}
+                      </span>
                     </div>
-                    <span
-                      className={`px-2 py-0.5 rounded font-code-formula text-[10px] font-bold shrink-0 ${item.badgeClass}`}
-                    >
-                      {item.badge}
+                    <span className="font-code-formula text-[10px] font-bold text-secondary shrink-0">
+                      {item.status === 'MASTERED' ? 'Mastered' : item.status === 'SUGGESTED' ? 'New' : 'Viewed'}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 pt-1">
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => onOpenExam(item.id, 'pdf')}
+                      onClick={() => onOpenExam(item.slug, 'pdf')}
                       className="flex-1 py-1.5 px-2.5 rounded bg-surface-container-lowest text-on-surface text-xs font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-1 cursor-pointer"
                     >
                       <FileText className="w-3.5 h-3.5" />
-                      <span>PDF</span>
+                      <span>Preview</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => onOpenExam(item.id, 'split')}
+                      onClick={() => onOpenExam(item.slug, 'split')}
                       className="flex-1 py-1.5 px-2.5 rounded bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-all flex items-center justify-center gap-1 shadow-xs cursor-pointer"
                     >
                       <Eye className="w-3.5 h-3.5" />
@@ -672,46 +626,73 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </section>
 
-          {/* AI Pro Solver Quota */}
+          {/* Subject Mastery Index */}
           <section className="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col gap-4">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Zap className="w-5 h-5 text-primary" />
-                <h2 className="text-base font-bold text-on-surface">AI Pro Solver Quota</h2>
+              <div className="flex flex-col">
+                <h2 className="text-base font-bold text-on-surface">Subject Mastery</h2>
+                <span className="text-xs text-on-surface-variant">Synced with your progress</span>
               </div>
-              <span className="text-[11px] px-2 py-0.5 rounded bg-secondary-container text-on-secondary-container font-bold">
-                PRO TIER
+              <span className="font-code-formula text-xs text-primary font-bold">
+                {data?.stats.avgAccuracyPercent ?? 0}% Quiz Avg
               </span>
             </div>
 
-            <div className="flex flex-col gap-2">
-              <div className="flex items-baseline justify-between">
-                <span className="font-code-formula text-2xl font-bold text-on-surface">
-                  48 <span className="text-xs text-on-surface-variant font-normal">/ 60 queries</span>
-                </span>
-                <span className="text-xs text-secondary font-semibold">12 Remaining</span>
-              </div>
-              <div className="w-full h-2 rounded-full bg-surface-container-high overflow-hidden">
-                <div className="h-full bg-primary-container rounded-full w-[80%]" />
-              </div>
-              <div className="flex items-center justify-between text-[11px] text-on-surface-variant pt-1">
-                <span>Automatic quota reset in 6h 18m</span>
-                <button
-                  type="button"
-                  onClick={onOpenUpgrade}
-                  className="text-primary font-semibold hover:underline cursor-pointer"
-                >
-                  Recharge Credits
-                </button>
-              </div>
+            <div className="flex flex-col gap-3.5">
+              {(data?.subjectMastery ?? []).map((row) => (
+                <div key={row.subjectId} className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-on-surface font-medium truncate">
+                      {row.name} (C{row.coefficient})
+                    </span>
+                    <span className="font-code-formula font-bold text-primary">
+                      {row.masteryPercent}%
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden">
+                    <div
+                      className="h-full bg-primary-container rounded-full transition-all"
+                      style={{ width: `${row.masteryPercent}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
             </div>
 
+            <button
+              type="button"
+              onClick={() => onNavigate('my-progress')}
+              className="w-full py-2 px-3 rounded-lg bg-surface-container-low text-on-surface text-xs font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <BarChart3 className="w-4 h-4" />
+              <span>Detailed Progress Analytics</span>
+            </button>
+          </section>
+
+          {/* Subscription Plan Card */}
+          <section className="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Zap className="w-4 h-4 text-primary" />
+                <h2 className="text-sm font-bold text-on-surface">{profile.planName}</h2>
+              </div>
+              <span className="font-code-formula text-xs font-bold text-secondary">
+                {profile.planPrice}
+              </span>
+            </div>
             <div className="p-3 rounded-xl bg-surface-container-low flex items-start gap-2.5">
               <Lightbulb className="w-4 h-4 text-secondary shrink-0 mt-0.5" />
               <p className="text-[11px] text-on-surface-variant leading-relaxed">
-                Batch your photo exercises with multiple sub-questions: FAHAMNI&apos;s vision engine deciphers complete BAC problem sheets in a single query.
+                Upload handwritten photos or exam PDFs to FAHAMNI AI for structured step-by-step teaching.
               </p>
             </div>
+            <button
+              type="button"
+              onClick={onOpenUpgrade}
+              className="w-full py-2 px-3 rounded-lg bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-colors cursor-pointer"
+            >
+              Manage Subscription
+            </button>
           </section>
         </div>
       </div>

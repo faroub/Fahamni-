@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  AlertCircle,
   BadgeCheck,
   BellRing,
   Brain,
@@ -7,6 +8,7 @@ import {
   CreditCard,
   Download,
   Laptop,
+  Loader2,
   Save,
   Shield,
   Smartphone,
@@ -16,10 +18,12 @@ import {
 } from 'lucide-react';
 import { StudentProfile } from '../types';
 import { STUDENT_AVATAR_URL } from '../data/curriculumData';
+import { apiFetch } from '../lib/api';
+import { SubscriptionOverviewResponse } from '../components/SubscriptionModal';
 
 interface ProfileSettingsViewProps {
   profile: StudentProfile;
-  onSaveProfile: (updated: StudentProfile) => void;
+  onSaveProfile: (updated: StudentProfile) => Promise<void> | void;
   onOpenRechargeModal: () => void;
 }
 
@@ -30,16 +34,44 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'identity' | 'ai' | 'billing' | 'security' | 'notifications'>('identity');
   const [draft, setDraft] = useState<StudentProfile>(profile);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [savedToast, setSavedToast] = useState(false);
   const [devices, setDevices] = useState([
-    { id: 'd1', name: 'MacBook Air M2 — Alger', session: 'Session actuelle • Chrome', lastSeen: 'En ligne' },
-    { id: 'd2', name: 'Samsung Galaxy A54 — Alger', session: 'Application Mobile Android', lastSeen: 'Il y a 2h' },
+    { id: 'd1', name: 'Current Browser Session', session: 'Firebase Auth · Verified', lastSeen: 'Active now' },
   ]);
+  const [subOverview, setSubOverview] = useState<SubscriptionOverviewResponse | null>(null);
+  const [subLoading, setSubLoading] = useState(false);
 
-  const handleSave = () => {
-    onSaveProfile(draft);
-    setSavedToast(true);
-    setTimeout(() => setSavedToast(false), 3000);
+  useEffect(() => {
+    setDraft(profile);
+  }, [profile]);
+
+  useEffect(() => {
+    if (activeTab !== 'billing') return;
+    setSubLoading(true);
+    apiFetch('/api/subscriptions/me')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data) setSubOverview(data as SubscriptionOverviewResponse);
+      })
+      .catch(() => {})
+      .finally(() => setSubLoading(false));
+  }, [activeTab, profile.planTier, profile.creditsDzd]);
+
+  const handleSave = async () => {
+    setSaving(true);
+    setSaveError(null);
+    setSavedToast(false);
+    try {
+      await onSaveProfile(draft);
+      setSavedToast(true);
+      setTimeout(() => setSavedToast(false), 3000);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Unable to save profile changes.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleExportLaw1807 = () => {
@@ -99,13 +131,21 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
           <button
             type="button"
             onClick={handleSave}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary shadow-sm transition-all cursor-pointer"
+            disabled={saving}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary shadow-sm transition-all cursor-pointer disabled:opacity-60"
           >
-            <Save className="w-4 h-4" />
-            <span>Enregistrer</span>
+            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+            <span>{saving ? 'Enregistrement...' : 'Enregistrer'}</span>
           </button>
         </div>
       </div>
+
+      {saveError && (
+        <div className="mx-6 mt-4 p-3 rounded-xl bg-error-container text-on-error-container text-xs font-medium flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{saveError}</span>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="px-6 pt-2 bg-surface-container-low shadow-[inset_0_-1px_0_0_#e1e7ff]">
@@ -346,24 +386,34 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
 
             {activeTab === 'billing' && (
               <div className="bg-surface-container-lowest rounded-xl shadow-sm p-6 flex flex-col gap-5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between flex-wrap gap-3">
                   <div>
                     <span className="text-xs font-bold uppercase text-primary">Abonnement Actif</span>
-                    <h3 className="text-lg font-bold text-on-surface mt-0.5">{draft.planName}</h3>
+                    <h3 className="text-lg font-bold text-on-surface mt-0.5">{profile.planName}</h3>
+                    <span className="text-xs text-on-surface-variant">
+                      Quota Tuteur IA :{' '}
+                      <strong className="font-code-formula text-primary">
+                        {subOverview?.entitlements.aiDailyLimit ?? 15} requêtes / jour
+                      </strong>
+                    </span>
                   </div>
                   <span className="px-3 py-1 rounded-full bg-secondary-container text-on-secondary-container text-xs font-bold">
-                    {draft.planPrice}
+                    {profile.planPrice}
                   </span>
                 </div>
+
                 <div className="p-4 rounded-xl bg-surface-container-low flex items-center justify-between gap-4 flex-wrap">
                   <div className="flex items-center gap-3">
                     <CreditCard className="w-5 h-5 text-primary" />
                     <div>
                       <span className="text-xs font-bold text-on-surface block">
-                        Carte Edahabia (Algérie Poste) • **** 4821
+                        Portefeuille DZD • Paiement Modulaire (Edahabia / CIB / BaridiMob)
                       </span>
                       <span className="text-[11px] text-on-surface-variant">
-                        Solde actuel : <strong className="text-secondary">{draft.creditsDzd} DZD</strong>
+                        Solde disponible :{' '}
+                        <strong className="text-secondary font-code-formula">
+                          {profile.creditsDzd.toLocaleString('fr-FR')} DZD
+                        </strong>
                       </span>
                     </div>
                   </div>
@@ -372,8 +422,53 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                     onClick={onOpenRechargeModal}
                     className="px-4 py-2 rounded-lg bg-primary-container text-on-primary text-xs font-bold hover:bg-primary cursor-pointer"
                   >
-                    Recharger Crédits DZD
+                    Changer Forfait / Recharger DZD
                   </button>
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-on-surface-variant">
+                    Historique des Paiements Enregistrés
+                  </h4>
+                  {subLoading && !subOverview ? (
+                    <div className="py-4 text-xs text-on-surface-variant flex items-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                      <span>Chargement du journal de paiements...</span>
+                    </div>
+                  ) : !subOverview || subOverview.payments.length === 0 ? (
+                    <p className="text-xs text-on-surface-variant p-4 rounded-xl bg-surface-container-low">
+                      Aucun paiement enregistré pour le moment.
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto rounded-xl border border-surface-container">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-surface-container-low text-on-surface-variant">
+                          <tr>
+                            <th className="p-2.5 font-bold">Référence</th>
+                            <th className="p-2.5 font-bold">Méthode</th>
+                            <th className="p-2.5 font-bold">Montant</th>
+                            <th className="p-2.5 font-bold text-right">Date</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-surface-container">
+                          {subOverview.payments.map((pay) => (
+                            <tr key={pay.id}>
+                              <td className="p-2.5 font-code-formula font-bold text-on-surface">
+                                {pay.referenceCode}
+                              </td>
+                              <td className="p-2.5 text-on-surface-variant">{pay.provider}</td>
+                              <td className="p-2.5 font-code-formula font-bold text-secondary">
+                                {pay.amountDzd.toLocaleString('fr-FR')} {pay.currency}
+                              </td>
+                              <td className="p-2.5 text-right text-on-surface-variant">
+                                {new Date(pay.createdAt).toLocaleDateString('fr-FR')}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -450,9 +545,11 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
             <div className="rounded-xl bg-gradient-to-br from-primary-container to-primary text-on-primary p-6 shadow-md flex flex-col gap-4">
               <div className="flex items-center justify-between">
                 <span className="px-2.5 py-0.5 rounded bg-on-primary/20 text-[10px] font-bold uppercase">
-                  PRO BAC 2025
+                  {profile.planName}
                 </span>
-                <span className="font-code-formula text-sm font-bold">{profile.creditsDzd} DZD</span>
+                <span className="font-code-formula text-sm font-bold">
+                  {profile.creditsDzd.toLocaleString('fr-FR')} DZD
+                </span>
               </div>
               <h3 className="text-lg font-bold">Portefeuille Académique Algérie</h3>
               <p className="text-xs text-on-primary-container leading-relaxed">

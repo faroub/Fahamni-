@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
-import { GraduationCap, Menu, Search, Sparkles } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Bell, CheckCheck, GraduationCap, Menu, Search, Sparkles } from 'lucide-react';
 import { PageId, StudentProfile, UiLang } from '../types';
 import { EXAM_ARCHIVE_PAPERS, PRACTICE_QUESTIONS, STUDENT_AVATAR_URL } from '../data/curriculumData';
+import { apiFetch } from '../lib/api';
 
 interface TopBarProps {
   uiLang: UiLang;
@@ -12,6 +13,29 @@ interface TopBarProps {
   onToggleMobileMenu: () => void;
   profile: StudentProfile;
 }
+
+interface NotificationRow {
+  id: number;
+  category: string;
+  title: string;
+  body: string;
+  isRead: boolean;
+  linkPage: string;
+  createdAt: string;
+}
+
+const VALID_PAGES = new Set<PageId>([
+  'dashboard',
+  'ai-tutor',
+  'exam-archive',
+  'pdf-viewer',
+  'practice-center',
+  'active-exam',
+  'my-learning',
+  'my-progress',
+  'profile-settings',
+  'admin-dashboard',
+]);
 
 export const TopBar: React.FC<TopBarProps> = ({
   uiLang,
@@ -24,6 +48,43 @@ export const TopBar: React.FC<TopBarProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState<NotificationRow[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  const loadNotifications = useCallback(async () => {
+    try {
+      const res = await apiFetch('/api/notifications');
+      if (!res.ok) return;
+      const data = await res.json();
+      setNotifications(Array.isArray(data.notifications) ? data.notifications : []);
+      setUnreadCount(typeof data.unreadCount === 'number' ? data.unreadCount : 0);
+    } catch {
+      // Non-blocking notification fetch
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadNotifications();
+  }, [loadNotifications]);
+
+  const handleOpenNotification = async (n: NotificationRow) => {
+    setNotifOpen(false);
+    if (!n.isRead) {
+      setNotifications((prev) => prev.map((x) => (x.id === n.id ? { ...x, isRead: true } : x)));
+      setUnreadCount((c) => Math.max(0, c - 1));
+      apiFetch(`/api/notifications/${n.id}/read`, { method: 'POST' }).catch(() => {});
+    }
+    if (VALID_PAGES.has(n.linkPage as PageId)) {
+      onNavigate(n.linkPage as PageId);
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    setNotifications((prev) => prev.map((x) => ({ ...x, isRead: true })));
+    setUnreadCount(0);
+    apiFetch('/api/notifications/read-all', { method: 'POST' }).catch(() => {});
+  };
 
   const searchResults = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -35,8 +96,8 @@ export const TopBar: React.FC<TopBarProps> = ({
         p.topics.some((t) => t.toLowerCase().includes(q))
     ).map((p) => ({
       id: p.id,
-      title: `${p.program} ${p.year} • ${p.subject}`,
-      meta: `${p.branch} • Coeff ${p.coeff}`,
+      title: `${p.program} ${p.year} · ${p.subject}`,
+      meta: `${p.branch} · Coeff ${p.coeff}`,
       action: () => {
         if (onSelectPaper) onSelectPaper(p.id);
         onNavigate('pdf-viewer');
@@ -58,32 +119,41 @@ export const TopBar: React.FC<TopBarProps> = ({
     return [...paperMatches, ...practiceMatches].slice(0, 6);
   }, [query, onNavigate, onSelectPaper]);
 
+  const avatarSrc = profile.avatarUrl || STUDENT_AVATAR_URL;
+  const academicLabel = `${profile.academicYear || '3AS'} · ${profile.branch}`;
+
   return (
-    <header className="fixed top-0 left-0 lg:left-72 right-0 h-16 bg-surface-container-lowest/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(2,25,67,0.04)] z-40">
+    <header className="fixed top-0 start-0 lg:start-72 end-0 h-16 bg-surface-container-lowest/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(2,25,67,0.04)] z-40">
       <div className="h-16 w-full px-4 lg:px-6 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 flex-1 max-w-xl">
           <button
             type="button"
             onClick={onToggleMobileMenu}
-            className="lg:hidden p-2 rounded-lg bg-surface-container-low text-on-surface hover:bg-surface-container"
-            aria-label="Open menu"
+            className="lg:hidden p-2 rounded-lg bg-surface-container-low text-on-surface hover:bg-surface-container cursor-pointer"
+            aria-label="Open navigation menu"
           >
             <Menu className="w-5 h-5" />
           </button>
 
           <div className="relative w-full">
-            <Search className="w-4 h-4 text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-on-surface-variant absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               value={query}
               onFocus={() => setSearchFocused(true)}
               onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search exams, subjects, formulas, BAC topics..."
-              className="w-full h-10 pl-9 pr-4 rounded-lg bg-surface-container-low text-on-surface text-sm placeholder:text-on-surface-variant focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary/20 transition-all"
+              placeholder={
+                uiLang === 'ar'
+                  ? 'ابحث عن المواضيع، المواد، القوانين...'
+                  : uiLang === 'fr'
+                    ? 'Rechercher examens, matières, formules...'
+                    : 'Search exams, subjects, formulas...'
+              }
+              className="w-full h-10 ps-9 pe-4 rounded-lg bg-surface-container-low text-on-surface text-sm placeholder:text-on-surface-variant focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary/20 transition-all"
             />
             {searchFocused && query.trim().length > 0 && (
-              <div className="absolute left-0 right-0 top-12 bg-surface-container-lowest rounded-xl shadow-xl border border-outline-variant/40 p-2 z-50">
+              <div className="absolute start-0 end-0 top-12 bg-surface-container-lowest rounded-xl shadow-xl border border-outline-variant/40 p-2 z-50">
                 {searchResults.length > 0 ? (
                   <div className="flex flex-col gap-1">
                     {searchResults.map((r) => (
@@ -95,7 +165,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                           r.action();
                           setQuery('');
                         }}
-                        className="w-full text-left px-3 py-2 rounded-lg hover:bg-surface-container-low transition-colors flex flex-col cursor-pointer"
+                        className="w-full text-start px-3 py-2 rounded-lg hover:bg-surface-container-low transition-colors flex flex-col cursor-pointer"
                       >
                         <span className="text-xs font-bold text-on-surface">{r.title}</span>
                         <span className="text-[11px] text-on-surface-variant">{r.meta}</span>
@@ -103,8 +173,12 @@ export const TopBar: React.FC<TopBarProps> = ({
                     ))}
                   </div>
                 ) : (
-                  <div className="px-3 py-2.5 text-xs text-on-surface-variant flex items-center justify-between">
-                    <span>Aucun résultat direct pour "{query}"</span>
+                  <div className="px-3 py-2.5 text-xs text-on-surface-variant flex items-center justify-between gap-2">
+                    <span>
+                      {uiLang === 'ar'
+                        ? `لا توجد نتائج مباشرة لـ "${query}"`
+                        : `No direct match for "${query}"`}
+                    </span>
                     <button
                       type="button"
                       onMouseDown={(e) => {
@@ -112,9 +186,9 @@ export const TopBar: React.FC<TopBarProps> = ({
                         onAskAi();
                         setQuery('');
                       }}
-                      className="text-primary font-bold hover:underline"
+                      className="text-primary font-bold hover:underline whitespace-nowrap"
                     >
-                      Demander à FAHAMNI AI →
+                      {uiLang === 'ar' ? 'اسأل فهمني AI' : 'Ask FAHAMNI AI'}
                     </button>
                   </div>
                 )}
@@ -122,18 +196,13 @@ export const TopBar: React.FC<TopBarProps> = ({
             )}
           </div>
 
-          <div className="hidden xl:flex items-center shrink-0 px-3 py-1.5 rounded-full bg-surface-container text-on-surface text-xs font-semibold whitespace-nowrap">
-            <GraduationCap className="w-4 h-4 text-primary mr-1.5 shrink-0" />
-            3AS - {profile.branch} (BAC 2025)
+          <div className="hidden xl:flex items-center gap-1.5 shrink-0 text-xs font-semibold text-on-surface whitespace-nowrap">
+            <GraduationCap className="w-4 h-4 text-primary shrink-0" />
+            <span className="truncate max-w-[220px]">{academicLabel}</span>
           </div>
         </div>
 
         <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
-          <div className="hidden lg:flex items-center px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container text-xs font-semibold gap-1.5 whitespace-nowrap">
-            <span className="w-2 h-2 rounded-full bg-secondary animate-pulse" />
-            AI Tutor Online
-          </div>
-
           <div className="hidden sm:flex items-center rounded-lg bg-surface-container-low p-0.5 text-xs text-on-surface-variant">
             {(
               [
@@ -157,31 +226,117 @@ export const TopBar: React.FC<TopBarProps> = ({
             ))}
           </div>
 
+          {/* Live Notifications Bell */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setNotifOpen((o) => !o);
+                if (!notifOpen) void loadNotifications();
+              }}
+              className="relative p-2 rounded-lg bg-surface-container-low text-on-surface hover:bg-surface-container transition-colors cursor-pointer"
+              aria-label="Notifications"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -end-1 min-w-[18px] h-[18px] px-1 rounded-full bg-error text-on-error font-code-formula text-[10px] font-bold flex items-center justify-center">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </button>
+
+            {notifOpen && (
+              <div className="absolute end-0 top-12 w-80 sm:w-96 bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant/40 z-50 overflow-hidden">
+                <div className="px-4 py-3 bg-surface-container-low flex items-center justify-between border-b border-surface-container">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-on-surface">
+                      {uiLang === 'ar' ? 'الإشعارات' : 'Notifications'}
+                    </span>
+                    {unreadCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-primary-fixed text-primary font-code-formula text-[10px] font-bold">
+                        {unreadCount}
+                      </span>
+                    )}
+                  </div>
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void handleMarkAllRead()}
+                      className="text-[11px] font-bold text-primary hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <CheckCheck className="w-3.5 h-3.5" />
+                      <span>{uiLang === 'ar' ? 'تحديد الكل كمقروء' : 'Tout marquer lu'}</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="max-h-80 overflow-y-auto divide-y divide-surface-container">
+                  {notifications.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-on-surface-variant">
+                      {uiLang === 'ar' ? 'لا توجد إشعارات حالياً.' : 'Aucune notification pour le moment.'}
+                    </div>
+                  ) : (
+                    notifications.map((n) => (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => void handleOpenNotification(n)}
+                        className={`w-full text-start px-4 py-3 hover:bg-surface-container-low transition-colors flex flex-col gap-1 cursor-pointer ${
+                          n.isRead ? 'opacity-75' : 'bg-primary-fixed/15'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-bold uppercase text-primary">
+                            {n.category}
+                          </span>
+                          <span className="text-[10px] text-on-surface-variant">
+                            {new Date(n.createdAt).toLocaleDateString('fr-FR', {
+                              day: '2-digit',
+                              month: 'short',
+                            })}
+                          </span>
+                        </div>
+                        <span className="text-xs font-bold text-on-surface flex items-center gap-1.5">
+                          {!n.isRead && <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />}
+                          <span>{n.title}</span>
+                        </span>
+                        <span className="text-[11px] text-on-surface-variant line-clamp-2 leading-snug">
+                          {n.body}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={onAskAi}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-all shadow-[0_2px_8px_rgba(36,89,211,0.2)] cursor-pointer whitespace-nowrap shrink-0"
           >
             <Sparkles className="w-3.5 h-3.5" />
-            Ask AI
+            <span>{uiLang === 'ar' ? 'اسأل الذكاء' : uiLang === 'fr' ? 'Tuteur IA' : 'Ask AI'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => onNavigate('profile-settings')}
-            className="flex items-center gap-2 pl-2 cursor-pointer group"
+            className="flex items-center gap-2 ps-1 cursor-pointer group shrink-0"
           >
             <div className="hidden md:flex flex-col items-end">
-              <span className="text-xs font-bold text-on-surface leading-tight group-hover:text-primary transition-colors">
+              <span className="text-xs font-bold text-on-surface leading-tight group-hover:text-primary transition-colors whitespace-nowrap">
                 {profile.shortName}
+                {profile.role === 'ADMIN' ? ' · ADMIN' : ''}
               </span>
-              <span className="text-[10px] text-secondary font-semibold font-code-formula">
-                {profile.creditsDzd.toLocaleString('en-US')} DZD Credits
+              <span className="text-[10px] text-secondary font-semibold font-code-formula whitespace-nowrap">
+                {profile.creditsDzd.toLocaleString('en-US')} DZD
               </span>
             </div>
             <img
               alt={profile.fullName}
-              src={STUDENT_AVATAR_URL}
+              src={avatarSrc}
               referrerPolicy="no-referrer"
               className="w-8 h-8 rounded-full object-cover ring-2 ring-surface-container shrink-0"
             />
@@ -191,3 +346,4 @@ export const TopBar: React.FC<TopBarProps> = ({
     </header>
   );
 };
+

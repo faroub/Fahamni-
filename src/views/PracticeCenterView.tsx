@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
@@ -6,6 +6,7 @@ import {
   Bolt,
   CheckCircle2,
   Edit3,
+  FileCheck2,
   Flag,
   Gauge,
   History,
@@ -13,6 +14,7 @@ import {
   Layers,
   Lightbulb,
   Loader2,
+  PenTool,
   Play,
   RotateCw,
   Sliders,
@@ -23,36 +25,81 @@ import {
   Verified,
   XCircle,
 } from 'lucide-react';
-import { FLASHCARDS_DATA, PRACTICE_QUESTIONS } from '../data/curriculumData';
+import { FLASHCARDS_DATA } from '../data/curriculumData';
 import { MathText } from '../components/MathText';
+import { apiFetch } from '../lib/api';
 
 interface PracticeCenterViewProps {
   onLaunchSimulatorModal: () => void;
   onAskTutorTopic: (prompt: string, subject: string) => void;
 }
 
-const TOPICS_LIST = [
-  { key: 'complexes', label: 'Les Nombres Complexes', badge: '85%' },
-  { key: 'logarithmes', label: 'Fonctions Logarithmes & Exp.', badge: '72%' },
-  { key: 'suites', label: 'Les Suites Numériques & Récurrence', badge: '79%' },
-  { key: 'geometrie', label: "Géométrie dans l'Espace", badge: '88%' },
-];
+interface PracticeExerciseItem {
+  id: number;
+  subjectId: number | null;
+  subjectName: string;
+  subjectArabicName: string;
+  exerciseType: 'MCQ' | 'TRUE_FALSE' | 'PROBLEM_SOLVING';
+  difficulty: string;
+  sourceTag: string;
+  promptText: string;
+  formulaLatex: string;
+  options: { label: string; text: string; latex?: string }[];
+  points: number;
+}
+
+interface SubmissionOutcome {
+  attemptId: number;
+  exerciseId: number;
+  exerciseType: 'MCQ' | 'TRUE_FALSE' | 'PROBLEM_SOLVING';
+  isCorrect: boolean;
+  earnedPoints: number;
+  maxPoints: number;
+  accuracyPercent: number;
+  correctAnswer: string;
+  explanation: {
+    summary?: string;
+    steps?: { title: string; badge: string; explanation: string; formula?: string }[];
+  };
+  trapTip: string;
+  aiFeedback: string | null;
+}
+
+interface RecentAttemptRow {
+  id: number;
+  subjectName: string;
+  attemptType: string;
+  score: number;
+  maxScore: number;
+  accuracyPercent: number;
+  durationSeconds: number;
+  weakTopicsJson: string[];
+  completedAt: string;
+}
 
 export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
   onLaunchSimulatorModal,
   onAskTutorTopic,
 }) => {
-  const [activeTab, setActiveTab] = useState<'diagnostic' | 'simulation' | 'weakpoints' | 'flashcards'>('diagnostic');
-  const [topicFilter, setTopicFilter] = useState<string>('ALL');
+  const [activeTab, setActiveTab] = useState<'diagnostic' | 'weakpoints' | 'flashcards'>('diagnostic');
+  const [exerciseTypeFilter, setExerciseTypeFilter] = useState<'ALL' | 'MCQ' | 'TRUE_FALSE' | 'PROBLEM_SOLVING'>('ALL');
+
+  const [exercises, setExercises] = useState<PracticeExerciseItem[]>([]);
+  const [recentAttempts, setRecentAttempts] = useState<RecentAttemptRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const [currentIdx, setCurrentIdx] = useState(0);
-  const [selectedAnswers, setSelectedAnswers] = useState<Record<string, 'A' | 'B' | 'C' | 'D'>>({
-    'pq-comp-1': 'A',
-  });
-  const [submittedIds, setSubmittedIds] = useState<Record<string, boolean>>({});
-  const [flaggedIds, setFlaggedIds] = useState<Record<string, boolean>>({ 'pq-suites-1': true });
+  const [draftAnswers, setDraftAnswers] = useState<Record<number, string>>({});
+  const [outcomes, setOutcomes] = useState<Record<number, SubmissionOutcome>>({});
+  const [flaggedIds, setFlaggedIds] = useState<Record<number, boolean>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
   const [scratchpadOpen, setScratchpadOpen] = useState(false);
   const [scratchpadText, setScratchpadText] = useState('');
-  const [secondsLeft, setSecondsLeft] = useState(14 * 60 + 22);
+  const [secondsElapsed, setSecondsElapsed] = useState(0);
+  const questionStartRef = useRef<number>(Date.now());
 
   // Hint API state
   const [hintLoading, setHintLoading] = useState(false);
@@ -63,54 +110,102 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
   const [cardIndex, setCardIndex] = useState(0);
   const [cardFlipped, setCardFlipped] = useState(false);
 
+  const loadPracticeCatalog = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const qs = exerciseTypeFilter !== 'ALL' ? `?type=${encodeURIComponent(exerciseTypeFilter)}` : '';
+      const res = await apiFetch(`/api/practice/exercises${qs}`);
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || `Unable to load exercises (${res.status}).`);
+      }
+      setExercises(Array.isArray(data.exercises) ? data.exercises : []);
+      setRecentAttempts(Array.isArray(data.recentAttempts) ? data.recentAttempts : []);
+      setCurrentIdx(0);
+      questionStartRef.current = Date.now();
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Unable to load practice exercises.');
+    } finally {
+      setLoading(false);
+    }
+  }, [exerciseTypeFilter]);
+
+  useEffect(() => {
+    loadPracticeCatalog();
+  }, [loadPracticeCatalog]);
+
   useEffect(() => {
     const id = window.setInterval(() => {
-      setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
+      setSecondsElapsed((prev) => prev + 1);
     }, 1000);
     return () => window.clearInterval(id);
   }, []);
 
-  const formatTimer = (sec: number) => {
+  const formatChrono = (sec: number) => {
     const m = Math.floor(sec / 60);
     const s = sec % 60;
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')} remaining`;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')} elapsed`;
   };
 
-  const activeQuestions = useMemo(() => {
-    if (topicFilter === 'ALL') return PRACTICE_QUESTIONS;
-    const filtered = PRACTICE_QUESTIONS.filter((q) => q.topicKey === topicFilter);
-    return filtered.length > 0 ? filtered : PRACTICE_QUESTIONS;
-  }, [topicFilter]);
+  const currentExercise = exercises[currentIdx] ?? null;
+  const currentDraft = currentExercise ? draftAnswers[currentExercise.id] ?? '' : '';
+  const currentOutcome = currentExercise ? outcomes[currentExercise.id] ?? null : null;
 
-  const currentQuestion = activeQuestions[currentIdx % activeQuestions.length];
-  const selectedChoice = selectedAnswers[currentQuestion.id];
-  const isSubmitted = Boolean(submittedIds[currentQuestion.id]);
-  const isCorrect = selectedChoice === currentQuestion.correctOption;
+  const sessionStats = useMemo(() => {
+    const completed = Object.values(outcomes);
+    const fromHistory = recentAttempts.slice(0, 10);
+    if (completed.length > 0) {
+      const avg = Math.round(
+        completed.reduce((sum, o) => sum + o.accuracyPercent, 0) / completed.length
+      );
+      return {
+        accuracy: avg,
+        score20: ((avg / 100) * 20).toFixed(1),
+        count: completed.length,
+      };
+    }
+    if (fromHistory.length > 0) {
+      const avg = Math.round(
+        fromHistory.reduce((sum, a) => sum + a.accuracyPercent, 0) / fromHistory.length
+      );
+      return {
+        accuracy: avg,
+        score20: ((avg / 100) * 20).toFixed(1),
+        count: fromHistory.length,
+      };
+    }
+    return { accuracy: 0, score20: '—', count: 0 };
+  }, [outcomes, recentAttempts]);
 
-  const correctCount = useMemo(
-    () =>
-      PRACTICE_QUESTIONS.filter(
-        (q) => submittedIds[q.id] && selectedAnswers[q.id] === q.correctOption
-      ).length + 2,
-    [submittedIds, selectedAnswers]
-  );
-
-  const estimatedPercent = Math.min(98, 70 + correctCount * 4);
-  const estimatedScore20 = ((estimatedPercent / 100) * 20).toFixed(1);
+  const detectedWeakTopics = useMemo(() => {
+    const map = new Map<string, { topic: string; subject: string; misses: number }>();
+    for (const att of recentAttempts) {
+      if (Array.isArray(att.weakTopicsJson)) {
+        for (const t of att.weakTopicsJson) {
+          if (!t) continue;
+          const prev = map.get(t);
+          if (prev) prev.misses += 1;
+          else map.set(t, { topic: t, subject: att.subjectName, misses: 1 });
+        }
+      }
+    }
+    return Array.from(map.values());
+  }, [recentAttempts]);
 
   const handleRequestHint = async () => {
+    if (!currentExercise) return;
     setHintLoading(true);
     setHintError(null);
     setHintData(null);
 
     try {
-      const res = await fetch('/api/practice/hint', {
+      const res = await apiFetch('/api/practice/hint', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          questionPrompt: `${currentQuestion.preamble} ${currentQuestion.formulaLatex} — ${currentQuestion.questionText}`,
-          subject: currentQuestion.subject,
-          userAttempt: scratchpadText,
+          questionPrompt: `${currentExercise.promptText} ${currentExercise.formulaLatex}`,
+          subject: currentExercise.subjectName,
+          userAttempt: currentExercise.exerciseType === 'PROBLEM_SOLVING' ? currentDraft : scratchpadText,
         }),
       });
       const data = await res.json();
@@ -125,10 +220,47 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
     }
   };
 
-  const handleSubmitAndNext = () => {
-    setSubmittedIds((prev) => ({ ...prev, [currentQuestion.id]: true }));
+  const handleSubmitAnswer = async () => {
+    if (!currentExercise || !currentDraft.trim()) return;
+    setSubmitting(true);
+    setSubmitError(null);
     setHintData(null);
     setHintError(null);
+
+    const spentSec = Math.max(3, Math.round((Date.now() - questionStartRef.current) / 1000));
+
+    try {
+      const res = await apiFetch('/api/practice/submit-answer', {
+        method: 'POST',
+        body: JSON.stringify({
+          exerciseId: currentExercise.id,
+          answer: currentDraft.trim(),
+          timeSpentSeconds: spentSec,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || `Submission failed (${res.status}).`);
+      }
+
+      const outcome = data as SubmissionOutcome;
+      setOutcomes((prev) => ({ ...prev, [currentExercise.id]: outcome }));
+
+      // Refresh recent attempts snapshot
+      const listRes = await apiFetch(
+        `/api/practice/exercises${exerciseTypeFilter !== 'ALL' ? `?type=${exerciseTypeFilter}` : ''}`
+      );
+      if (listRes.ok) {
+        const listData = await listRes.json();
+        if (Array.isArray(listData.recentAttempts)) {
+          setRecentAttempts(listData.recentAttempts);
+        }
+      }
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Unable to grade answer right now.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -139,13 +271,13 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
           <div className="flex items-center gap-3 flex-wrap">
             <span className="px-3 py-1 rounded-full bg-primary-container text-on-primary text-xs font-bold uppercase tracking-wider shadow-sm flex items-center gap-1.5">
               <Bolt className="w-3.5 h-3.5" />
-              Algorithmic Exam Engine
+              PostgreSQL Practice Engine
             </span>
             <span className="text-xs text-on-surface-variant font-semibold">
-              Niveau 3AS • Session Juin 2025
+              QCM · Vrai/Faux · Rédaction · Examens Blancs
             </span>
             <span className="w-1.5 h-1.5 rounded-full bg-secondary" />
-            <span className="text-xs text-secondary font-bold">Live AI Inspector Ready</span>
+            <span className="text-xs text-secondary font-bold">Auto-Correction &amp; Barème ONEC</span>
           </div>
           <h1 className="font-display-heading text-3xl font-extrabold text-on-surface tracking-tight">
             Practice Center &amp; BAC Simulator{' '}
@@ -154,7 +286,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
             </span>
           </h1>
           <p className="text-sm text-on-surface-variant leading-relaxed">
-            Interactive quizzes, timed exam simulations, and problem-solving exercises with instant AI grading and step-by-step diagnostic feedback tailored to Algerian Ministry specifications.
+            Multiple-choice, True/False, written problem-solving graded by Gemini AI, and timed Wilaya mock exams—every attempt is saved directly to your PostgreSQL progress profile.
           </p>
         </div>
 
@@ -165,7 +297,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
             className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-on-surface-variant hover:text-on-surface text-xs font-semibold transition-colors cursor-pointer"
           >
             <History className="w-4 h-4" />
-            Past Sessions
+            Historique ({recentAttempts.length})
           </button>
           <button
             type="button"
@@ -190,8 +322,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
           }`}
         >
           <BarChart2 className="w-4 h-4 text-primary" />
-          <span>Diagnostic Quiz (اختبار تقييمي)</span>
-          {activeTab === 'diagnostic' && <span className="w-2 h-2 rounded-full bg-primary-container" />}
+          <span>Exercices &amp; Quiz ({exercises.length})</span>
         </button>
 
         <button
@@ -200,7 +331,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
           className="flex items-center gap-2 px-5 py-2.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container text-xs font-semibold whitespace-nowrap transition-all cursor-pointer"
         >
           <Timer className="w-4 h-4 text-tertiary" />
-          <span>BAC Timed Simulation (محاكاة البكالوريا الرسمية)</span>
+          <span>BAC Timed Simulation (محاكاة البكالوريا)</span>
         </button>
 
         <button
@@ -213,10 +344,12 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
           }`}
         >
           <Target className="w-4 h-4" />
-          <span>Targeted Weak Point Drills (معالجة نقاط الضعف)</span>
-          <span className="px-1.5 py-0.5 rounded text-[10px] bg-secondary-container text-on-secondary-container font-bold">
-            +12 Exercises
-          </span>
+          <span>Historique &amp; Points Faibles</span>
+          {detectedWeakTopics.length > 0 && (
+            <span className="px-1.5 py-0.5 rounded text-[10px] bg-error-container text-on-error-container font-bold">
+              {detectedWeakTopics.length}
+            </span>
+          )}
         </button>
 
         <button
@@ -229,7 +362,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
           }`}
         >
           <Layers className="w-4 h-4" />
-          <span>Flashcards &amp; Formula Mastery (حفظ القوانين)</span>
+          <span>Flashcards &amp; Formules (حفظ القوانين)</span>
         </button>
       </div>
 
@@ -314,460 +447,585 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
               </div>
             </div>
           ) : activeTab === 'weakpoints' ? (
-            <div className="bg-surface-container-lowest rounded-2xl p-7 shadow-sm flex flex-col gap-5">
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <div>
-                  <h2 className="text-xl font-bold text-on-surface">
-                    Targeted Weak Point Drills (معالجة نقاط الضعف)
-                  </h2>
-                  <p className="text-xs text-on-surface-variant mt-1">
-                    Exercices ciblés générés selon vos erreurs récentes sur les annales 3AS.
-                  </p>
+            <div className="flex flex-col gap-6">
+              {/* Detected Weak Points from PostgreSQL */}
+              <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col gap-4">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div>
+                    <h2 className="text-lg font-bold text-on-surface">
+                      Points Faibles Détectés (معالجة نقاط الضعف)
+                    </h2>
+                    <p className="text-xs text-on-surface-variant mt-0.5">
+                      Notions issues de vos erreurs enregistrées dans PostgreSQL.
+                    </p>
+                  </div>
+                  <span className="px-3 py-1 rounded-full bg-error-container text-on-error-container text-xs font-bold">
+                    {detectedWeakTopics.length} détectés
+                  </span>
                 </div>
-                <span className="px-3 py-1 rounded-full bg-error-container text-on-error-container text-xs font-bold">
-                  3 Priorités Détectées
-                </span>
+
+                {detectedWeakTopics.length === 0 ? (
+                  <div className="p-5 rounded-xl bg-surface-container-low text-xs text-on-surface-variant">
+                    Aucun point faible enregistré pour le moment. Soumettez quelques exercices dans l&apos;onglet <strong>Exercices &amp; Quiz</strong> pour générer votre diagnostic personnalisé.
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-3">
+                    {detectedWeakTopics.map((item) => (
+                      <div
+                        key={item.topic}
+                        className="p-4 rounded-xl bg-surface-container-low flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div>
+                          <span className="text-[11px] font-bold text-primary uppercase">
+                            {item.subject}
+                          </span>
+                          <h3 className="text-sm font-bold text-on-surface mt-0.5">{item.topic}</h3>
+                          <span className="text-xs text-error font-semibold">
+                            {item.misses} erreur(s) enregistrée(s)
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onAskTutorTopic(
+                              `Explique-moi étape par étape le chapitre "${item.topic}" et donne-moi un exercice corrigé de niveau examen algérien.`,
+                              item.subject
+                            )
+                          }
+                          className="px-4 py-2 rounded-lg bg-primary-container text-on-primary text-xs font-bold hover:bg-primary flex items-center gap-1.5 cursor-pointer shrink-0"
+                        >
+                          <Play className="w-3.5 h-3.5" />
+                          Remédier avec IA
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              <div className="flex flex-col gap-4">
-                {[
-                  {
-                    title: 'Intégration par parties (IPP) & Calcul d’Aires',
-                    subject: 'Mathématiques • Coeff 7',
-                    accuracy: '54%',
-                    prompt: 'Donne-moi un exercice court de BAC sur l’intégration par parties de ∫ x·e^(-x) dx avec correction détaillée.',
-                  },
-                  {
-                    title: 'Brassage Intra-chromosomique (Crossing-Over)',
-                    subject: 'Sciences Naturelles • Coeff 6',
-                    accuracy: '61%',
-                    prompt: 'Explique avec un QCM rapide comment identifier un brassage intra-chromosomique dans un croisement test BAC SNV.',
-                  },
-                  {
-                    title: 'Équation différentielle du dipôle RL à l’ouverture',
-                    subject: 'Physique-Chimie • Coeff 5',
-                    accuracy: '58%',
-                    prompt: 'Rappelle la démonstration de u_L(t) lors de la rupture du courant dans une bobine réelle (r ≠ 0).',
-                  },
-                ].map((drill) => (
-                  <div
-                    key={drill.title}
-                    className="p-4 rounded-xl bg-surface-container-low flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                  >
-                    <div>
-                      <span className="text-[11px] font-bold text-primary uppercase">{drill.subject}</span>
-                      <h3 className="text-sm font-bold text-on-surface mt-0.5">{drill.title}</h3>
-                      <span className="text-xs text-on-surface-variant">
-                        Précision actuelle : <strong className="text-error">{drill.accuracy}</strong>
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onAskTutorTopic(drill.prompt, drill.subject.split('•')[0].trim())}
-                      className="px-4 py-2 rounded-lg bg-primary-container text-on-primary text-xs font-bold hover:bg-primary flex items-center gap-1.5 cursor-pointer shrink-0"
-                    >
-                      <Play className="w-3.5 h-3.5" />
-                      Lancer Drill IA
-                    </button>
+              {/* Persisted Attempt History */}
+              <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col gap-4">
+                <h2 className="text-lg font-bold text-on-surface flex items-center gap-2">
+                  <History className="w-4 h-4 text-primary" />
+                  Historique Récent des Sessions (PostgreSQL)
+                </h2>
+                {recentAttempts.length === 0 ? (
+                  <p className="text-xs text-on-surface-variant">
+                    Aucune tentative enregistrée pour le moment.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-outline-variant/30">
+                    {recentAttempts.map((att) => (
+                      <div
+                        key={att.id}
+                        className="py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+                      >
+                        <div>
+                          <span className="font-bold text-on-surface">{att.subjectName}</span>
+                          <span className="ms-2 px-2 py-0.5 rounded bg-surface-container text-[10px] font-bold text-primary">
+                            {att.attemptType}
+                          </span>
+                          <span className="block text-[11px] text-on-surface-variant mt-0.5">
+                            {new Date(att.completedAt).toLocaleString('fr-FR')} ·{' '}
+                            {Math.max(1, Math.round(att.durationSeconds / 60))} min
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-code-formula font-bold text-on-surface">
+                            {att.score} / {att.maxScore}
+                          </span>
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full font-code-formula text-[11px] font-bold ${
+                              att.accuracyPercent >= 70
+                                ? 'bg-secondary-container text-on-secondary-container'
+                                : 'bg-error-container text-on-error-container'
+                            }`}
+                          >
+                            {att.accuracyPercent}%
+                          </span>
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
               </div>
             </div>
           ) : (
             <>
-              {/* Operational Header Card */}
-              <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col gap-5">
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <span className="w-10 h-10 rounded-xl bg-surface-container-high flex items-center justify-center text-primary font-code-formula font-bold text-lg">
-                      ∑
-                    </span>
-                    <div className="flex flex-col">
-                      <span className="text-xs uppercase tracking-wider text-primary font-bold">
-                        Série Algèbre &amp; Analyse
-                      </span>
-                      <span className="text-sm sm:text-base font-bold text-on-surface">
-                        {currentQuestion.subject}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3 flex-wrap">
-                    <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-surface-container-high text-on-surface">
-                      <Hourglass className="w-4 h-4 text-primary animate-pulse" />
-                      <div className="flex flex-col">
-                        <span className="text-[10px] uppercase text-on-surface-variant tracking-wider leading-none">
-                          Timer
-                        </span>
-                        <span className="font-code-formula text-xs font-bold text-on-surface tracking-tight">
-                          {formatTimer(secondsLeft)}
-                        </span>
-                      </div>
-                    </div>
-
-                    <span className="px-3 py-1.5 rounded-xl bg-tertiary-fixed text-on-tertiary-fixed text-xs font-bold flex items-center gap-1.5">
-                      <Gauge className="w-4 h-4" />
-                      {currentQuestion.difficulty}
-                    </span>
-                  </div>
+              {/* Exercise Type Filter Bar */}
+              <div className="bg-surface-container-lowest rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {(
+                    [
+                      { id: 'ALL', label: 'Tous les Formats' },
+                      { id: 'MCQ', label: 'QCM (Choix Multiples)' },
+                      { id: 'TRUE_FALSE', label: 'Vrai / Faux' },
+                      { id: 'PROBLEM_SOLVING', label: 'Rédaction & Barème IA' },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setExerciseTypeFilter(f.id)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                        exerciseTypeFilter === f.id
+                          ? 'bg-primary text-on-primary shadow-xs'
+                          : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
                 </div>
 
-                {/* Question Dots */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-surface-container-low/60 p-4 rounded-xl">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-on-surface">
-                      Question {currentIdx + 1} of {activeQuestions.length}
-                    </span>
-                    <span className="text-xs text-on-surface-variant">• Coeff: 7 (Tronc Scientifique)</span>
-                  </div>
-
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {activeQuestions.map((q, idx) => {
-                      const answered = submittedIds[q.id];
-                      const correct = selectedAnswers[q.id] === q.correctOption;
-                      const flagged = flaggedIds[q.id];
-                      const isCurrent = idx === currentIdx;
-                      let dotClass = 'bg-surface-container-highest text-on-surface-variant hover:bg-surface-container-high';
-                      if (isCurrent) {
-                        dotClass = 'bg-primary-container text-on-primary shadow-md scale-105';
-                      } else if (answered && correct) {
-                        dotClass = 'bg-secondary-container text-on-secondary-container';
-                      } else if (answered && !correct) {
-                        dotClass = 'bg-error-container text-on-error-container';
-                      } else if (flagged) {
-                        dotClass = 'bg-tertiary-fixed-dim text-on-tertiary-fixed ring-2 ring-tertiary-fixed';
-                      }
-                      return (
-                        <button
-                          key={q.id}
-                          type="button"
-                          onClick={() => {
-                            setCurrentIdx(idx);
-                            setHintData(null);
-                            setHintError(null);
-                          }}
-                          className={`w-7 h-7 rounded-lg font-code-formula text-xs font-bold flex items-center justify-center transition-all cursor-pointer ${dotClass}`}
-                        >
-                          {idx + 1}
-                        </button>
-                      );
-                    })}
-                  </div>
+                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-surface-container-low text-on-surface">
+                  <Hourglass className="w-3.5 h-3.5 text-primary" />
+                  <span className="font-code-formula text-xs font-bold">{formatChrono(secondsElapsed)}</span>
                 </div>
               </div>
 
-              {/* Problem Card */}
-              <div className="bg-surface-container-lowest rounded-2xl p-6 sm:p-7 shadow-sm flex flex-col gap-6 relative overflow-hidden">
-                <div className="flex flex-col gap-3">
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <span className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
-                      Énoncé Officiel Référencé BAC
-                    </span>
-                    <span className="text-xs font-code-formula text-secondary font-semibold bg-secondary-container/40 px-2.5 py-0.5 rounded-full">
-                      {currentQuestion.sourceTag}
-                    </span>
-                  </div>
-
-                  <div className="bg-surface-container-low p-5 sm:p-6 rounded-xl flex flex-col gap-3 leading-relaxed">
-                    <p className="text-sm sm:text-base text-on-surface font-medium">
-                      <MathText text={currentQuestion.preamble} />
-                    </p>
-                    <div className="p-4 rounded-xl bg-surface-container-lowest flex items-center justify-center shadow-xs">
-                      <MathText
-                        text={currentQuestion.formulaLatex}
-                        pureLatex
-                        displayMode
-                        className="text-lg sm:text-xl text-primary font-bold"
-                      />
-                    </div>
-                    <p className="text-sm text-on-surface leading-relaxed">
-                      <MathText text={currentQuestion.questionText} />
-                    </p>
-                  </div>
+              {loadError && (
+                <div className="p-4 rounded-2xl bg-error-container text-on-error-container text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{loadError}</span>
                 </div>
+              )}
 
-                {/* Options */}
-                <div className="flex flex-col gap-3">
-                  <span className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
-                    Sélectionnez la réponse correcte :
-                  </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {currentQuestion.options.map((opt) => {
-                      const isSel = selectedChoice === opt.label;
-                      const showResult = isSubmitted;
-                      const isRightOpt = opt.label === currentQuestion.correctOption;
+              {loading ? (
+                <div className="bg-surface-container-lowest rounded-2xl p-12 flex items-center justify-center gap-2 text-sm text-on-surface-variant">
+                  <Loader2 className="w-5 h-5 animate-spin text-primary" />
+                  <span>Chargement de la banque d&apos;exercices PostgreSQL...</span>
+                </div>
+              ) : !currentExercise ? (
+                <div className="bg-surface-container-lowest rounded-2xl p-10 text-center text-sm text-on-surface-variant">
+                  Aucun exercice trouvé pour ce filtre.
+                </div>
+              ) : (
+                <>
+                  {/* Question Navigator Header */}
+                  <div className="bg-surface-container-lowest rounded-2xl p-5 shadow-sm flex flex-col gap-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <span className="w-10 h-10 rounded-xl bg-surface-container-high flex items-center justify-center text-primary font-code-formula font-bold text-lg">
+                          {currentExercise.exerciseType === 'PROBLEM_SOLVING' ? '✍' : '∑'}
+                        </span>
+                        <div>
+                          <span className="text-[11px] uppercase tracking-wider text-primary font-bold block">
+                            {currentExercise.exerciseType} · {currentExercise.points} pts
+                          </span>
+                          <span className="text-sm font-bold text-on-surface">
+                            {currentExercise.subjectName}
+                          </span>
+                        </div>
+                      </div>
 
-                      let cardStyle = 'bg-surface-container-low hover:bg-surface-container-high text-on-surface';
-                      if (showResult && isRightOpt) {
-                        cardStyle = 'bg-secondary text-on-secondary shadow-sm';
-                      } else if (showResult && isSel && !isRightOpt) {
-                        cardStyle = 'bg-error text-on-error shadow-sm';
-                      } else if (isSel) {
-                        cardStyle = 'bg-primary-container text-on-primary shadow-sm';
-                      }
+                      <span className="px-3 py-1.5 rounded-xl bg-tertiary-fixed text-on-tertiary-fixed text-xs font-bold flex items-center gap-1.5">
+                        <Gauge className="w-4 h-4" />
+                        {currentExercise.difficulty}
+                      </span>
+                    </div>
 
-                      return (
-                        <button
-                          key={opt.label}
-                          type="button"
-                          onClick={() =>
-                            setSelectedAnswers((prev) => ({
+                    <div className="flex flex-wrap items-center justify-between gap-3 bg-surface-container-low/60 p-3.5 rounded-xl">
+                      <span className="text-xs font-bold text-on-surface">
+                        Exercice {currentIdx + 1} sur {exercises.length}
+                      </span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {exercises.map((ex, idx) => {
+                          const out = outcomes[ex.id];
+                          const flagged = flaggedIds[ex.id];
+                          const isCurrent = idx === currentIdx;
+                          let dotClass =
+                            'bg-surface-container-highest text-on-surface-variant hover:bg-surface-container-high';
+                          if (isCurrent) {
+                            dotClass = 'bg-primary-container text-on-primary shadow-md scale-105';
+                          } else if (out && out.isCorrect) {
+                            dotClass = 'bg-secondary-container text-on-secondary-container';
+                          } else if (out && !out.isCorrect) {
+                            dotClass = 'bg-error-container text-on-error-container';
+                          } else if (flagged) {
+                            dotClass = 'bg-tertiary-fixed-dim text-on-tertiary-fixed';
+                          }
+                          return (
+                            <button
+                              key={ex.id}
+                              type="button"
+                              onClick={() => {
+                                setCurrentIdx(idx);
+                                setHintData(null);
+                                setHintError(null);
+                                setSubmitError(null);
+                                questionStartRef.current = Date.now();
+                              }}
+                              className={`w-7 h-7 rounded-lg font-code-formula text-xs font-bold flex items-center justify-center transition-all cursor-pointer ${dotClass}`}
+                            >
+                              {idx + 1}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Active Exercise Card */}
+                  <div className="bg-surface-container-lowest rounded-2xl p-6 sm:p-7 shadow-sm flex flex-col gap-6">
+                    <div className="flex flex-col gap-3">
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <span className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
+                          Énoncé Officiel Algérien
+                        </span>
+                        <span className="text-xs font-code-formula text-secondary font-semibold bg-secondary-container/40 px-2.5 py-0.5 rounded-full">
+                          {currentExercise.sourceTag}
+                        </span>
+                      </div>
+
+                      <div className="bg-surface-container-low p-5 rounded-xl flex flex-col gap-3 leading-relaxed">
+                        <p className="text-sm sm:text-base text-on-surface font-medium">
+                          <MathText text={currentExercise.promptText} />
+                        </p>
+                        {currentExercise.formulaLatex && (
+                          <div className="p-4 rounded-xl bg-surface-container-lowest flex items-center justify-center shadow-xs overflow-x-auto">
+                            <MathText
+                              text={currentExercise.formulaLatex}
+                              pureLatex
+                              displayMode
+                              className="text-lg sm:text-xl text-primary font-bold"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Input Area by Exercise Type */}
+                    {currentExercise.exerciseType === 'PROBLEM_SOLVING' ? (
+                      <div className="flex flex-col gap-2.5">
+                        <label className="text-xs font-bold text-on-surface-variant uppercase tracking-wider flex items-center gap-1.5">
+                          <PenTool className="w-3.5 h-3.5 text-primary" />
+                          Rédigez votre démonstration étape par étape (Correction IA Barème ONEC) :
+                        </label>
+                        <textarea
+                          rows={5}
+                          value={currentDraft}
+                          onChange={(e) =>
+                            setDraftAnswers((prev) => ({
                               ...prev,
-                              [currentQuestion.id]: opt.label,
+                              [currentExercise.id]: e.target.value,
                             }))
                           }
-                          className={`p-4 rounded-xl flex items-center justify-between cursor-pointer transition-all text-left ${cardStyle}`}
+                          placeholder="Écrivez vos étapes de calcul, formules, théorèmes utilisés et conclusion finale..."
+                          className="w-full p-4 rounded-xl bg-surface-container-low text-sm text-on-surface font-code-formula focus:outline-none focus:ring-2 focus:ring-primary/25"
+                        />
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-3">
+                        <span className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
+                          {currentExercise.exerciseType === 'TRUE_FALSE'
+                            ? 'Sélectionnez Vrai ou Faux :'
+                            : 'Sélectionnez la réponse correcte :'}
+                        </span>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {currentExercise.options.map((opt) => {
+                            const isSel = currentDraft === opt.label;
+                            const showResult = Boolean(currentOutcome);
+                            const isRightOpt =
+                              showResult &&
+                              opt.label.toUpperCase() === currentOutcome!.correctAnswer.toUpperCase();
+
+                            let cardStyle =
+                              'bg-surface-container-low hover:bg-surface-container-high text-on-surface';
+                            if (showResult && isRightOpt) {
+                              cardStyle = 'bg-secondary text-on-secondary shadow-sm';
+                            } else if (showResult && isSel && !isRightOpt) {
+                              cardStyle = 'bg-error text-on-error shadow-sm';
+                            } else if (isSel) {
+                              cardStyle = 'bg-primary-container text-on-primary shadow-sm';
+                            }
+
+                            return (
+                              <button
+                                key={opt.label}
+                                type="button"
+                                onClick={() =>
+                                  setDraftAnswers((prev) => ({
+                                    ...prev,
+                                    [currentExercise.id]: opt.label,
+                                  }))
+                                }
+                                className={`p-4 rounded-xl flex items-center justify-between cursor-pointer transition-all text-start ${cardStyle}`}
+                              >
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <span className="px-2.5 h-8 rounded-lg font-code-formula font-bold flex items-center justify-center text-xs shadow-xs shrink-0 bg-surface-container-lowest text-primary">
+                                    {opt.label}
+                                  </span>
+                                  <div className="min-w-0">
+                                    {opt.latex ? (
+                                      <MathText text={opt.latex} pureLatex className="text-sm font-bold" />
+                                    ) : (
+                                      <span className="text-sm font-bold">{opt.text}</span>
+                                    )}
+                                  </div>
+                                </div>
+                                {showResult && isRightOpt ? (
+                                  <CheckCircle2 className="w-5 h-5 shrink-0" />
+                                ) : showResult && isSel && !isRightOpt ? (
+                                  <XCircle className="w-5 h-5 shrink-0" />
+                                ) : isSel ? (
+                                  <CheckCircle2 className="w-5 h-5 shrink-0" />
+                                ) : (
+                                  <span className="w-5 h-5 rounded-full bg-surface-container-highest shrink-0" />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Controls */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                          type="button"
+                          disabled={hintLoading}
+                          onClick={handleRequestHint}
+                          className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-surface-container-low hover:bg-surface-container-high text-primary text-xs font-bold transition-all cursor-pointer"
                         >
-                          <div className="flex items-center gap-3.5">
-                            <span
-                              className={`w-8 h-8 rounded-lg font-code-formula font-bold flex items-center justify-center text-sm shadow-xs shrink-0 ${
-                                isSel || (showResult && isRightOpt)
-                                  ? 'bg-surface-container-lowest text-primary'
-                                  : 'bg-surface-container-lowest text-on-surface-variant'
-                              }`}
-                            >
-                              {opt.label}
+                          {hintLoading ? (
+                            <Loader2 className="w-4 h-4 animate-spin text-secondary" />
+                          ) : (
+                            <Lightbulb className="w-4 h-4 text-secondary" />
+                          )}
+                          <span>Indice IA (sans révéler la solution)</span>
+                        </button>
+
+                        {currentExercise.exerciseType !== 'PROBLEM_SOLVING' && (
+                          <button
+                            type="button"
+                            onClick={() => setScratchpadOpen((o) => !o)}
+                            className="flex items-center gap-1.5 px-3 py-2.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface-variant text-xs font-semibold transition-all cursor-pointer"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                            <span>Brouillon</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFlaggedIds((prev) => ({
+                              ...prev,
+                              [currentExercise.id]: !prev[currentExercise.id],
+                            }))
+                          }
+                          className={`flex items-center gap-1.5 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                            flaggedIds[currentExercise.id]
+                              ? 'bg-tertiary-fixed text-on-tertiary-fixed'
+                              : 'bg-surface-container-low text-tertiary'
+                          }`}
+                        >
+                          <Flag className="w-4 h-4" />
+                          <span>{flaggedIds[currentExercise.id] ? 'Signalé' : 'À revoir'}</span>
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={submitting || !currentDraft.trim()}
+                          onClick={handleSubmitAnswer}
+                          className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-primary text-on-primary text-xs sm:text-sm font-bold shadow-md hover:bg-primary-container disabled:opacity-50 transition-all cursor-pointer"
+                        >
+                          {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                          <span>
+                            {currentOutcome ? 'Resoumettre' : 'Valider & Corriger'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCurrentIdx((i) => (i + 1) % exercises.length);
+                            setHintData(null);
+                            setHintError(null);
+                            setSubmitError(null);
+                            questionStartRef.current = Date.now();
+                          }}
+                          className="flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-surface-container-high text-on-surface text-xs sm:text-sm font-bold hover:bg-surface-container-highest transition-all cursor-pointer"
+                        >
+                          <span>Suivant</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {submitError && (
+                      <div className="p-3 rounded-xl bg-error-container text-on-error-container text-xs flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <span>{submitError}</span>
+                      </div>
+                    )}
+
+                    {hintData && (
+                      <div className="p-4 rounded-xl bg-secondary-container/40 border border-secondary/30 flex flex-col gap-2 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-secondary flex items-center gap-1.5">
+                            <Sparkles className="w-4 h-4" />
+                            Indice Socratique FAHAMNI
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-surface-container-lowest text-primary font-bold">
+                            {hintData.keyConcept}
+                          </span>
+                        </div>
+                        <p className="text-on-surface leading-relaxed">
+                          <MathText text={hintData.hint} />
+                        </p>
+                        <p className="text-tertiary font-semibold">
+                          Piège à éviter : <MathText text={hintData.trapToAvoid} />
+                        </p>
+                      </div>
+                    )}
+
+                    {hintError && (
+                      <div className="p-3 rounded-xl bg-error-container text-on-error-container text-xs flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <span>{hintError}</span>
+                      </div>
+                    )}
+
+                    {scratchpadOpen && (
+                      <div className="flex flex-col gap-2 p-4 rounded-xl bg-surface-container-low">
+                        <span className="text-xs font-bold text-on-surface">
+                          Brouillon Rapide (المسوّدة)
+                        </span>
+                        <textarea
+                          rows={3}
+                          value={scratchpadText}
+                          onChange={(e) => setScratchpadText(e.target.value)}
+                          placeholder="Notes de calcul intermédiaires..."
+                          className="w-full p-3 rounded-lg bg-surface-container-lowest font-code-formula text-xs text-on-surface focus:outline-none"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Authoritative Server Correction & Step Breakdown (shown after submit!) */}
+                  {currentOutcome && (
+                    <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col gap-4 border border-outline-variant/30">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5">
+                          <FileCheck2 className="w-5 h-5 text-secondary" />
+                          <div>
+                            <h3 className="text-sm sm:text-base font-bold text-on-surface">
+                              Correction Détaillée &amp; Enregistrement PostgreSQL
+                            </h3>
+                            <span className="text-xs text-on-surface-variant">
+                              Score obtenu :{' '}
+                              <strong className="font-code-formula text-primary">
+                                {currentOutcome.earnedPoints} / {currentOutcome.maxPoints} pts ({currentOutcome.accuracyPercent}%)
+                              </strong>
                             </span>
-                            <div className="flex flex-col">
-                              <MathText text={opt.latex} pureLatex className="text-sm sm:text-base font-bold" />
-                              {isSel && !showResult && (
-                                <span className="text-[10px] text-on-primary-container uppercase mt-0.5">
-                                  Selected by candidate
-                                </span>
+                          </div>
+                        </div>
+                        <span
+                          className={`px-3 py-1 rounded-full text-xs font-bold ${
+                            currentOutcome.isCorrect
+                              ? 'bg-secondary-container text-on-secondary-container'
+                              : 'bg-error-container text-on-error-container'
+                          }`}
+                        >
+                          {currentOutcome.isCorrect
+                            ? 'Réponse Validée ✓'
+                            : `Réponse attendue : ${currentOutcome.correctAnswer}`}
+                        </span>
+                      </div>
+
+                      {currentOutcome.aiFeedback && (
+                        <div className="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-950 leading-relaxed">
+                          <strong className="block mb-1 text-indigo-800">
+                            Évaluation IA sur votre rédaction (Barème ONEC) :
+                          </strong>
+                          <MathText text={currentOutcome.aiFeedback} />
+                        </div>
+                      )}
+
+                      {currentOutcome.explanation?.summary && (
+                        <p className="text-xs sm:text-sm text-on-surface leading-relaxed">
+                          <MathText text={currentOutcome.explanation.summary} />
+                        </p>
+                      )}
+
+                      {Array.isArray(currentOutcome.explanation?.steps) &&
+                        currentOutcome.explanation.steps.map((step, idx) => (
+                          <div
+                            key={idx}
+                            className="flex items-start gap-3 p-4 rounded-xl bg-surface-container-low/70"
+                          >
+                            <div className="w-6 h-6 rounded-lg bg-primary-container text-on-primary font-code-formula text-xs font-bold flex items-center justify-center shrink-0">
+                              {idx + 1}
+                            </div>
+                            <div className="flex flex-col gap-1 flex-1 min-w-0">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-on-surface">{step.title}</span>
+                                <span className="text-[10px] text-secondary font-bold">{step.badge}</span>
+                              </div>
+                              <p className="text-xs text-on-surface-variant">
+                                <MathText text={step.explanation} />
+                              </p>
+                              {step.formula && (
+                                <div className="p-2.5 rounded-lg bg-surface-container-lowest overflow-x-auto">
+                                  <MathText
+                                    text={step.formula}
+                                    pureLatex
+                                    className="text-xs text-primary font-bold"
+                                  />
+                                </div>
                               )}
                             </div>
                           </div>
+                        ))}
 
-                          {showResult && isRightOpt ? (
-                            <CheckCircle2 className="w-5 h-5 shrink-0" />
-                          ) : showResult && isSel && !isRightOpt ? (
-                            <XCircle className="w-5 h-5 shrink-0" />
-                          ) : isSel ? (
-                            <CheckCircle2 className="w-5 h-5 shrink-0" />
-                          ) : (
-                            <span className="w-5 h-5 rounded-full bg-surface-container-highest shrink-0" />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Action Buttons */}
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <button
-                      type="button"
-                      disabled={hintLoading}
-                      onClick={handleRequestHint}
-                      className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-surface-container-low hover:bg-surface-container-high text-primary text-xs font-bold transition-all cursor-pointer"
-                    >
-                      {hintLoading ? (
-                        <Loader2 className="w-4 h-4 animate-spin text-secondary" />
-                      ) : (
-                        <Lightbulb className="w-4 h-4 text-secondary" />
+                      {currentOutcome.trapTip && (
+                        <div className="p-3 rounded-xl bg-tertiary-fixed/70 text-on-tertiary-fixed text-xs font-medium">
+                          <strong>Piège d&apos;examen :</strong> {currentOutcome.trapTip}
+                        </div>
                       )}
-                      <span>Ask Fahamni AI for Hint (بدون كشف الحل)</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setScratchpadOpen((o) => !o)}
-                      className="flex items-center gap-1.5 px-3 py-2.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface-variant text-xs font-semibold transition-all cursor-pointer"
-                    >
-                      <Edit3 className="w-4 h-4" />
-                      <span>Scratchpad / مسوّدة رقمية</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setFlaggedIds((prev) => ({
-                          ...prev,
-                          [currentQuestion.id]: !prev[currentQuestion.id],
-                        }))
-                      }
-                      className={`flex items-center gap-1.5 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                        flaggedIds[currentQuestion.id]
-                          ? 'bg-tertiary-fixed text-on-tertiary-fixed'
-                          : 'bg-surface-container-low hover:bg-tertiary-fixed-dim/30 text-tertiary'
-                      }`}
-                    >
-                      <Flag className="w-4 h-4" />
-                      <span>{flaggedIds[currentQuestion.id] ? 'Flagged' : 'Flag for Revision'}</span>
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={!selectedChoice}
-                      onClick={handleSubmitAndNext}
-                      className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-primary text-on-primary text-xs sm:text-sm font-bold shadow-md hover:bg-primary-container disabled:opacity-50 transition-all cursor-pointer"
-                    >
-                      <span>{isSubmitted ? 'Réponse Validée' : 'Submit Answer'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCurrentIdx((i) => (i + 1) % activeQuestions.length);
-                        setHintData(null);
-                        setHintError(null);
-                      }}
-                      className="flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-surface-container-high text-on-surface text-xs sm:text-sm font-bold hover:bg-surface-container-highest transition-all cursor-pointer"
-                    >
-                      <span>Next</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Live AI Hint Box */}
-                {hintData && (
-                  <div className="p-4 rounded-xl bg-secondary-container/40 border border-secondary/30 flex flex-col gap-2 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-secondary flex items-center gap-1.5">
-                        <Sparkles className="w-4 h-4" />
-                        Indice Socratique FAHAMNI (sans révéler la réponse)
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-surface-container-lowest text-primary font-bold">
-                        {hintData.keyConcept}
-                      </span>
                     </div>
-                    <p className="text-on-surface leading-relaxed">
-                      <MathText text={hintData.hint} />
-                    </p>
-                    <p className="text-tertiary font-semibold">
-                      Piège à éviter : <MathText text={hintData.trapToAvoid} />
-                    </p>
-                  </div>
-                )}
-
-                {hintError && (
-                  <div className="p-3 rounded-xl bg-error-container text-on-error-container text-xs flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0" />
-                    <span>{hintError}</span>
-                  </div>
-                )}
-
-                {/* Collapsible Scratchpad */}
-                {scratchpadOpen && (
-                  <div className="flex flex-col gap-2 p-4 rounded-xl bg-surface-container-low">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-on-surface flex items-center gap-1.5">
-                        <Edit3 className="w-4 h-4 text-primary" />
-                        Rough Calculation Workspace (المسوّدة)
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setScratchpadText('')}
-                        className="text-[11px] text-on-surface-variant hover:text-error cursor-pointer"
-                      >
-                        Clear pad
-                      </button>
-                    </div>
-                    <textarea
-                      rows={3}
-                      value={scratchpadText}
-                      onChange={(e) => setScratchpadText(e.target.value)}
-                      placeholder="Write draft formulas: e.g. Δ = b² - 4ac = 12 - 16 = -4..."
-                      className="w-full p-3 rounded-lg bg-surface-container-lowest font-code-formula text-xs text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/20"
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Instant AI Diagnostic & Step Breakdown */}
-              <div className="bg-surface-container-lowest rounded-2xl p-6 sm:p-7 shadow-sm flex flex-col gap-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <span className="w-9 h-9 rounded-xl bg-secondary-container text-on-secondary-container flex items-center justify-center shrink-0">
-                      <Sparkles className="w-4 h-4" />
-                    </span>
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm sm:text-base font-bold text-on-surface">
-                          Instant AI Diagnostic &amp; Step Breakdown
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[10px] font-bold uppercase">
-                          Verified 100% BAC Compliant
-                        </span>
-                      </div>
-                      <span className="text-xs text-on-surface-variant font-arabic">
-                        تحليل فوري دقيق لمنهجية الإجابة النموذجية المعتمدة رسمياً
-                      </span>
-                    </div>
-                  </div>
-                  {isSubmitted && (
-                    <span
-                      className={`px-3 py-1 rounded-full text-xs font-bold ${
-                        isCorrect
-                          ? 'bg-secondary-container text-on-secondary-container'
-                          : 'bg-error-container text-on-error-container'
-                      }`}
-                    >
-                      {isCorrect ? 'Réponse Correcte ✓' : `Correction : Option ${currentQuestion.correctOption}`}
-                    </span>
                   )}
-                </div>
-
-                <div className="flex flex-col gap-4">
-                  {currentQuestion.diagnosticSteps.map((step, idx) => (
-                    <div key={idx} className="flex items-start gap-4 p-4 rounded-xl bg-surface-container-low/70">
-                      <div className="w-7 h-7 rounded-lg bg-primary-container text-on-primary font-code-formula text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
-                        {idx + 1}
-                      </div>
-                      <div className="flex flex-col gap-1.5 flex-1 min-w-0">
-                        <div className="flex items-center justify-between flex-wrap gap-2">
-                          <span className="text-xs font-bold text-on-surface">{step.title}</span>
-                          <span className="text-[10px] text-secondary font-bold uppercase">{step.tag}</span>
-                        </div>
-                        <p className="text-xs text-on-surface-variant">
-                          <MathText text={step.description} />
-                        </p>
-                        <div className="p-2.5 rounded-lg bg-surface-container-lowest overflow-x-auto">
-                          <MathText text={step.formula} pureLatex className="text-xs text-primary font-bold" />
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+                </>
+              )}
             </>
           )}
         </div>
 
-        {/* RIGHT 4 COLS: Tactical Sidebar */}
+        {/* RIGHT 4 COLS: Live Session Telemetry Sidebar */}
         <aside className="lg:col-span-4 flex flex-col gap-6">
-          {/* Estimated BAC Score Predictor */}
           <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-on-surface-variant">
-                Estimated BAC Score
+                Précision Réelle (PostgreSQL)
               </span>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[10px] font-bold">
-                <Verified className="w-3 h-3" /> ONEC Calibrated
+                <Verified className="w-3 h-3" /> Live
               </span>
             </div>
 
             <div className="flex items-baseline justify-between">
               <div className="flex items-baseline gap-2">
                 <span className="font-code-formula text-4xl font-extrabold text-primary">
-                  {estimatedPercent}%
+                  {sessionStats.accuracy}%
                 </span>
                 <span className="font-code-formula text-base font-bold text-secondary">
-                  ({estimatedScore20}/20)
+                  ({sessionStats.score20}/20)
                 </span>
               </div>
-              <span className="text-xs font-bold text-secondary flex items-center gap-1">
-                <TrendingUp className="w-4 h-4" /> +1.2 pt
+              <span className="text-xs font-bold text-on-surface-variant flex items-center gap-1">
+                <TrendingUp className="w-4 h-4 text-secondary" /> {sessionStats.count} essai(s)
               </span>
             </div>
 
             <div className="w-full h-2 rounded-full bg-surface-container-highest overflow-hidden">
               <div
                 className="h-full bg-secondary rounded-full transition-all duration-500"
-                style={{ width: `${estimatedPercent}%` }}
+                style={{ width: `${sessionStats.accuracy}%` }}
               />
             </div>
 
@@ -777,98 +1035,27 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
               className="w-full py-2.5 px-4 rounded-xl bg-primary-container text-on-primary text-xs font-bold hover:bg-primary transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
             >
               <Timer className="w-4 h-4" />
-              Lancer Examen Blanc (Wilaya)
+              Lancer Examen Blanc (Chronométré)
             </button>
           </div>
 
-          {/* Inline SVG Curricular Radar */}
-          <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col gap-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-on-surface">Math BAC Competencies</h3>
-                <span className="text-[11px] text-on-surface-variant">Radar 3AS Sciences Exp.</span>
-              </div>
-              <span className="text-[11px] font-code-formula text-primary font-bold">Coeff 7</span>
-            </div>
-
-            <svg viewBox="0 0 240 200" className="w-full h-44 mx-auto">
-              <polygon
-                points="120,25 195,72 167,160 73,160 45,72"
-                fill="none"
-                stroke="#d9e2ff"
-                strokeWidth="1.5"
-              />
-              <polygon
-                points="120,50 170,82 151,140 89,140 70,82"
-                fill="none"
-                stroke="#e1e7ff"
-                strokeWidth="1"
-              />
-              <polygon
-                points="120,34 185,78 152,148 84,136 58,76"
-                fill="rgba(36,89,211,0.18)"
-                stroke="#2459d3"
-                strokeWidth="2.5"
-              />
-              <text x="120" y="16" textAnchor="middle" fontSize="10" fill="#021943" fontWeight="bold">
-                Analyse
-              </text>
-              <text x="206" y="75" textAnchor="start" fontSize="10" fill="#021943" fontWeight="bold">
-                Complexes
-              </text>
-              <text x="175" y="176" textAnchor="middle" fontSize="10" fill="#021943" fontWeight="bold">
-                Suites
-              </text>
-              <text x="65" y="176" textAnchor="middle" fontSize="10" fill="#021943" fontWeight="bold">
-                Probas
-              </text>
-              <text x="36" y="75" textAnchor="end" fontSize="10" fill="#021943" fontWeight="bold">
-                Espace
-              </text>
-            </svg>
-          </div>
-
-          {/* Quick Topic Switcher */}
           <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-on-surface">Quick Topic Switcher</h3>
-              {topicFilter !== 'ALL' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTopicFilter('ALL');
-                    setCurrentIdx(0);
-                  }}
-                  className="text-xs text-primary font-semibold hover:underline cursor-pointer"
-                >
-                  Tous
-                </button>
-              )}
-            </div>
-            <div className="flex flex-col gap-2">
-              {TOPICS_LIST.map((t) => {
-                const active = topicFilter === t.key;
-                return (
-                  <button
-                    key={t.key}
-                    type="button"
-                    onClick={() => {
-                      setTopicFilter(t.key);
-                      setCurrentIdx(0);
-                      setActiveTab('diagnostic');
-                    }}
-                    className={`p-3 rounded-xl flex items-center justify-between text-left transition-all cursor-pointer ${
-                      active
-                        ? 'bg-primary-fixed text-primary font-bold'
-                        : 'bg-surface-container-low hover:bg-surface-container text-on-surface'
-                    }`}
-                  >
-                    <span className="text-xs font-semibold">{t.label}</span>
-                    <span className="font-code-formula text-xs font-bold text-secondary">{t.badge}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <h3 className="text-sm font-bold text-on-surface">Recommandations Personnalisées</h3>
+            <p className="text-xs text-on-surface-variant leading-relaxed">
+              Alternez entre <strong>QCM rapides</strong>, <strong>Vrai/Faux</strong> pour sécuriser les définitions du cours, et <strong>Rédaction IA</strong> pour maîtriser le barème officiel au 0.25 pt.
+            </p>
+            <button
+              type="button"
+              onClick={() =>
+                onAskTutorTopic(
+                  `Prépare-moi un entraînement ciblé sur mes chapitres prioritaires avec correction au barème ONEC.`,
+                  currentExercise?.subjectName ?? 'Mathématiques'
+                )
+              }
+              className="w-full py-2.5 px-4 rounded-xl bg-surface-container-low hover:bg-primary-fixed text-primary text-xs font-bold transition-colors cursor-pointer"
+            >
+              Demander un Coaching au Tuteur IA →
+            </button>
           </div>
         </aside>
       </div>

@@ -1,126 +1,239 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  AlertCircle,
+  AlertTriangle,
   Award,
   CheckCircle2,
+  Clock,
   Download,
   Flame,
   GraduationCap,
+  Loader2,
+  Lock,
   RefreshCw,
+  Target,
   Timer,
   TrendingUp,
   Trophy,
   Verified,
 } from 'lucide-react';
-import { COMPETENCY_MATRIX } from '../data/curriculumData';
+import { apiFetch } from '../lib/api';
 
 interface ProgressAnalyticsViewProps {
   onNavigateToPractice: () => void;
 }
 
-const TIMEFRAME_DATA = {
-  week: {
-    label: 'Cette Semaine',
-    hours: '28.5',
-    hoursMeta: 'Average 4h 04m / jour • Rythme optimal',
-    streak: '14',
-    solved: '94',
-    accuracy: '84.5%',
-    predicted: '16.58',
-    bars: [
-      { day: 'Sam', ar: 'السبت', total: 3.8, mathPct: 50, physPct: 35, langPct: 15, heightPct: 58 },
-      { day: 'Dim', ar: 'الأحد', total: 4.2, mathPct: 55, physPct: 25, langPct: 20, heightPct: 65 },
-      { day: 'Lun', ar: 'الاثنين', total: 3.5, mathPct: 40, physPct: 40, langPct: 20, heightPct: 54 },
-      { day: 'Mar', ar: 'الثلاثاء', total: 5.2, mathPct: 52, physPct: 32, langPct: 16, heightPct: 84 },
-      { day: 'Mer', ar: 'الأربعاء', total: 4.0, mathPct: 45, physPct: 35, langPct: 20, heightPct: 62 },
-      { day: 'Jeu', ar: 'الخميس', total: 4.6, mathPct: 50, physPct: 30, langPct: 20, heightPct: 72 },
-      { day: 'Ven', ar: 'الجمعة', total: 3.2, mathPct: 38, physPct: 30, langPct: 32, heightPct: 48 },
-    ],
-  },
-  month: {
-    label: 'Ce Mois',
-    hours: '82.0',
-    hoursMeta: 'Average 2h 45m / jour • +11% vs Février',
-    streak: '14',
-    solved: '312',
-    accuracy: '82.8%',
-    predicted: '16.45',
-    bars: [
-      { day: 'Sam', ar: 'السبت', total: 4.1, mathPct: 48, physPct: 34, langPct: 18, heightPct: 64 },
-      { day: 'Dim', ar: 'الأحد', total: 4.5, mathPct: 54, physPct: 28, langPct: 18, heightPct: 70 },
-      { day: 'Lun', ar: 'الاثنين', total: 3.9, mathPct: 42, physPct: 38, langPct: 20, heightPct: 60 },
-      { day: 'Mar', ar: 'الثلاثاء', total: 4.9, mathPct: 50, physPct: 32, langPct: 18, heightPct: 78 },
-      { day: 'Mer', ar: 'الأربعاء', total: 4.3, mathPct: 46, physPct: 34, langPct: 20, heightPct: 68 },
-      { day: 'Jeu', ar: 'الخميس', total: 4.8, mathPct: 52, physPct: 30, langPct: 18, heightPct: 76 },
-      { day: 'Ven', ar: 'الجمعة', total: 3.6, mathPct: 40, physPct: 30, langPct: 30, heightPct: 55 },
-    ],
-  },
-  term2: {
-    label: 'Trimestre 2 (En Cours)',
-    hours: '112.4',
-    hoursMeta: 'Average 2h 30m / jour • Trimestre 2',
-    streak: '14',
-    solved: '490',
-    accuracy: '81.6%',
-    predicted: '16.30',
-    bars: [
-      { day: 'Sam', ar: 'السبت', total: 3.6, mathPct: 50, physPct: 32, langPct: 18, heightPct: 56 },
-      { day: 'Dim', ar: 'الأحد', total: 4.0, mathPct: 52, physPct: 28, langPct: 20, heightPct: 62 },
-      { day: 'Lun', ar: 'الاثنين', total: 3.8, mathPct: 44, physPct: 36, langPct: 20, heightPct: 58 },
-      { day: 'Mar', ar: 'الثلاثاء', total: 5.0, mathPct: 54, physPct: 30, langPct: 16, heightPct: 80 },
-      { day: 'Mer', ar: 'الأربعاء', total: 4.1, mathPct: 45, physPct: 35, langPct: 20, heightPct: 64 },
-      { day: 'Jeu', ar: 'الخميس', total: 4.4, mathPct: 48, physPct: 32, langPct: 20, heightPct: 70 },
-      { day: 'Ven', ar: 'الجمعة', total: 3.4, mathPct: 38, physPct: 32, langPct: 30, heightPct: 52 },
-    ],
-  },
-  year: {
-    label: 'Global Année 3AS',
-    hours: '148.5',
-    hoursMeta: 'Average 2h 25m / jour • Rythme optimal BAC',
-    streak: '14',
-    solved: '684',
-    accuracy: '81.2%',
-    predicted: '16.42',
-    bars: [
-      { day: 'Sam', ar: 'السبت', total: 3.8, mathPct: 50, physPct: 35, langPct: 15, heightPct: 55 },
-      { day: 'Dim', ar: 'الأحد', total: 4.2, mathPct: 55, physPct: 25, langPct: 20, heightPct: 62 },
-      { day: 'Lun', ar: 'الاثنين', total: 3.5, mathPct: 40, physPct: 40, langPct: 20, heightPct: 50 },
-      { day: 'Mar', ar: 'الثلاثاء', total: 5.2, mathPct: 52, physPct: 33, langPct: 15, heightPct: 82 },
-      { day: 'Mer', ar: 'الأربعاء', total: 4.0, mathPct: 46, physPct: 34, langPct: 20, heightPct: 60 },
-      { day: 'Jeu', ar: 'الخميس', total: 4.5, mathPct: 50, physPct: 30, langPct: 20, heightPct: 70 },
-      { day: 'Ven', ar: 'الجمعة', total: 3.3, mathPct: 38, physPct: 32, langPct: 30, heightPct: 48 },
-    ],
-  },
+type TimeframeKey = 'week' | 'month' | 'term2' | 'year';
+
+interface ProgressAnalyticsResponse {
+  timeframe: TimeframeKey;
+  student: {
+    fullName: string;
+    educationLevel: string;
+    branch: string;
+    wilaya: string;
+    lycee: string;
+    targetGrade: number;
+    dailyGoalMinutes: number;
+    studyStreakDays: number;
+  };
+  summary: {
+    totalStudyMinutes: number;
+    totalStudyHours: number;
+    studyStreakDays: number;
+    totalAttempts: number;
+    totalExercisesSolved: number;
+    totalCorrectAnswers: number;
+    accuracyPercent: number;
+    mockExamsCompleted: number;
+    examsViewedCount: number;
+    examsMasteredCount: number;
+    lessonsCompletedCount: number;
+    aiExchangesCount: number;
+    predictedGrade: number;
+    hasPerformanceData: boolean;
+  };
+  weeklyBars: {
+    day: string;
+    ar: string;
+    totalMinutes: number;
+    totalHours: number;
+    heightPct: number;
+    mathPct: number;
+    physPct: number;
+    langPct: number;
+  }[];
+  subjectPerformance: {
+    subjectId: number;
+    subjectName: string;
+    arabicName: string;
+    coeff: number;
+    attemptsCount: number;
+    masteryPercent: number;
+    estimatedGrade: number;
+    weakPoint: string;
+    status: string;
+  }[];
+  weakTopics: {
+    topic: string;
+    subject: string;
+    misses: number;
+  }[];
+  recentResults: {
+    id: number;
+    subjectName: string;
+    attemptType: string;
+    score: number;
+    maxScore: number;
+    accuracyPercent: number;
+    durationSeconds: number;
+    completedAt: string;
+  }[];
+  achievements: {
+    id: string;
+    title: string;
+    description: string;
+    unlocked: boolean;
+    progressLabel: string;
+  }[];
+}
+
+const TIMEFRAME_LABELS: Record<TimeframeKey, string> = {
+  week: 'Cette Semaine',
+  month: 'Ce Mois',
+  term2: 'Trimestre 2 (90j)',
+  year: 'Global Année',
 };
+
+function getMentionLabel(grade: number): string {
+  if (grade >= 16) return 'Mention Très Bien';
+  if (grade >= 14) return 'Mention Bien';
+  if (grade >= 12) return 'Mention Assez Bien';
+  if (grade >= 10) return 'Mention Passable';
+  return 'Objectif à renforcer';
+}
 
 export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
   onNavigateToPractice,
 }) => {
-  const [timeframe, setTimeframe] = useState<keyof typeof TIMEFRAME_DATA>('year');
-  const [recalculatedAt, setRecalculatedAt] = useState('il y a 8 minutes');
+  const [timeframe, setTimeframe] = useState<TimeframeKey>('year');
+  const [analytics, setAnalytics] = useState<ProgressAnalyticsResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [syncedAt, setSyncedAt] = useState<string>('En cours...');
 
-  const currentData = TIMEFRAME_DATA[timeframe];
+  const loadAnalytics = useCallback(async (tf: TimeframeKey, isManualRefresh = false) => {
+    if (isManualRefresh) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
+    setError(null);
+    try {
+      const res = await apiFetch(`/api/progress/analytics?timeframe=${encodeURIComponent(tf)}`);
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || `Erreur serveur (${res.status})`);
+      }
+      setAnalytics(data as ProgressAnalyticsResponse);
+      setSyncedAt(
+        new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Impossible de charger vos statistiques de progression.'
+      );
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAnalytics(timeframe);
+  }, [timeframe, loadAnalytics]);
 
   const handleExportReport = () => {
+    if (!analytics) return;
+    const { student, summary, subjectPerformance, weakTopics } = analytics;
     const lines = [
-      'FAHAMNI — Bulletin Analytique Prédictif BAC 2025 (Format ONEC)',
-      `Candidat: Amine Benali (ALG-3AS-8492) | Filière: Sciences Expérimentales`,
-      `Période: ${currentData.label} | Moyenne BAC Prédite: ${currentData.predicted} / 20`,
-      `Heures d'étude: ${currentData.hours} hrs | Exercices résolus: ${currentData.solved} (${currentData.accuracy})`,
+      'FAHAMNI — Bulletin Analytique de Progression (Format ONEC)',
+      `Candidat: ${student.fullName} | Niveau: ${student.educationLevel} | Filière: ${student.branch}`,
+      `Wilaya: ${student.wilaya || 'Algérie'} | Établissement: ${student.lycee || 'Non renseigné'}`,
+      `Période: ${TIMEFRAME_LABELS[timeframe]} | Note Estimée: ${summary.predictedGrade.toFixed(2)} / 20 (${summary.hasPerformanceData ? 'Calculée sur données réelles' : 'Baseline Objectif'})`,
+      `Temps d'étude: ${summary.totalStudyHours} h (${summary.totalStudyMinutes} min) | Exercices résolus: ${summary.totalExercisesSolved} (${summary.accuracyPercent}% précision)`,
+      `BAC Blancs complétés: ${summary.mockExamsCompleted} | Annales maîtrisées: ${summary.examsMasteredCount}`,
       '',
-      'Matière | Coeff | Maîtrise | Note Estimée | Point à renforcer',
-      ...COMPETENCY_MATRIX.map(
-        (m) => `${m.subject} | Coeff ${m.coeff} | ${m.mastery}% | ${m.grade}/20 | ${m.weakPoint}`
+      'Matière | Coeff | Sessions | Maîtrise | Note Estimée | Point à renforcer',
+      ...subjectPerformance.map(
+        (m) =>
+          `${m.subjectName} | Coeff ${m.coeff} | ${m.attemptsCount} | ${m.masteryPercent}% | ${m.estimatedGrade > 0 ? `${m.estimatedGrade}/20` : 'N/A'} | ${m.weakPoint}`
       ),
+      '',
+      'Thèmes faibles détectés:',
+      ...(weakTopics.length > 0
+        ? weakTopics.map((w) => `- ${w.topic} (${w.subject}) — ${w.misses} erreur(s)`)
+        : ['- Aucun thème faible enregistré sur cette période.']),
     ].join('\n');
 
     const blob = new Blob([lines], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `FAHAMNI-Rapport-ONEC-BAC2025.txt`;
+    a.download = `FAHAMNI-Rapport-Progression-${timeframe}.txt`;
     a.click();
     URL.revokeObjectURL(url);
   };
+
+  if (loading && !analytics) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3 px-6">
+        <Loader2 className="w-8 h-8 text-primary animate-spin" />
+        <p className="text-sm font-semibold text-on-surface-variant">
+          Calcul de vos statistiques de progression en direct...
+        </p>
+      </div>
+    );
+  }
+
+  if (error && !analytics) {
+    return (
+      <div className="max-w-2xl mx-auto my-12 p-6 rounded-2xl bg-error-container text-on-error-container flex flex-col gap-4">
+        <div className="flex items-center gap-2.5">
+          <AlertCircle className="w-5 h-5 shrink-0" />
+          <h2 className="font-bold text-sm">Erreur de chargement des analytiques</h2>
+        </div>
+        <p className="text-xs">{error}</p>
+        <div>
+          <button
+            type="button"
+            onClick={() => void loadAnalytics(timeframe)}
+            className="px-4 py-2 rounded-lg bg-on-error-container text-surface-container-lowest text-xs font-bold cursor-pointer"
+          >
+            Réessayer
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!analytics) return null;
+
+  const { student, summary, weeklyBars, subjectPerformance, weakTopics, recentResults, achievements } =
+    analytics;
+
+  const totalWeeklyHours = Number(
+    (weeklyBars.reduce((acc, b) => acc + b.totalMinutes, 0) / 60).toFixed(1)
+  );
+  const weeklyGoalHours = Number(((student.dailyGoalMinutes * 7) / 60).toFixed(1));
+  const peakDay = weeklyBars.reduce(
+    (best, cur) => (cur.totalMinutes > best.totalMinutes ? cur : best),
+    weeklyBars[0]
+  );
+  const activeDaysCount = weeklyBars.filter((b) => b.totalMinutes > 0).length;
+  const totalCoeff = subjectPerformance.reduce((sum, s) => sum + s.coeff, 0);
+  const unlockedAchievements = achievements.filter((a) => a.unlocked).length;
 
   return (
     <div className="flex flex-col w-full">
@@ -130,30 +243,32 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-2.5 flex-wrap">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary-fixed text-on-primary-fixed text-xs uppercase tracking-wider font-bold">
-                <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
-                Session BAC 2025 • J-84
+                <span className="w-2 h-2 rounded-full bg-primary" />
+                {student.educationLevel} • {student.branch}
               </span>
               <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-secondary-container text-on-secondary-container text-xs font-semibold">
                 <Verified className="w-3.5 h-3.5" />
-                Algorithmic Confidence: 94.8%
+                {summary.totalAttempts} session(s) analysée(s)
               </span>
               <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-surface-container-high text-on-surface-variant text-xs font-semibold">
                 <Award className="w-3.5 h-3.5 text-tertiary" />
-                Objectif: Mention Très Bien (≥ 16.50/20)
+                Objectif : {student.targetGrade.toFixed(2)}/20
               </span>
             </div>
             <div className="flex items-center gap-2">
               <span className="text-[11px] text-on-surface-variant uppercase tracking-widest hidden sm:inline font-bold">
-                ALGORITHMIC REVISION CORE
+                DOSSIER CANDIDAT
               </span>
-              <span className="font-code-formula text-xs text-secondary font-bold">MODEL-ALGERIA-V3.4</span>
+              <span className="font-code-formula text-xs text-secondary font-bold">
+                {student.fullName}
+              </span>
             </div>
           </div>
 
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
             <div className="max-w-3xl">
               <p className="text-xs uppercase tracking-wider text-primary font-bold mb-1">
-                Analytics &amp; Curricular Mastery Engine • BAC 2025 (Filière Sciences Expérimentales)
+                Analytics &amp; Curricular Mastery Engine • {student.wilaya || 'Algérie'}
               </p>
               <h1 className="font-display-heading text-2xl sm:text-3xl font-extrabold text-on-surface tracking-tight flex flex-wrap items-center gap-3">
                 <span>My Progress &amp; Algorithmic Analytics</span>
@@ -162,7 +277,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
                 </span>
               </h1>
               <p className="text-sm text-on-surface-variant mt-2 leading-relaxed">
-                Real-time tracking of Algerian syllabus mastery, study hours, problem accuracy, and predictive ministerial BAC scoring computed by Fahamni Autonomous Neural Engine.
+                Suivi en temps réel de votre temps d&apos;étude, précision aux exercices, simulations BAC Blanc et maîtrise par matière calculés directement depuis votre historique Fahamni.
               </p>
             </div>
 
@@ -177,42 +292,43 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setRecalculatedAt('à l’instant (Synchronisé)')}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-primary-container text-on-primary hover:bg-primary transition-all text-xs font-semibold shadow-sm cursor-pointer"
+                disabled={refreshing}
+                onClick={() => void loadAnalytics(timeframe, true)}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-primary-container text-on-primary hover:bg-primary transition-all text-xs font-semibold shadow-sm cursor-pointer disabled:opacity-60"
               >
-                <RefreshCw className="w-4 h-4" />
+                <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
                 <span>Recalculer Métriques</span>
               </button>
             </div>
           </div>
 
+          {error && (
+            <div className="p-3 rounded-xl bg-error-container text-on-error-container text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
           {/* Timeframe Selector */}
           <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
             <div className="inline-flex p-1 rounded-xl bg-surface-container-low shadow-inner overflow-x-auto max-w-full">
-              {(
-                [
-                  { id: 'week', label: 'Cette Semaine' },
-                  { id: 'month', label: 'Ce Mois' },
-                  { id: 'term2', label: 'Trimestre 2 (En Cours)' },
-                  { id: 'year', label: 'Global Année 3AS' },
-                ] as const
-              ).map((tf) => (
+              {(['week', 'month', 'term2', 'year'] as const).map((tf) => (
                 <button
-                  key={tf.id}
+                  key={tf}
                   type="button"
-                  onClick={() => setTimeframe(tf.id)}
+                  onClick={() => setTimeframe(tf)}
                   className={`px-4 py-1.5 rounded-lg text-xs transition-all cursor-pointer whitespace-nowrap ${
-                    timeframe === tf.id
+                    timeframe === tf
                       ? 'bg-surface-container-lowest text-primary font-bold shadow-xs'
                       : 'text-on-surface-variant hover:text-on-surface font-medium'
                   }`}
                 >
-                  {tf.label}
+                  {TIMEFRAME_LABELS[tf]}
                 </button>
               ))}
             </div>
             <div className="text-on-surface-variant text-xs font-medium">
-              Dernière synchronisation neuronale : <strong className="text-secondary">{recalculatedAt}</strong>
+              Dernière synchronisation PostgreSQL : <strong className="text-secondary">{syncedAt}</strong>
             </div>
           </div>
         </div>
@@ -222,6 +338,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
       <div className="px-6 lg:px-12 py-8 max-w-7xl mx-auto w-full space-y-8">
         {/* 4 KPI Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          {/* Card 1: Study Hours */}
           <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col justify-between overflow-hidden">
             <div className="flex items-center justify-between">
               <span className="text-[11px] uppercase tracking-wider text-on-surface-variant font-bold">
@@ -234,28 +351,35 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
             <div className="my-4">
               <div className="flex items-baseline gap-2">
                 <span className="font-code-formula text-3xl font-extrabold text-on-surface">
-                  {currentData.hours}
+                  {summary.totalStudyHours.toFixed(1)}
                 </span>
                 <span className="text-xs text-on-surface-variant">hrs</span>
-                <span className="text-[11px] font-bold text-secondary bg-secondary-container px-2 py-0.5 rounded-full ml-auto">
-                  +14% vs Wilaya
+                <span className="text-[11px] font-bold text-secondary bg-secondary-container px-2 py-0.5 rounded-full ml-auto font-code-formula">
+                  {summary.totalStudyMinutes} min
                 </span>
               </div>
               <div className="mt-3 w-full h-8 flex items-end gap-1">
-                {[35, 55, 45, 78, 68, 92, 82].map((h, i) => (
+                {weeklyBars.map((b, i) => (
                   <span
-                    key={i}
-                    style={{ height: `${h}%` }}
-                    className={`w-full rounded-t ${i >= 4 ? 'bg-primary-container' : 'bg-primary-fixed-dim'}`}
+                    key={b.day}
+                    style={{ height: `${Math.max(12, b.heightPct)}%` }}
+                    className={`w-full rounded-t ${
+                      b.totalMinutes > 0
+                        ? i >= 4
+                          ? 'bg-primary-container'
+                          : 'bg-primary-fixed-dim'
+                        : 'bg-surface-container-high'
+                    }`}
                   />
                 ))}
               </div>
             </div>
             <div className="pt-3 bg-surface-container-low/60 -mx-6 -mb-6 px-6 py-3 text-xs text-on-surface-variant truncate">
-              {currentData.hoursMeta}
+              Objectif quotidien : <strong className="text-on-surface">{student.dailyGoalMinutes} min/j</strong> • {summary.aiExchangesCount} échanges IA
             </div>
           </div>
 
+          {/* Card 2: Study Streak */}
           <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col justify-between overflow-hidden">
             <div className="flex items-center justify-between">
               <span className="text-[11px] uppercase tracking-wider text-on-surface-variant font-bold">
@@ -268,25 +392,32 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
             <div className="my-4">
               <div className="flex items-baseline gap-2">
                 <span className="font-code-formula text-3xl font-extrabold text-on-surface">
-                  {currentData.streak}
+                  {summary.studyStreakDays}
                 </span>
                 <span className="text-xs text-on-surface-variant font-semibold">Jours Consécutifs</span>
               </div>
               <div className="mt-4 flex items-center justify-between gap-1">
-                {Array.from({ length: 7 }).map((_, idx) => (
-                  <span key={idx} className="h-2 flex-1 rounded-full bg-secondary" />
+                {weeklyBars.map((b) => (
+                  <span
+                    key={b.day}
+                    title={`${b.day}: ${b.totalMinutes} min`}
+                    className={`h-2 flex-1 rounded-full ${
+                      b.totalMinutes > 0 ? 'bg-secondary' : 'bg-surface-container-highest'
+                    }`}
+                  />
                 ))}
               </div>
             </div>
             <div className="pt-3 bg-surface-container-low/60 -mx-6 -mb-6 px-6 py-3 text-xs text-on-surface-variant truncate">
-              Record: 22j • <strong className="text-on-surface">Top 5% Lycée Frantz Fanon</strong>
+              {activeDaysCount}/7 jours actifs • <strong className="text-on-surface">{student.lycee || student.wilaya || 'Algérie'}</strong>
             </div>
           </div>
 
+          {/* Card 3: Exercises & Mock Exams */}
           <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col justify-between overflow-hidden">
             <div className="flex items-center justify-between">
               <span className="text-[11px] uppercase tracking-wider text-on-surface-variant font-bold">
-                Problems &amp; BAC Solved
+                Exercices &amp; BAC Blancs
               </span>
               <span className="p-2 rounded-xl bg-secondary-container text-secondary">
                 <CheckCircle2 className="w-4 h-4" />
@@ -295,28 +426,32 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
             <div className="my-4">
               <div className="flex items-baseline gap-2">
                 <span className="font-code-formula text-3xl font-extrabold text-on-surface">
-                  {currentData.solved}
+                  {summary.totalExercisesSolved}
                 </span>
                 <span className="text-xs text-on-surface-variant">Exercices</span>
               </div>
               <div className="mt-3 flex items-center gap-2">
                 <div className="flex-1 h-2 bg-surface-container-highest rounded-full overflow-hidden">
-                  <div className="h-full bg-secondary rounded-full w-[81.2%]" />
+                  <div
+                    className="h-full bg-secondary rounded-full transition-all"
+                    style={{ width: `${Math.min(100, Math.max(0, summary.accuracyPercent))}%` }}
+                  />
                 </div>
                 <span className="font-code-formula text-secondary font-bold text-xs">
-                  {currentData.accuracy}
+                  {summary.accuracyPercent}%
                 </span>
               </div>
             </div>
             <div className="pt-3 bg-surface-container-low/60 -mx-6 -mb-6 px-6 py-3 text-xs text-on-surface-variant truncate">
-              Précision 1er essai: 81% • <strong className="text-on-surface">42 BAC officiels</strong>
+              {summary.mockExamsCompleted} BAC Blanc(s) • <strong className="text-on-surface">{summary.examsMasteredCount} annale(s) maîtrisée(s)</strong>
             </div>
           </div>
 
+          {/* Card 4: Predicted Grade */}
           <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col justify-between overflow-hidden">
             <div className="flex items-center justify-between">
               <span className="text-[11px] uppercase tracking-wider text-primary font-bold">
-                Predicted BAC 2025 Grade
+                Note Estimée {student.educationLevel}
               </span>
               <span className="p-2 rounded-xl bg-primary-fixed text-primary">
                 <GraduationCap className="w-4 h-4" />
@@ -325,20 +460,20 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
             <div className="my-4">
               <div className="flex items-baseline gap-2">
                 <span className="font-code-formula text-3xl font-extrabold text-primary">
-                  {currentData.predicted}
+                  {summary.predictedGrade.toFixed(2)}
                 </span>
                 <span className="text-xs text-on-surface-variant">/ 20</span>
-                <span className="text-[11px] font-bold text-primary bg-primary-fixed px-2 py-0.5 rounded-full ml-auto">
-                  +0.85 pt
+                <span className="text-[10px] font-bold text-primary bg-primary-fixed px-2 py-0.5 rounded-full ml-auto">
+                  {summary.hasPerformanceData ? 'Calculé Live' : 'Baseline Objectif'}
                 </span>
               </div>
               <div className="mt-2 text-xs font-bold text-on-surface flex items-center gap-1.5">
                 <Trophy className="w-4 h-4 text-tertiary" />
-                <span>Mention Très Bien (Sécurisée)</span>
+                <span>{getMentionLabel(summary.predictedGrade)}</span>
               </div>
             </div>
             <div className="pt-3 bg-primary-container text-on-primary -mx-6 -mb-6 px-6 py-3 text-xs font-medium truncate">
-              Estimation: [15.80 — 17.10] barèmes ONEC
+              Cible personnelle : {student.targetGrade.toFixed(2)} / 20 • {summary.examsViewedCount} annale(s) vue(s)
             </div>
           </div>
         </div>
@@ -363,13 +498,13 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
               </div>
               <div className="flex items-center gap-3 text-xs text-on-surface-variant flex-wrap">
                 <span className="inline-flex items-center gap-1">
-                  <span className="w-3 h-3 rounded bg-primary" /> Maths &amp; SNV
+                  <span className="w-3 h-3 rounded bg-primary" /> Maths &amp; Sciences
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <span className="w-3 h-3 rounded bg-secondary" /> Physique
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <span className="w-3 h-3 rounded bg-surface-tint opacity-50" /> Langues
+                  <span className="w-3 h-3 rounded bg-surface-tint opacity-50" /> Autres
                 </span>
               </div>
             </div>
@@ -379,31 +514,42 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
                 <TrendingUp className="w-6 h-6 text-secondary shrink-0" />
                 <div>
                   <p className="text-sm font-bold text-on-surface">
-                    28.5 hrs enregistrées cette semaine <span className="text-on-surface-variant font-normal">/ Objectif 30h</span>
+                    {totalWeeklyHours} hrs enregistrées{' '}
+                    <span className="text-on-surface-variant font-normal">
+                      / Objectif {weeklyGoalHours}h ({TIMEFRAME_LABELS[timeframe]})
+                    </span>
                   </p>
                   <p className="text-xs text-secondary font-medium">
-                    Rythme en avance (+3.5h) par rapport au calendrier ministériel ONEC
+                    {totalWeeklyHours >= weeklyGoalHours
+                      ? 'Objectif hebdomadaire atteint — excellent rythme de préparation.'
+                      : 'Continuez vos exercices et sessions IA pour compléter votre objectif.'}
                   </p>
                 </div>
               </div>
               <span className="px-3 py-1 rounded-full bg-surface-container-lowest font-code-formula font-bold text-xs text-primary shadow-xs">
-                Pic Intensif: Mardi (5.2h)
+                Pic : {peakDay?.day ?? '—'} ({peakDay ? `${peakDay.totalMinutes} min` : '0 min'})
               </span>
             </div>
 
             <div className="grid grid-cols-7 gap-2 lg:gap-4 h-64 items-end pt-6 px-2">
-              {currentData.bars.map((b) => (
+              {weeklyBars.map((b) => (
                 <div key={b.day} className="flex flex-col items-center h-full justify-end group">
                   <div className="text-[11px] font-code-formula text-on-surface-variant mb-1 group-hover:text-primary font-bold">
-                    {b.total}h
+                    {b.totalMinutes >= 60 ? `${b.totalHours}h` : `${b.totalMinutes}m`}
                   </div>
                   <div
                     style={{ height: `${b.heightPct}%` }}
                     className="w-full max-w-[42px] flex flex-col-reverse rounded-t-lg overflow-hidden bg-surface-container-low"
                   >
-                    <div style={{ height: `${b.mathPct}%` }} className="w-full bg-primary" />
-                    <div style={{ height: `${b.physPct}%` }} className="w-full bg-secondary" />
-                    <div style={{ height: `${b.langPct}%` }} className="w-full bg-surface-tint opacity-50" />
+                    {b.totalMinutes > 0 ? (
+                      <>
+                        <div style={{ height: `${b.mathPct}%` }} className="w-full bg-primary" />
+                        <div style={{ height: `${b.physPct}%` }} className="w-full bg-secondary" />
+                        <div style={{ height: `${b.langPct}%` }} className="w-full bg-surface-tint opacity-50" />
+                      </>
+                    ) : (
+                      <div className="w-full h-full bg-surface-container-high" />
+                    )}
                   </div>
                   <span className="text-xs text-on-surface-variant mt-2 font-semibold">{b.day}</span>
                   <span className="text-[10px] text-on-surface-variant/70 font-arabic" dir="rtl">
@@ -419,14 +565,16 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-on-surface">Matrice de Compétences ONEC</h2>
-                <span className="text-xs text-on-surface-variant">Total Coefficients : 31</span>
+                <span className="text-xs text-on-surface-variant">
+                  Total Coefficients : {totalCoeff} • {subjectPerformance.length} matières
+                </span>
               </div>
               <button
                 type="button"
                 onClick={onNavigateToPractice}
                 className="text-xs text-primary font-bold hover:underline cursor-pointer"
               >
-                Corriger points faibles →
+                S&apos;entraîner →
               </button>
             </div>
 
@@ -441,22 +589,28 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-container">
-                  {COMPETENCY_MATRIX.map((row) => (
-                    <tr key={row.subject} className="hover:bg-surface-container-low/60">
+                  {subjectPerformance.map((row) => (
+                    <tr key={row.subjectId} className="hover:bg-surface-container-low/60">
                       <td className="py-2.5 pr-2">
-                        <span className="font-bold text-on-surface block">{row.subject}</span>
-                        <span className="text-[10px] text-on-surface-variant">{row.weakPoint}</span>
+                        <span className="font-bold text-on-surface block">{row.subjectName}</span>
+                        <span className="text-[10px] text-on-surface-variant line-clamp-1">
+                          {row.weakPoint}
+                        </span>
                       </td>
                       <td className="py-2.5 font-code-formula font-bold text-primary">×{row.coeff}</td>
-                      <td className="py-2.5 font-code-formula font-bold text-on-surface">{row.grade.toFixed(1)}</td>
+                      <td className="py-2.5 font-code-formula font-bold text-on-surface">
+                        {row.estimatedGrade > 0 ? row.estimatedGrade.toFixed(1) : '—'}
+                      </td>
                       <td className="py-2.5 text-right">
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${
                             row.status === 'Priorité IA'
                               ? 'bg-error-container text-on-error-container'
                               : row.status === 'Excellence'
                                 ? 'bg-secondary-container text-on-secondary-container'
-                                : 'bg-primary-fixed text-on-primary-fixed'
+                                : row.status === 'À démarrer'
+                                  ? 'bg-surface-container-high text-on-surface-variant'
+                                  : 'bg-primary-fixed text-on-primary-fixed'
                           }`}
                         >
                           {row.status}
@@ -466,6 +620,188 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
                   ))}
                 </tbody>
               </table>
+            </div>
+          </div>
+        </div>
+
+        {/* Weak Topics + Recent Results + Achievements */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          {/* Left: Weak Topics & Recent Attempts */}
+          <div className="lg:col-span-7 flex flex-col gap-6">
+            {/* Weak Topics */}
+            <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col gap-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-error" />
+                  <h2 className="text-base font-bold text-on-surface">
+                    Thèmes Faibles &amp; Recommandations Prioritaires
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={onNavigateToPractice}
+                  className="px-3 py-1.5 rounded-lg bg-primary-fixed text-primary text-xs font-bold hover:bg-primary hover:text-on-primary transition-colors cursor-pointer"
+                >
+                  Lancer Remédiation
+                </button>
+              </div>
+
+              {weakTopics.length === 0 ? (
+                <div className="p-4 rounded-xl bg-surface-container-low text-xs text-on-surface-variant flex items-center gap-2.5">
+                  <Target className="w-4 h-4 text-secondary shrink-0" />
+                  <span>
+                    Aucun thème faible détecté pour le moment. Résolvez des exercices ou un BAC Blanc pour générer votre diagnostic personnalisé.
+                  </span>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {weakTopics.map((wt) => (
+                    <div
+                      key={`${wt.subject}-${wt.topic}`}
+                      className="p-3.5 rounded-xl bg-error-container/25 border border-error/20 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <span className="text-xs font-bold text-on-surface block truncate">
+                          {wt.topic}
+                        </span>
+                        <span className="text-[11px] text-on-surface-variant">{wt.subject}</span>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full bg-error-container text-on-error-container font-code-formula text-[11px] font-bold shrink-0">
+                        {wt.misses}× à revoir
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Recent Results Table */}
+            <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col gap-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold text-on-surface">
+                  Résultats Récents (Exercices &amp; BAC Blancs)
+                </h2>
+                <span className="text-xs text-on-surface-variant font-code-formula">
+                  {recentResults.length} dernier(s)
+                </span>
+              </div>
+
+              {recentResults.length === 0 ? (
+                <div className="p-4 rounded-xl bg-surface-container-low text-xs text-on-surface-variant flex items-center justify-between gap-3">
+                  <span>Aucune tentative enregistrée sur cette période.</span>
+                  <button
+                    type="button"
+                    onClick={onNavigateToPractice}
+                    className="text-primary font-bold hover:underline cursor-pointer shrink-0"
+                  >
+                    Démarrer un exercice →
+                  </button>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="text-on-surface-variant border-b border-surface-container">
+                        <th className="py-2 font-bold">Matière</th>
+                        <th className="py-2 font-bold">Type</th>
+                        <th className="py-2 font-bold">Score</th>
+                        <th className="py-2 font-bold">Durée</th>
+                        <th className="py-2 font-bold text-right">Date</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-surface-container">
+                      {recentResults.map((res) => (
+                        <tr key={res.id} className="hover:bg-surface-container-low/60">
+                          <td className="py-2.5 font-bold text-on-surface">{res.subjectName}</td>
+                          <td className="py-2.5">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                res.attemptType === 'TIMED_MOCK'
+                                  ? 'bg-primary-fixed text-primary'
+                                  : 'bg-surface-container-high text-on-surface-variant'
+                              }`}
+                            >
+                              {res.attemptType === 'TIMED_MOCK' ? 'BAC Blanc' : 'Exercice'}
+                            </span>
+                          </td>
+                          <td className="py-2.5 font-code-formula font-bold text-secondary">
+                            {res.score}/{res.maxScore} ({res.accuracyPercent}%)
+                          </td>
+                          <td className="py-2.5 font-code-formula text-on-surface-variant">
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="w-3 h-3" />
+                              {Math.max(1, Math.round(res.durationSeconds / 60))}m
+                            </span>
+                          </td>
+                          <td className="py-2.5 text-right text-on-surface-variant">
+                            {new Date(res.completedAt).toLocaleDateString('fr-FR', {
+                              day: '2-digit',
+                              month: 'short',
+                            })}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right: Achievements */}
+          <div className="lg:col-span-5 bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col gap-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-on-surface">Accomplissements &amp; Jalons</h2>
+                <span className="text-xs text-on-surface-variant">
+                  {unlockedAchievements}/{achievements.length} badges débloqués
+                </span>
+              </div>
+              <Trophy className="w-5 h-5 text-tertiary" />
+            </div>
+
+            <div className="flex flex-col gap-3">
+              {achievements.map((ach) => (
+                <div
+                  key={ach.id}
+                  className={`p-3.5 rounded-xl flex items-center justify-between gap-3 transition-all ${
+                    ach.unlocked
+                      ? 'bg-secondary-container/35 border border-secondary/30'
+                      : 'bg-surface-container-low opacity-80'
+                  }`}
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    <span
+                      className={`p-2 rounded-lg shrink-0 ${
+                        ach.unlocked
+                          ? 'bg-secondary text-on-secondary'
+                          : 'bg-surface-container-highest text-on-surface-variant'
+                      }`}
+                    >
+                      {ach.unlocked ? (
+                        <CheckCircle2 className="w-4 h-4" />
+                      ) : (
+                        <Lock className="w-4 h-4" />
+                      )}
+                    </span>
+                    <div className="min-w-0">
+                      <span className="text-xs font-bold text-on-surface block">{ach.title}</span>
+                      <span className="text-[11px] text-on-surface-variant block leading-snug">
+                        {ach.description}
+                      </span>
+                    </div>
+                  </div>
+                  <span
+                    className={`font-code-formula text-[11px] font-bold px-2.5 py-1 rounded-full shrink-0 ${
+                      ach.unlocked
+                        ? 'bg-secondary-container text-on-secondary-container'
+                        : 'bg-surface-container-lowest text-on-surface-variant'
+                    }`}
+                  >
+                    {ach.progressLabel}
+                  </span>
+                </div>
+              ))}
             </div>
           </div>
         </div>

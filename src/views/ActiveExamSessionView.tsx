@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { SimulationConfig } from '../types';
 import { MathText } from '../components/MathText';
+import { apiFetch } from '../lib/api';
 
 interface ActiveExamSessionViewProps {
   config: SimulationConfig;
@@ -108,33 +109,21 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
   config,
   onExitSession,
 }) => {
-  const [choiceSeconds, setChoiceSeconds] = useState(14 * 60 + 22);
-  const [examSeconds, setExamSeconds] = useState(3 * 3600 + 14 * 60 + 22);
+  const initialDuration = config.durationSeconds || 3 * 3600 + 30 * 60;
+  const [choiceSeconds, setChoiceSeconds] = useState(15 * 60);
+  const [examSeconds, setExamSeconds] = useState(initialDuration);
   const [sujetTab, setSujetTab] = useState<1 | 2 | 'compare'>(1);
   const [lockedSujet, setLockedSujet] = useState<1 | 2 | null>(null);
   const [activeExerciseIdx, setActiveExerciseIdx] = useState(0);
   const [inputMode, setInputMode] = useState<'latex' | 'ocr'>(config.inputMethod);
-  const [answers, setAnswers] = useState<Record<string, string>>({
-    ex1: SUJET_EXERCISES[1][0].defaultAnswer,
-    ex2: SUJET_EXERCISES[1][1].defaultAnswer,
-  });
+  const [answers, setAnswers] = useState<Record<string, string>>({});
   const [ocrImages, setOcrImages] = useState<Record<string, { dataUrl: string; mimeType: string; name: string }>>({});
-  const [gradingResults, setGradingResults] = useState<Record<string, GradedResult>>({
-    ex1: {
-      score: 4.0,
-      maxScore: 4.0,
-      criteria: [
-        { label: 'Dénombrement Card(Ω)', awarded: 1.0, max: 1.0, comment: 'Combinaison exacte' },
-        { label: 'Événement contraire', awarded: 1.5, max: 1.5, comment: 'Rédaction rigoureuse' },
-        { label: 'Loi de probabilité', awarded: 1.5, max: 1.5, comment: 'Formule complète' },
-      ],
-      feedbackDarijaFr: 'ممتاز أمين! العلامة الكاملة على التمرين الأول حسب سلم التنقيط الرسمي.',
-      missingSteps: [],
-    },
-  });
+  const [gradingResults, setGradingResults] = useState<Record<string, GradedResult>>({});
   const [gradingLoading, setGradingLoading] = useState(false);
   const [gradingError, setGradingError] = useState<string | null>(null);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
+  const [submittingAttempt, setSubmittingAttempt] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const ocrInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -199,9 +188,8 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
     setGradingError(null);
 
     try {
-      const res = await fetch('/api/exam/grade', {
+      const res = await apiFetch('/api/exam/grade', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           exerciseTitle: activeEx.title,
           questionPrompt: activeEx.prompt,
@@ -220,6 +208,49 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
       setGradingError(err instanceof Error ? err.message : 'Erreur lors de la correction ONEC.');
     } finally {
       setGradingLoading(false);
+    }
+  };
+
+  const gradedCount = exercises.filter((ex) => Boolean(gradingResults[ex.id])).length;
+  const elapsedSeconds = Math.max(30, initialDuration - examSeconds);
+
+  const handleFinishAndRecord = async () => {
+    setSubmittingAttempt(true);
+    setSubmitError(null);
+    try {
+      const weakTopics = exercises
+        .filter((ex) => {
+          const g = gradingResults[ex.id];
+          if (!g) return true;
+          return g.maxScore > 0 ? g.score / g.maxScore < 0.6 : false;
+        })
+        .map((ex) => ex.title)
+        .slice(0, 4);
+
+      const res = await apiFetch('/api/practice/mock-attempts', {
+        method: 'POST',
+        body: JSON.stringify({
+          subjectName: config.subject,
+          score: Number(totalEarnedScore.toFixed(2)),
+          maxScore: 20,
+          durationSeconds: elapsedSeconds,
+          wilayaLabel: config.wilaya.name,
+          weakTopics,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || `Erreur serveur (${res.status})`);
+      }
+      onExitSession();
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : 'Impossible d’enregistrer le résultat dans votre dossier.'
+      );
+    } finally {
+      setSubmittingAttempt(false);
     }
   };
 
@@ -647,40 +678,62 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setShowSubmitModal(false)}
-                className="p-1.5 rounded-lg hover:bg-surface-container cursor-pointer"
+                disabled={submittingAttempt}
+                onClick={() => {
+                  setSubmitError(null);
+                  setShowSubmitModal(false);
+                }}
+                className="p-1.5 rounded-lg hover:bg-surface-container cursor-pointer disabled:opacity-50"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-4 rounded-2xl bg-surface-container-low flex items-center justify-between">
+            <div className="p-4 rounded-2xl bg-surface-container-low flex items-center justify-between gap-3">
               <div>
-                <span className="text-xs text-on-surface-variant block">Note Provisoire Validée</span>
+                <span className="text-xs text-on-surface-variant block">
+                  Note Corrigée ({gradedCount}/{exercises.length} exercices évalués)
+                </span>
                 <span className="font-code-formula text-3xl font-extrabold text-primary">
                   {totalEarnedScore.toFixed(2)} / 20.00
                 </span>
+                <span className="block text-[11px] text-on-surface-variant font-code-formula mt-1">
+                  Durée enregistrée : {formatHMS(elapsedSeconds)}
+                </span>
               </div>
-              <span className="px-3 py-1 rounded-full bg-secondary-container text-on-secondary-container text-xs font-bold">
+              <span className="px-3 py-1 rounded-full bg-secondary-container text-on-secondary-container text-xs font-bold shrink-0">
                 {config.wilaya.code}
               </span>
             </div>
             <p className="text-xs text-on-surface-variant leading-relaxed">
-              Vos copies corrigées par Fahamni AI ont été archivées dans votre dossier <strong>My Progress Analytics</strong>. Vous pouvez continuer la révision ou retourner au Centre d&apos;Entraînement.
+              En confirmant, cette simulation BAC Blanc sera enregistrée dans votre base de progression{' '}
+              <strong>My Progress Analytics</strong> afin d&apos;actualiser votre note estimée et vos thèmes prioritaires.
             </p>
+            {submitError && (
+              <div className="p-3 rounded-xl bg-error-container text-on-error-container text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{submitError}</span>
+              </div>
+            )}
             <div className="flex items-center justify-end gap-3">
               <button
                 type="button"
-                onClick={() => setShowSubmitModal(false)}
-                className="px-4 py-2 rounded-xl bg-surface-container-low text-xs font-semibold cursor-pointer"
+                disabled={submittingAttempt}
+                onClick={() => {
+                  setSubmitError(null);
+                  setShowSubmitModal(false);
+                }}
+                className="px-4 py-2 rounded-xl bg-surface-container-low text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
                 Continuer l&apos;épreuve
               </button>
               <button
                 type="button"
-                onClick={onExitSession}
-                className="px-5 py-2 rounded-xl bg-primary-container text-on-primary text-xs font-bold cursor-pointer"
+                disabled={submittingAttempt}
+                onClick={handleFinishAndRecord}
+                className="px-5 py-2 rounded-xl bg-primary-container text-on-primary text-xs font-bold cursor-pointer disabled:opacity-50 flex items-center gap-2"
               >
-                Terminer &amp; Enregistrer
+                {submittingAttempt && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{submittingAttempt ? 'Enregistrement...' : 'Terminer & Enregistrer'}</span>
               </button>
             </div>
           </div>

@@ -1,0 +1,356 @@
+import { and, asc, desc, eq } from 'drizzle-orm';
+import { db } from './index.ts';
+import {
+  courses,
+  educationLevels,
+  lessons,
+  quizAttempts,
+  studentProfiles,
+  studentProgress,
+  subjects,
+} from './schema.ts';
+import { HydratedUserAccount } from './users.ts';
+import { createNotification } from './notifications.ts';
+
+export type LessonProgressStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED' | 'MASTERED';
+
+export async function getLearningWorkspace(account: HydratedUserAccount) {
+  try {
+    const [allSubjects, allLevels, allCourses, allLessons, userProgressRows, recentAttempts] =
+      await Promise.all([
+        db.select().from(subjects).orderBy(desc(subjects.coefficient), asc(subjects.name)),
+        db.select().from(educationLevels),
+        db
+          .select()
+          .from(courses)
+          .where(eq(courses.isPublished, true))
+          .orderBy(asc(courses.sortOrder), asc(courses.id)),
+        db
+          .select()
+          .from(lessons)
+          .where(eq(lessons.isPublished, true))
+          .orderBy(asc(lessons.sortOrder), asc(lessons.id)),
+        db
+          .select()
+          .from(studentProgress)
+          .where(eq(studentProgress.profileUid, account.uid)),
+        db
+          .select()
+          .from(quizAttempts)
+          .where(eq(quizAttempts.profileUid, account.uid))
+          .orderBy(desc(quizAttempts.completedAt))
+          .limit(15),
+      ]);
+
+    const levelById = new Map(allLevels.map((l) => [l.id, l]));
+    const progressByLessonId = new Map<number, typeof userProgressRows[number]>();
+    for (const p of userProgressRows) {
+      if (p.lessonId !== null) {
+        progressByLessonId.set(p.lessonId, p);
+      }
+    }
+
+    // Detect weak subjects from quiz attempts
+    const weakSubjectCounts = new Map<string, number>();
+    const detectedWeakTopics: { topic: string; subject: string }[] = [];
+    for (const att of recentAttempts) {
+      if (att.accuracyPercent < 70) {
+        const key = att.subjectName.toLowerCase();
+        weakSubjectCounts.set(key, (weakSubjectCounts.get(key) ?? 0) + 1);
+      }
+      if (Array.isArray(att.weakTopicsJson)) {
+        for (const wt of att.weakTopicsJson) {
+          if (wt && !detectedWeakTopics.some((d) => d.topic === wt)) {
+            detectedWeakTopics.push({ topic: wt, subject: att.subjectName });
+          }
+        }
+      }
+    }
+
+    const lessonsByCourseId = new Map<number, typeof allLessons>();
+    for (const l of allLessons) {
+      const arr = lessonsByCourseId.get(l.courseId) ?? [];
+      arr.push(l);
+      lessonsByCourseId.set(l.courseId, arr);
+    }
+
+    // Build structured courses with lesson progress
+    const hydratedCourses = allCourses.map((c) => {
+      const courseLessons = (lessonsByCourseId.get(c.id) ?? []).map((l) => {
+        const prog = progressByLessonId.get(l.id);
+        const status = (prog?.status as LessonProgressStatus) || 'NOT_STARTED';
+        return {
+          id: l.id,
+          courseId: l.courseId,
+          title: l.title,
+          arabicTitle: l.arabicTitle,
+          contentMarkdown: l.contentMarkdown,
+          keyFormulas: Array.isArray(l.keyFormulasJson) ? l.keyFormulasJson : [],
+          estimatedMinutes: l.estimatedMinutes,
+          sortOrder: l.sortOrder,
+          status,
+          masteryPercent: prog?.masteryPercent ?? 0,
+          studyMinutes: prog?.studyMinutes ?? 0,
+          lastAccessedAt: prog?.lastAccessedAt ?? null,
+        };
+      });
+
+      const completedCount = courseLessons.filter(
+        (l) => l.status === 'COMPLETED' || l.status === 'MASTERED'
+      ).length;
+      const progressPercent =
+        courseLessons.length > 0 ? Math.round((completedCount / courseLessons.length) * 100) : 0;
+      const level = c.levelId ? levelById.get(c.levelId) : null;
+
+      return {
+        id: c.id,
+        slug: c.slug,
+        subjectId: c.subjectId,
+        levelCode: level?.code ?? 'BAC',
+        title: c.title,
+        arabicTitle: c.arabicTitle,
+        description: c.description,
+        estimatedMinutes: c.estimatedMinutes,
+        lessons: courseLessons,
+        completedLessonsCount: completedCount,
+        totalLessonsCount: courseLessons.length,
+        progressPercent,
+      };
+    });
+
+    // Group courses by subject (only include subjects that have at least 1 course)
+    const subjectGroups = allSubjects
+      .map((sub) => {
+        const subCourses = hydratedCourses.filter((c) => c.subjectId === sub.id);
+        const totalLessons = subCourses.reduce((sum, c) => sum + c.totalLessonsCount, 0);
+        const completedLessons = subCourses.reduce((sum, c) => sum + c.completedLessonsCount, 0);
+        const progressPercent =
+          totalLessons > 0 ? Math.round((completedLessons / totalLessons) * 100) : 0;
+        const isWeakPriority = (weakSubjectCounts.get(sub.name.toLowerCase()) ?? 0) > 0;
+
+        return {
+          subjectId: sub.id,
+          code: sub.code,
+          name: sub.name,
+          arabicName: sub.arabicName,
+          coefficient: sub.coefficient,
+          colorToken: sub.colorToken,
+          isWeakPriority,
+          totalCourses: subCourses.length,
+          totalLessons,
+          completedLessons,
+          progressPercent,
+          courses: subCourses,
+        };
+      })
+      .filter((sg) => sg.totalCourses > 0);
+
+    const allHydratedLessons = hydratedCourses.flatMap((c) =>
+      c.lessons.map((l) => ({
+        ...l,
+        courseTitle: c.title,
+        levelCode: c.levelCode,
+        subjectId: c.subjectId,
+        subjectName: allSubjects.find((s) => s.id === c.subjectId)?.name ?? 'Général',
+        coefficient: allSubjects.find((s) => s.id === c.subjectId)?.coefficient ?? 3,
+      }))
+    );
+
+    const totalLessons = allHydratedLessons.length;
+    const completedLessons = allHydratedLessons.filter(
+      (l) => l.status === 'COMPLETED' || l.status === 'MASTERED'
+    ).length;
+    const overallCompletionPercent =
+      totalLessons > 0 ? Math.round((completedLessons / totalLessons) * 100) : 0;
+    const totalLessonStudyMinutes = allHydratedLessons.reduce((sum, l) => sum + l.studyMinutes, 0);
+
+    // Recommend uncompleted lessons matching student level or weak subjects first
+    const recommendedLessons = allHydratedLessons
+      .filter((l) => l.status !== 'COMPLETED' && l.status !== 'MASTERED')
+      .sort((a, b) => {
+        const aLevelMatch = a.levelCode === account.studentProfile.educationLevel ? 1 : 0;
+        const bLevelMatch = b.levelCode === account.studentProfile.educationLevel ? 1 : 0;
+        if (bLevelMatch !== aLevelMatch) return bLevelMatch - aLevelMatch;
+        const aWeak = weakSubjectCounts.get(a.subjectName.toLowerCase()) ?? 0;
+        const bWeak = weakSubjectCounts.get(b.subjectName.toLowerCase()) ?? 0;
+        if (bWeak !== aWeak) return bWeak - aWeak;
+        return b.coefficient - a.coefficient;
+      })
+      .slice(0, 4);
+
+    // Ebbinghaus Revision Schedule built from real lessons + detected weak topics
+    const revisionSchedule = [
+      ...detectedWeakTopics.slice(0, 2).map((wt, idx) => ({
+        id: `weak-${idx}`,
+        title: wt.topic,
+        subjectName: wt.subject,
+        dueLabel: 'Rappel Prioritaire IA (Point Faible)',
+        lessonId: null as number | null,
+        completed: false,
+      })),
+      ...allHydratedLessons.slice(0, 4).map((l, idx) => ({
+        id: `lesson-${l.id}`,
+        title: l.title,
+        subjectName: `${l.subjectName} • Coeff ${l.coefficient}`,
+        dueLabel:
+          l.status === 'COMPLETED' || l.status === 'MASTERED'
+            ? 'Rappel Espacé J+7 (Ebbinghaus)'
+            : idx === 0
+              ? 'Session du Jour'
+              : 'Planifié cette semaine',
+        lessonId: l.id,
+        completed: l.status === 'COMPLETED' || l.status === 'MASTERED',
+      })),
+    ].slice(0, 6);
+
+    return {
+      student: {
+        educationLevel: account.studentProfile.educationLevel,
+        academicYear: account.studentProfile.academicYear,
+        branch: account.studentProfile.branch,
+        dailyGoalMinutes: account.studentProfile.dailyGoalMinutes,
+        targetGrade: account.studentProfile.targetGrade,
+        studyStreakDays: account.studentProfile.studyStreakDays,
+      },
+      overallStats: {
+        totalCourses: hydratedCourses.length,
+        totalLessons,
+        completedLessons,
+        overallCompletionPercent,
+        totalLessonStudyMinutes,
+      },
+      subjectGroups,
+      recommendedLessons,
+      revisionSchedule,
+    };
+  } catch (error) {
+    console.error('Database error in getLearningWorkspace:', error);
+    throw new Error('Unable to load learning roadmap.', { cause: error });
+  }
+}
+
+export async function updateLessonProgress(input: {
+  uid: string;
+  lessonId: number;
+  status: LessonProgressStatus;
+  studyMinutesDelta?: number;
+}) {
+  try {
+    const [lessonRow] = await db
+      .select({
+        lesson: lessons,
+        course: courses,
+      })
+      .from(lessons)
+      .innerJoin(courses, eq(lessons.courseId, courses.id))
+      .where(eq(lessons.id, input.lessonId))
+      .limit(1);
+
+    if (!lessonRow) {
+      return null;
+    }
+
+    const masteryPercent =
+      input.status === 'MASTERED' || input.status === 'COMPLETED'
+        ? 100
+        : input.status === 'IN_PROGRESS'
+          ? 50
+          : 0;
+    const addedMinutes =
+      typeof input.studyMinutesDelta === 'number' && input.studyMinutesDelta >= 0
+        ? Math.min(180, Math.round(input.studyMinutesDelta))
+        : input.status === 'COMPLETED' || input.status === 'MASTERED'
+          ? lessonRow.lesson.estimatedMinutes
+          : 5;
+
+    const existing = await db
+      .select()
+      .from(studentProgress)
+      .where(
+        and(
+          eq(studentProgress.profileUid, input.uid),
+          eq(studentProgress.lessonId, input.lessonId)
+        )
+      )
+      .limit(1);
+
+    let updatedRow;
+    if (existing.length > 0) {
+      const prev = existing[0];
+      const nextMinutes =
+        prev.status === 'COMPLETED' && input.status === 'COMPLETED'
+          ? prev.studyMinutes
+          : prev.studyMinutes + addedMinutes;
+
+      const [row] = await db
+        .update(studentProgress)
+        .set({
+          status: input.status,
+          masteryPercent,
+          studyMinutes: nextMinutes,
+          lastAccessedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(studentProgress.id, prev.id))
+        .returning();
+      updatedRow = row;
+    } else {
+      const [row] = await db
+        .insert(studentProgress)
+        .values({
+          profileUid: input.uid,
+          subjectId: lessonRow.course.subjectId,
+          lessonId: input.lessonId,
+          masteryPercent,
+          studyMinutes: addedMinutes,
+          status: input.status,
+          lastAccessedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .returning();
+      updatedRow = row;
+    }
+
+    // Create milestone notification when completing a lesson for the first time
+    if (
+      (input.status === 'COMPLETED' || input.status === 'MASTERED') &&
+      (existing.length === 0 || (existing[0].status !== 'COMPLETED' && existing[0].status !== 'MASTERED'))
+    ) {
+      await createNotification({
+        uid: input.uid,
+        category: 'STUDY',
+        title: `Leçon validée : ${lessonRow.lesson.title}`,
+        body: `Bravo ! Vous avez complété « ${lessonRow.lesson.title} » (${lessonRow.course.title}). Votre progression globale a été mise à jour.`,
+        linkPage: 'my-learning',
+      }).catch(() => {});
+    }
+
+    return updatedRow;
+  } catch (error) {
+    console.error('Database error in updateLessonProgress:', error);
+    throw new Error('Unable to update lesson progress.', { cause: error });
+  }
+}
+
+export async function updateLearningGoals(input: {
+  uid: string;
+  dailyGoalMinutes: number;
+  targetGrade: number;
+}) {
+  try {
+    const [updated] = await db
+      .update(studentProfiles)
+      .set({
+        dailyGoalMinutes: input.dailyGoalMinutes,
+        targetGrade: input.targetGrade,
+        updatedAt: new Date(),
+      })
+      .where(eq(studentProfiles.profileUid, input.uid))
+      .returning();
+
+    return updated ?? null;
+  } catch (error) {
+    console.error('Database error in updateLearningGoals:', error);
+    throw new Error('Unable to update learning goals.', { cause: error });
+  }
+}

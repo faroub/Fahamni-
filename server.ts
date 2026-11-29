@@ -4,11 +4,293 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { createServer as createViteServer } from 'vite';
+import { z } from 'zod';
+import { AuthRequest, requireAdmin, requireAuth } from './src/middleware/auth.ts';
+import { completeStudentOnboarding, updateStudentProfileData } from './src/db/users.ts';
+import {
+  getAcademicTaxonomy,
+  getExamDetailAndTrackView,
+  listExamsForStudent,
+  toggleExamFavorite,
+  toggleExamMastered,
+} from './src/db/exams.ts';
+import { getStudentDashboardData } from './src/db/dashboard.ts';
+import {
+  deleteDocumentForAdmin,
+  generateOfficialExamPdfBuffer,
+  getDocumentBinaryForUser,
+  getExamForPdfStream,
+  incrementExamDownloadCount,
+  linkPdfToExam,
+  listDocumentsForAdmin,
+  sanitizePdfFilename,
+  saveValidatedPdfDocument,
+} from './src/db/documents.ts';
+import {
+  appendConversationExchange,
+  assertAiQuotaAvailable,
+  createConversation,
+  deleteConversation,
+  getConversationWithMessages,
+  getDailyAiUsage,
+  listUserConversations,
+  setMessageFeedback,
+  updateConversation,
+} from './src/db/tutor.ts';
+import {
+  getExerciseById,
+  gradeAndPersistExerciseAnswer,
+  listPracticeExercises,
+  listStudentAttempts,
+  recordMockExamAttempt,
+} from './src/db/practice.ts';
+import { AnalyticsTimeframe, getStudentProgressAnalytics } from './src/db/progress.ts';
+import {
+  getLearningWorkspace,
+  updateLearningGoals,
+  updateLessonProgress,
+} from './src/db/learning.ts';
+import {
+  activateSubscriptionPlan,
+  getSubscriptionOverview,
+  topUpWalletCredits,
+} from './src/db/subscriptions.ts';
+import {
+  listUserNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
+} from './src/db/notifications.ts';
+import {
+  createBranchByAdmin,
+  createCourseByAdmin,
+  createExamByAdmin,
+  createExerciseByAdmin,
+  createLessonByAdmin,
+  createSubjectByAdmin,
+  createUniversityByAdmin,
+  getAdminAnalyticsOverview,
+  listAdminContentCatalog,
+  updateExamStatusByAdmin,
+  updateStudentAccountByAdmin,
+} from './src/db/admin.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const MODEL_NAME = 'gemini-4-hydrogen';
+
+const onboardingSchema = z.object({
+  fullName: z.string().trim().min(2, 'Full name must be at least 2 characters.').max(120),
+  arabicName: z.string().trim().max(120).optional().default(''),
+  preferredLang: z.enum(['ar', 'fr', 'en']),
+  educationLevel: z.enum(['BEM', 'BAC', 'UNIVERSITY']),
+  academicYear: z.string().trim().min(1).max(40),
+  branch: z.string().trim().min(2).max(120),
+  wilaya: z.string().trim().min(2).max(100),
+  lycee: z.string().trim().min(2).max(160),
+  dailyGoalMinutes: z.number().int().min(15).max(480),
+  targetGrade: z.number().min(10).max(20),
+  preferredDialect: z.enum(['mixte', 'french', 'arabic']),
+  pedagogicStyle: z.enum(['rigorous', 'socratic', 'concise']),
+});
+
+const profileUpdateSchema = z.object({
+  fullName: z.string().trim().min(2).max(120).optional(),
+  arabicName: z.string().trim().max(120).optional(),
+  preferredLang: z.enum(['ar', 'fr', 'en']).optional(),
+  educationLevel: z.enum(['BEM', 'BAC', 'UNIVERSITY']).optional(),
+  academicYear: z.string().trim().min(1).max(40).optional(),
+  branch: z.string().trim().min(2).max(120).optional(),
+  wilaya: z.string().trim().min(2).max(100).optional(),
+  lycee: z.string().trim().min(2).max(160).optional(),
+  examCenter: z.string().trim().max(160).optional(),
+  matricule: z.string().trim().max(60).optional(),
+  phone: z.string().trim().max(40).optional(),
+  dailyGoalMinutes: z.number().int().min(15).max(480).optional(),
+  targetGrade: z.number().min(10).max(20).optional(),
+  preferredDialect: z.enum(['mixte', 'french', 'arabic']).optional(),
+  pedagogicStyle: z.enum(['rigorous', 'socratic', 'concise']).optional(),
+  autoOcrBareme: z.boolean().optional(),
+  darkFormulaMode: z.boolean().optional(),
+  notifications: z
+    .object({
+      onecDates: z.boolean(),
+      weeklyAnalytics: z.boolean(),
+      ebbinghausReminders: z.boolean(),
+      wilayaRankings: z.boolean(),
+    })
+    .optional(),
+});
+
+const adminPdfUploadSchema = z.object({
+  filename: z.string().trim().min(1, 'Filename is required.').max(180),
+  fileBase64: z.string().min(40, 'PDF payload is missing or empty.'),
+  target: z.enum(['ORIGINAL_EXAM', 'OFFICIAL_SOLUTION', 'AI_SOLUTION']),
+  visibility: z.enum(['PUBLIC', 'AUTHENTICATED', 'PRIVATE']).optional().default('AUTHENTICATED'),
+});
+
+const createConversationSchema = z.object({
+  title: z.string().trim().min(1).max(120).optional(),
+  subjectName: z.string().trim().min(1).max(80).optional(),
+  dialect: z.enum(['ar', 'fr', 'en']).optional(),
+  tone: z.enum(['socratic', 'direct', 'darija']).optional(),
+});
+
+const updateConversationSchema = z.object({
+  title: z.string().trim().min(1, 'Title cannot be empty.').max(120).optional(),
+  isSaved: z.boolean().optional(),
+  subjectName: z.string().trim().min(1).max(80).optional(),
+  dialect: z.enum(['ar', 'fr', 'en']).optional(),
+  tone: z.enum(['socratic', 'direct', 'darija']).optional(),
+});
+
+const feedbackSchema = z.object({
+  rating: z.union([z.literal(1), z.literal(-1), z.null()]),
+});
+
+const generateArtifactSchema = z.object({
+  mode: z.enum(['QUIZ', 'STUDY_PLAN', 'REVISION_SCHEDULE']),
+  subject: z.string().trim().min(1).max(80),
+  topic: z.string().trim().min(2, 'Please enter a chapter or topic.').max(200),
+  dialect: z.enum(['ar', 'fr', 'en']).optional().default('ar'),
+  conversationId: z.number().int().positive().optional(),
+});
+
+const submitPracticeAnswerSchema = z.object({
+  exerciseId: z.number().int().positive(),
+  answer: z.string().trim().min(1, 'Please select or write an answer first.').max(4000),
+  timeSpentSeconds: z.number().min(1).max(7200).optional().default(30),
+});
+
+const recordMockAttemptSchema = z.object({
+  subjectName: z.string().trim().min(1).max(120),
+  score: z.number().min(0).max(20),
+  maxScore: z.number().min(1).max(20).optional().default(20),
+  durationSeconds: z.number().int().min(1).max(18000),
+  wilayaLabel: z.string().trim().max(120).optional().default('Alger'),
+  weakTopics: z.array(z.string().trim().max(140)).max(8).optional().default([]),
+});
+
+const lessonProgressSchema = z.object({
+  status: z.enum(['NOT_STARTED', 'IN_PROGRESS', 'COMPLETED', 'MASTERED']),
+  studyMinutesDelta: z.number().int().min(0).max(180).optional(),
+});
+
+const learningGoalsSchema = z.object({
+  dailyGoalMinutes: z.number().int().min(15).max(480),
+  targetGrade: z.number().min(10).max(20),
+});
+
+const changeSubscriptionSchema = z.object({
+  planTier: z.enum(['FREE', 'STUDENT_PRO', 'PREMIUM']),
+  billingCycle: z.enum(['MONTHLY', 'YEARLY']),
+  paymentMethod: z.enum(['EDAHABIA', 'CIB', 'BARIDIMOB', 'WALLET_DZD', 'FREE_TIER']),
+});
+
+const topUpWalletSchema = z.object({
+  amountDzd: z.union([z.literal(500), z.literal(1000), z.literal(2000), z.literal(5000)]),
+  paymentMethod: z.enum(['EDAHABIA', 'CIB', 'BARIDIMOB']),
+});
+
+const adminUserPatchSchema = z.object({
+  role: z.enum(['STUDENT', 'ADMIN']).optional(),
+  isActive: z.boolean().optional(),
+  planTier: z.enum(['FREE', 'STUDENT_PRO', 'PREMIUM']).optional(),
+});
+
+const adminCreateExamSchema = z.object({
+  title: z.string().trim().min(3).max(180),
+  arabicTitle: z.string().trim().max(180).optional().default(''),
+  program: z.enum(['BAC', 'BEM', 'UNIVERSITY']),
+  year: z.number().int().min(2008).max(2030),
+  sessionLabel: z.string().trim().min(2).max(80).optional().default('Session Normale'),
+  subjectId: z.number().int().positive(),
+  branchId: z.number().int().positive().nullable().optional(),
+  universityId: z.number().int().positive().nullable().optional(),
+  coeff: z.number().int().min(1).max(10).optional().default(5),
+  durationMinutes: z.number().int().min(30).max(300).optional().default(210),
+  source: z.string().trim().min(2).max(160).optional().default('ONEC Algérie'),
+  verificationStatus: z.enum(['VERIFIED', 'PENDING', 'AI_ASSISTED']).optional().default('VERIFIED'),
+  publicationStatus: z.enum(['PUBLISHED', 'DRAFT', 'ARCHIVED']).optional().default('PUBLISHED'),
+});
+
+const adminPatchExamSchema = z.object({
+  publicationStatus: z.enum(['PUBLISHED', 'DRAFT', 'ARCHIVED']).optional(),
+  verificationStatus: z.enum(['VERIFIED', 'PENDING', 'AI_ASSISTED']).optional(),
+});
+
+const adminCreateCourseSchema = z.object({
+  title: z.string().trim().min(3).max(180),
+  arabicTitle: z.string().trim().max(180).optional().default(''),
+  description: z.string().trim().min(5).max(500),
+  subjectId: z.number().int().positive(),
+  levelId: z.number().int().positive().nullable().optional(),
+  estimatedMinutes: z.number().int().min(10).max(300).optional().default(45),
+});
+
+const adminCreateLessonSchema = z.object({
+  courseId: z.number().int().positive(),
+  title: z.string().trim().min(3).max(180),
+  arabicTitle: z.string().trim().max(180).optional().default(''),
+  contentMarkdown: z.string().trim().min(10).max(6000),
+  keyFormulas: z.array(z.string().trim().max(240)).max(8).optional().default([]),
+  estimatedMinutes: z.number().int().min(5).max(180).optional().default(20),
+});
+
+const adminCreateExerciseSchema = z.object({
+  subjectId: z.number().int().positive(),
+  exerciseType: z.enum(['MCQ', 'TRUE_FALSE', 'PROBLEM_SOLVING']),
+  difficulty: z.string().trim().min(2).max(40).optional().default('Medium'),
+  sourceTag: z.string().trim().min(2).max(120).optional().default('BAC ONEC'),
+  promptText: z.string().trim().min(8).max(2000),
+  formulaLatex: z.string().trim().max(500).optional().default(''),
+  options: z
+    .array(
+      z.object({
+        label: z.string().trim().min(1).max(20),
+        text: z.string().trim().min(1).max(400),
+        latex: z.string().trim().max(400).optional(),
+      })
+    )
+    .max(6)
+    .optional()
+    .default([]),
+  correctAnswer: z.string().trim().min(1).max(600),
+  explanationSummary: z.string().trim().min(4).max(2000),
+  trapTip: z.string().trim().max(400).optional().default(''),
+  points: z.number().min(0.5).max(20).optional().default(2),
+});
+
+const adminCreateSubjectSchema = z.object({
+  code: z.string().trim().min(2).max(30),
+  name: z.string().trim().min(2).max(120),
+  arabicName: z.string().trim().min(2).max(120),
+  coefficient: z.number().int().min(1).max(10),
+});
+
+const adminCreateBranchSchema = z.object({
+  levelId: z.number().int().positive(),
+  code: z.string().trim().min(2).max(30),
+  name: z.string().trim().min(2).max(120),
+  arabicName: z.string().trim().min(2).max(120),
+});
+
+const adminCreateUniversitySchema = z.object({
+  code: z.string().trim().min(2).max(30),
+  name: z.string().trim().min(3).max(160),
+  arabicName: z.string().trim().min(2).max(160),
+  wilaya: z.string().trim().min(2).max(80),
+  city: z.string().trim().min(2).max(80),
+});
+
+const ALLOWED_TUTOR_ATTACHMENT_MIMES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'application/pdf',
+]);
+const MAX_TUTOR_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB
 
 function getAiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -32,19 +314,707 @@ function cleanBase64(raw: string): string {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '15mb' }));
+  app.use(express.json({ limit: '20mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
-      model: MODEL_NAME,
       configured: Boolean(process.env.GEMINI_API_KEY),
     });
   });
 
-  app.post('/api/tutor/solve', async (req, res) => {
+  // --- Phase 1: Authenticated Account, Onboarding & Profile Routes ---
+
+  app.get('/api/me', requireAuth, (req: AuthRequest, res) => {
+    return res.json({ account: req.account });
+  });
+
+  app.put('/api/me/onboarding', requireAuth, async (req: AuthRequest, res) => {
+    const parsed = onboardingSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid onboarding details.',
+      });
+    }
+
+    try {
+      const updated = await completeStudentOnboarding(req.account!.uid, parsed.data);
+      return res.json({ account: updated });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to save onboarding.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.put('/api/me/profile', requireAuth, async (req: AuthRequest, res) => {
+    const parsed = profileUpdateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid profile fields.',
+      });
+    }
+
+    try {
+      const updated = await updateStudentProfileData(req.account!.uid, parsed.data);
+      return res.json({ account: updated });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to update profile.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  // --- Phase 2: Academic Taxonomy, Student Dashboard & Exam Archive ---
+
+  app.get('/api/catalog/taxonomy', requireAuth, async (_req: AuthRequest, res) => {
+    try {
+      const taxonomy = await getAcademicTaxonomy();
+      return res.json(taxonomy);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to load academic taxonomy.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.get('/api/dashboard', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const data = await getStudentDashboardData(req.account!);
+      return res.json(data);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to load dashboard data.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.get('/api/exams', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const toOptionalInt = (val: unknown): number | undefined => {
+        if (typeof val !== 'string' || !val.trim()) return undefined;
+        const n = Number(val);
+        return Number.isInteger(n) && n > 0 ? n : undefined;
+      };
+
+      const sortVal =
+        req.query.sort === 'coeff' || req.query.sort === 'popular' ? req.query.sort : 'newest';
+
+      const items = await listExamsForStudent(req.account!.uid, {
+        program: typeof req.query.program === 'string' ? req.query.program : undefined,
+        year: toOptionalInt(req.query.year),
+        subjectId: toOptionalInt(req.query.subjectId),
+        branchId: toOptionalInt(req.query.branchId),
+        universityId: toOptionalInt(req.query.universityId),
+        facultyId: toOptionalInt(req.query.facultyId),
+        departmentId: toOptionalInt(req.query.departmentId),
+        specialty: typeof req.query.specialty === 'string' ? req.query.specialty : undefined,
+        semester: typeof req.query.semester === 'string' ? req.query.semester : undefined,
+        session: typeof req.query.session === 'string' ? req.query.session : undefined,
+        search: typeof req.query.search === 'string' ? req.query.search : undefined,
+        favoritesOnly: req.query.favoritesOnly === 'true',
+        officialOnly: req.query.officialOnly === 'true',
+        sort: sortVal,
+      });
+
+      return res.json({ exams: items, total: items.length });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to load exams.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.get('/api/exams/:examKey', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const examKey = String(req.params.examKey || '').trim();
+      if (!examKey || examKey.length > 120) {
+        return res.status(400).json({ error: 'Invalid exam identifier.' });
+      }
+      const detail = await getExamDetailAndTrackView(req.account!.uid, examKey);
+      if (!detail) {
+        return res.status(404).json({ error: 'Exam not found.' });
+      }
+      return res.json(detail);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to load exam details.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/exams/:examId/favorite', requireAuth, async (req: AuthRequest, res) => {
+    const examId = Number(req.params.examId);
+    if (!Number.isInteger(examId) || examId <= 0) {
+      return res.status(400).json({ error: 'Invalid exam ID.' });
+    }
+    try {
+      const isFavorite = await toggleExamFavorite(req.account!.uid, examId);
+      return res.json({ examId, isFavorite });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to update favorite.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/exams/:examId/master', requireAuth, async (req: AuthRequest, res) => {
+    const examId = Number(req.params.examId);
+    if (!Number.isInteger(examId) || examId <= 0) {
+      return res.status(400).json({ error: 'Invalid exam ID.' });
+    }
+    try {
+      const isMastered = await toggleExamMastered(req.account!.uid, examId);
+      return res.json({ examId, isMastered });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to update mastery status.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  // --- Phase 3: Real PDF Management, Streaming & Admin Uploads ---
+
+  app.get('/api/exams/:examKey/pdf', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const examKey = String(req.params.examKey || '').trim();
+      if (!examKey || examKey.length > 120) {
+        return res.status(400).json({ error: 'Invalid exam identifier.' });
+      }
+
+      const rawKind = typeof req.query.kind === 'string' ? req.query.kind : 'exam';
+      const kind: 'exam' | 'official_solution' | 'ai_solution' =
+        rawKind === 'official_solution' || rawKind === 'ai_solution' ? rawKind : 'exam';
+      const isDownload = req.query.download === '1' || req.query.download === 'true';
+
+      const detail = await getExamForPdfStream(examKey);
+      if (!detail) {
+        return res.status(404).json({ error: 'Exam not found.' });
+      }
+
+      if (detail.exam.publicationStatus !== 'PUBLISHED' && req.account!.role !== 'ADMIN') {
+        return res.status(403).json({ error: 'This exam is not published.' });
+      }
+
+      let linkedDocId: number | null = null;
+      if (kind === 'exam') {
+        linkedDocId = detail.exam.originalDocumentId ?? null;
+      } else if (kind === 'official_solution') {
+        const officialSol = detail.solutions.find(
+          (s) => s.isOfficial || s.solutionType === 'OFFICIAL_MINISTRY'
+        );
+        linkedDocId = officialSol?.solutionDocumentId ?? null;
+      } else {
+        const aiSol = detail.solutions.find(
+          (s) => !s.isOfficial || s.solutionType === 'AI_GENERATED'
+        );
+        linkedDocId = aiSol?.solutionDocumentId ?? null;
+      }
+
+      let pdfBuffer: Buffer;
+      let downloadFilename: string;
+      let pdfSource: 'uploaded' | 'generated' = 'generated';
+
+      if (linkedDocId) {
+        const stored = await getDocumentBinaryForUser(linkedDocId, req.account!);
+        if (stored) {
+          pdfBuffer = stored.buffer;
+          downloadFilename = sanitizePdfFilename(stored.doc.originalFilename);
+          pdfSource = 'uploaded';
+        } else {
+          pdfBuffer = generateOfficialExamPdfBuffer(detail, kind);
+          downloadFilename = sanitizePdfFilename(`${detail.exam.slug}-${kind}.pdf`);
+        }
+      } else {
+        pdfBuffer = generateOfficialExamPdfBuffer(detail, kind);
+        downloadFilename = sanitizePdfFilename(`${detail.exam.slug}-${kind}.pdf`);
+      }
+
+      if (isDownload) {
+        await incrementExamDownloadCount(detail.exam.id);
+      }
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('X-Fahamni-Pdf-Source', pdfSource);
+      res.setHeader('Cache-Control', 'private, no-cache');
+      res.setHeader(
+        'Content-Disposition',
+        `${isDownload ? 'attachment' : 'inline'}; filename="${downloadFilename}"`
+      );
+      return res.send(pdfBuffer);
+    } catch (error) {
+      const status =
+        error instanceof Error && (error as Error & { statusCode?: number }).statusCode === 403
+          ? 403
+          : 500;
+      const message = error instanceof Error ? error.message : 'Unable to stream exam PDF.';
+      return res.status(status).json({ error: message });
+    }
+  });
+
+  app.get('/api/documents/:docId', requireAuth, async (req: AuthRequest, res) => {
+    const docId = Number(req.params.docId);
+    if (!Number.isInteger(docId) || docId <= 0) {
+      return res.status(400).json({ error: 'Invalid document ID.' });
+    }
+
+    try {
+      const result = await getDocumentBinaryForUser(docId, req.account!);
+      if (!result) {
+        return res.status(404).json({ error: 'Document not found.' });
+      }
+
+      const isDownload = req.query.download === '1' || req.query.download === 'true';
+      const safeName = sanitizePdfFilename(result.doc.originalFilename);
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.setHeader(
+        'Content-Disposition',
+        `${isDownload ? 'attachment' : 'inline'}; filename="${safeName}"`
+      );
+      return res.send(result.buffer);
+    } catch (error) {
+      const status =
+        error instanceof Error && (error as Error & { statusCode?: number }).statusCode === 403
+          ? 403
+          : 500;
+      const message = error instanceof Error ? error.message : 'Unable to retrieve document.';
+      return res.status(status).json({ error: message });
+    }
+  });
+
+  app.post(
+    '/api/admin/exams/:examId/upload-pdf',
+    requireAuth,
+    requireAdmin,
+    async (req: AuthRequest, res) => {
+      const examId = Number(req.params.examId);
+      if (!Number.isInteger(examId) || examId <= 0) {
+        return res.status(400).json({ error: 'Invalid exam ID.' });
+      }
+
+      const parsed = adminPdfUploadSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Invalid PDF upload payload.',
+        });
+      }
+
+      try {
+        const doc = await saveValidatedPdfDocument({
+          fileBase64: parsed.data.fileBase64,
+          originalFilename: parsed.data.filename,
+          uploadedByUid: req.account!.uid,
+          visibility: parsed.data.visibility,
+        });
+
+        const link = await linkPdfToExam({
+          examId,
+          documentId: doc.id,
+          target: parsed.data.target,
+          actorUid: req.account!.uid,
+        });
+
+        return res.status(201).json({
+          document: {
+            id: doc.id,
+            originalFilename: doc.originalFilename,
+            sizeBytes: doc.sizeBytes,
+            sha256Prefix: doc.sha256Checksum.slice(0, 12),
+            visibility: doc.visibility,
+            createdAt: doc.createdAt,
+          },
+          link,
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Failed to upload PDF.';
+        const status =
+          message.includes('Invalid file format') ||
+          message.includes('maximum allowed size') ||
+          message.includes('too small') ||
+          message.includes('Empty PDF')
+            ? 400
+            : message === 'Exam not found.'
+              ? 404
+              : 500;
+        return res.status(status).json({ error: message });
+      }
+    }
+  );
+
+  app.get('/api/admin/documents', requireAuth, requireAdmin, async (_req: AuthRequest, res) => {
+    try {
+      const data = await listDocumentsForAdmin();
+      return res.json(data);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to load admin documents.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.delete(
+    '/api/admin/documents/:docId',
+    requireAuth,
+    requireAdmin,
+    async (req: AuthRequest, res) => {
+      const docId = Number(req.params.docId);
+      if (!Number.isInteger(docId) || docId <= 0) {
+        return res.status(400).json({ error: 'Invalid document ID.' });
+      }
+
+      try {
+        const deleted = await deleteDocumentForAdmin(docId, req.account!.uid);
+        if (!deleted) {
+          return res.status(404).json({ error: 'Document not found.' });
+        }
+        return res.json({ deleted: true, docId });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Failed to delete document.';
+        return res.status(500).json({ error: message });
+      }
+    }
+  );
+
+  // --- Phase 7: Full Administrator Dashboard RBAC Endpoints ---
+
+  app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req: AuthRequest, res) => {
+    try {
+      const overview = await getAdminAnalyticsOverview();
+      return res.json(overview);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to load administrator overview.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.patch('/api/admin/users/:uid', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    const targetUid = String(req.params.uid || '').trim();
+    if (!targetUid || targetUid.length > 128) {
+      return res.status(400).json({ error: 'Invalid user uid.' });
+    }
+    const parsed = adminUserPatchSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid user update payload.',
+      });
+    }
+    try {
+      const result = await updateStudentAccountByAdmin({
+        actorUid: req.account!.uid,
+        targetUid,
+        ...parsed.data,
+      });
+      if (!result) return res.status(404).json({ error: 'User not found.' });
+      return res.json(result);
+    } catch (err) {
+      if (err instanceof Error && (err as Error & { statusCode?: number }).statusCode === 400) {
+        return res.status(400).json({ error: err.message });
+      }
+      const message = err instanceof Error ? err.message : 'Unable to update user.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.get('/api/admin/content', requireAuth, requireAdmin, async (_req: AuthRequest, res) => {
+    try {
+      const catalog = await listAdminContentCatalog();
+      return res.json(catalog);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to load content catalog.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/admin/exams', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    const parsed = adminCreateExamSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid exam payload.',
+      });
+    }
+    try {
+      const created = await createExamByAdmin({
+        actorUid: req.account!.uid,
+        ...parsed.data,
+      });
+      return res.status(201).json({ exam: created });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to create exam.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.patch('/api/admin/exams/:examId', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    const examId = Number(req.params.examId);
+    if (!Number.isInteger(examId) || examId <= 0) {
+      return res.status(400).json({ error: 'Invalid exam id.' });
+    }
+    const parsed = adminPatchExamSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid exam update payload.',
+      });
+    }
+    try {
+      const updated = await updateExamStatusByAdmin({
+        actorUid: req.account!.uid,
+        examId,
+        ...parsed.data,
+      });
+      if (!updated) return res.status(404).json({ error: 'Exam not found.' });
+      return res.json({ exam: updated });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to update exam.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/admin/courses', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    const parsed = adminCreateCourseSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid course payload.',
+      });
+    }
+    try {
+      const created = await createCourseByAdmin({
+        actorUid: req.account!.uid,
+        ...parsed.data,
+      });
+      return res.status(201).json({ course: created });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to create course.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/admin/lessons', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    const parsed = adminCreateLessonSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid lesson payload.',
+      });
+    }
+    try {
+      const created = await createLessonByAdmin({
+        actorUid: req.account!.uid,
+        ...parsed.data,
+      });
+      return res.status(201).json({ lesson: created });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to create lesson.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/admin/exercises', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    const parsed = adminCreateExerciseSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid exercise payload.',
+      });
+    }
+    try {
+      const created = await createExerciseByAdmin({
+        actorUid: req.account!.uid,
+        ...parsed.data,
+      });
+      return res.status(201).json({ exercise: created });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to create exercise.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/admin/subjects', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    const parsed = adminCreateSubjectSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid subject payload.',
+      });
+    }
+    try {
+      const created = await createSubjectByAdmin({
+        actorUid: req.account!.uid,
+        ...parsed.data,
+      });
+      return res.status(201).json({ subject: created });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to create subject.';
+      return res.status(400).json({ error: message });
+    }
+  });
+
+  app.post('/api/admin/branches', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    const parsed = adminCreateBranchSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid branch payload.',
+      });
+    }
+    try {
+      const created = await createBranchByAdmin({
+        actorUid: req.account!.uid,
+        ...parsed.data,
+      });
+      return res.status(201).json({ branch: created });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to create branch.';
+      return res.status(400).json({ error: message });
+    }
+  });
+
+  app.post('/api/admin/universities', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    const parsed = adminCreateUniversitySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid university payload.',
+      });
+    }
+    try {
+      const created = await createUniversityByAdmin({
+        actorUid: req.account!.uid,
+        ...parsed.data,
+      });
+      return res.status(201).json({ university: created });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to create university.';
+      return res.status(400).json({ error: message });
+    }
+  });
+
+  // --- Phase 4: Persistent Gemini AI Tutor, Conversations CRUD, Feedback, Quota & Generators ---
+
+  app.get('/api/tutor/usage', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const usage = await getDailyAiUsage(req.account!);
+      return res.json({ usage });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to fetch AI usage.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.get('/api/tutor/conversations', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const savedOnly = req.query.savedOnly === 'true';
+      const subject = typeof req.query.subject === 'string' ? req.query.subject : undefined;
+      const [conversations, usage] = await Promise.all([
+        listUserConversations(req.account!.uid, { savedOnly, subject }),
+        getDailyAiUsage(req.account!),
+      ]);
+      return res.json({ conversations, usage });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to load conversations.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/tutor/conversations', requireAuth, async (req: AuthRequest, res) => {
+    const parsed = createConversationSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid conversation parameters.',
+      });
+    }
+
+    try {
+      const shortName = req.account!.fullName.split(' ')[0] || '';
+      const result = await createConversation(req.account!.uid, {
+        ...parsed.data,
+        dialect: parsed.data.dialect ?? req.account!.preferredLang,
+        studentShortName: shortName,
+      });
+      return res.status(201).json(result);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to create conversation.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.get('/api/tutor/conversations/:id', requireAuth, async (req: AuthRequest, res) => {
+    const convId = Number(req.params.id);
+    if (!Number.isInteger(convId) || convId <= 0) {
+      return res.status(400).json({ error: 'Invalid conversation ID.' });
+    }
+
+    try {
+      const data = await getConversationWithMessages(req.account!.uid, convId);
+      if (!data) {
+        return res.status(404).json({ error: 'Conversation not found.' });
+      }
+      return res.json(data);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to load conversation.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.patch('/api/tutor/conversations/:id', requireAuth, async (req: AuthRequest, res) => {
+    const convId = Number(req.params.id);
+    if (!Number.isInteger(convId) || convId <= 0) {
+      return res.status(400).json({ error: 'Invalid conversation ID.' });
+    }
+
+    const parsed = updateConversationSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid update fields.',
+      });
+    }
+
+    try {
+      const updated = await updateConversation(req.account!.uid, convId, parsed.data);
+      if (!updated) {
+        return res.status(404).json({ error: 'Conversation not found.' });
+      }
+      return res.json({ conversation: updated });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to update conversation.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.delete('/api/tutor/conversations/:id', requireAuth, async (req: AuthRequest, res) => {
+    const convId = Number(req.params.id);
+    if (!Number.isInteger(convId) || convId <= 0) {
+      return res.status(400).json({ error: 'Invalid conversation ID.' });
+    }
+
+    try {
+      const deleted = await deleteConversation(req.account!.uid, convId);
+      if (!deleted) {
+        return res.status(404).json({ error: 'Conversation not found.' });
+      }
+      return res.json({ deleted: true, id: convId });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to delete conversation.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/tutor/messages/:messageId/feedback', requireAuth, async (req: AuthRequest, res) => {
+    const messageId = Number(req.params.messageId);
+    if (!Number.isInteger(messageId) || messageId <= 0) {
+      return res.status(400).json({ error: 'Invalid message ID.' });
+    }
+
+    const parsed = feedbackSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Feedback rating must be 1, -1, or null.' });
+    }
+
+    try {
+      const updated = await setMessageFeedback(req.account!.uid, messageId, parsed.data.rating);
+      if (!updated) {
+        return res.status(404).json({ error: 'Message not found.' });
+      }
+      return res.json({ message: updated });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to save feedback.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/tutor/solve', requireAuth, async (req: AuthRequest, res) => {
     try {
       const {
+        conversationId,
         message,
         subject = 'Mathématiques',
         dialect = 'ar',
@@ -52,59 +1022,126 @@ async function startServer() {
         history = [],
         imageBase64,
         imageMimeType,
+        attachmentBase64,
+        attachmentMimeType,
+        attachmentName,
         examContext,
       } = req.body ?? {};
 
-      if ((!message || typeof message !== 'string' || !message.trim()) && !imageBase64) {
-        return res.status(400).json({ error: 'Please provide a question or upload an exercise photo.' });
+      const rawAttachment =
+        typeof attachmentBase64 === 'string' && attachmentBase64
+          ? attachmentBase64
+          : typeof imageBase64 === 'string' && imageBase64
+            ? imageBase64
+            : null;
+      const rawMime =
+        typeof attachmentMimeType === 'string' && attachmentMimeType
+          ? attachmentMimeType
+          : typeof imageMimeType === 'string' && imageMimeType
+            ? imageMimeType
+            : 'image/jpeg';
+
+      if ((!message || typeof message !== 'string' || !message.trim()) && !rawAttachment) {
+        return res
+          .status(400)
+          .json({ error: 'Please provide a question or upload an exercise image/PDF.' });
+      }
+
+      // Enforce daily plan quota server-side
+      await assertAiQuotaAvailable(req.account!);
+
+      const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
+      let validatedAttachmentName: string | null = null;
+      let validatedAttachmentMime: string | null = null;
+
+      if (rawAttachment) {
+        if (!ALLOWED_TUTOR_ATTACHMENT_MIMES.has(rawMime)) {
+          return res.status(400).json({
+            error: 'Unsupported attachment format. Upload a JPEG/PNG/WebP image or a PDF document.',
+          });
+        }
+        const cleaned = cleanBase64(rawAttachment).replace(/\s+/g, '');
+        const buf = Buffer.from(cleaned, 'base64');
+        if (buf.length === 0 || buf.length > MAX_TUTOR_ATTACHMENT_BYTES) {
+          return res.status(400).json({
+            error: 'Attachment size must be between 1 byte and 10 MB.',
+          });
+        }
+        if (rawMime === 'application/pdf') {
+          const magic = buf.subarray(0, 5).toString('ascii');
+          if (magic !== '%PDF-') {
+            return res.status(400).json({
+              error: 'Invalid PDF file header. Please upload a genuine PDF document.',
+            });
+          }
+        }
+        parts.push({
+          inlineData: {
+            mimeType: rawMime,
+            data: cleaned,
+          },
+        });
+        validatedAttachmentName =
+          typeof attachmentName === 'string' && attachmentName.trim()
+            ? attachmentName.trim().slice(0, 140)
+            : rawMime === 'application/pdf'
+              ? 'document.pdf'
+              : 'exercise-photo.jpg';
+        validatedAttachmentMime = rawMime;
       }
 
       const ai = getAiClient();
+      const studentLevel = req.account?.studentProfile.educationLevel ?? 'BAC';
+      const studentBranch = req.account?.studentProfile.branch ?? 'Sciences Expérimentales';
+      const targetGrade = req.account?.studentProfile.targetGrade ?? 16;
 
       const dialectInstruction =
         dialect === 'ar'
-          ? 'Respond primarily in Algerian pedagogical Arabic (blend of clear Fusha and warm Algerian Darija terms where helpful) alongside standard French mathematical symbols/LaTeX used in Algerian BAC 3AS.'
+          ? 'Respond primarily in Algerian pedagogical Arabic (blend of clear Fusha and warm Algerian Darija terms where helpful) alongside standard French mathematical symbols/LaTeX used in Algeria.'
           : dialect === 'fr'
-            ? 'Respond in crisp academic French matching the Algerian Ministry (ONEC) BAC 3AS correction standard, keeping Arabic subject tags when useful.'
-            : 'Respond in clear English STEM terminology while explicitly referencing Algerian ONEC BAC 3AS methodology.';
+            ? 'Respond in crisp academic French matching the Algerian Ministry (ONEC) official correction standard, keeping Arabic subject tags when useful.'
+            : 'Respond in clear English STEM terminology while explicitly referencing Algerian ONEC methodology.';
 
       const toneInstruction =
         tone === 'socratic'
-          ? 'Adopt a Socratic coaching tone: guide the student step by step, ask probing verification checkpoints, and explain why each theorem applies.'
+          ? 'Adopt a Socratic coaching tone: guide the student step by step, ask probing verification checkpoints, and explain why each theorem applies rather than just giving answers.'
           : tone === 'darija'
-            ? 'Adopt a friendly Algerian Darija + French STEM tutoring style like a supportive lycée professor in Algiers.'
-            : 'Adopt a direct, structured, high-precision ONEC official mark-scheme style.';
+            ? 'Adopt a warm Algerian Darija + French STEM coaching style focused on building deep understanding.'
+            : 'Adopt a structured, pedagogical, high-precision ONEC official mark-scheme teaching style.';
 
-      const systemInstruction = `You are FAHAMNI (فهمني), an expert Algerian BAC (3AS Sciences Expérimentales) & BEM academic tutor compliant with the Algerian Ministry of National Education (ONEC) official curriculum and barème (0.25 pt precision).
+      const systemInstruction = `You are FAHAMNI (فهمني), an AI-only Algerian academic tutor compliant with the Algerian Ministry of National Education (ONEC) and MESRS university standards.
+Student context: Level ${studentLevel} — Branch ${studentBranch} — Target grade ${targetGrade}/20.
 Subject focus: ${subject}.
 ${dialectInstruction}
 ${toneInstruction}
 ${examContext ? `Active exam question context: ${examContext}` : ''}
-Always format math formulas using standard LaTeX wrapped in $...$ for inline formulas inside prose, and provide clean pure LaTeX (without outer $ delimiters) in expressionLatex and formulaLatex fields. Keep explanations thorough yet concise.`;
+Teach clearly rather than just dumping answers. If a handwritten photo or PDF is attached, transcribe the key exercise faithfully first, then teach step-by-step. Always format inline math formulas in prose with $...$, and put pure LaTeX (without outer $ delimiters) in expressionLatex and formulaLatex fields.`;
 
-      const historyText = Array.isArray(history) && history.length > 0
-        ? history
-            .slice(-6)
-            .map((h: { role?: string; text?: string }) => `${h.role === 'user' ? 'Student' : 'Tutor'}: ${h.text ?? ''}`)
-            .join('\n')
-        : '';
+      const historyText =
+        Array.isArray(history) && history.length > 0
+          ? history
+              .slice(-6)
+              .map(
+                (h: { role?: string; text?: string }) =>
+                  `${h.role === 'user' ? 'Student' : 'Tutor'}: ${h.text ?? ''}`
+              )
+              .join('\n')
+          : '';
+
+      const userDisplayPrompt =
+        typeof message === 'string' && message.trim()
+          ? message.trim()
+          : validatedAttachmentMime === 'application/pdf'
+            ? `Analyse pédagogique du document PDF : ${validatedAttachmentName}`
+            : `Analyse OCR de l'exercice manuscrit : ${validatedAttachmentName}`;
 
       const promptText = [
         historyText ? `Recent conversation:\n${historyText}\n` : '',
-        `Student request: ${message?.trim() || 'Analyze the uploaded exercise image and solve it step-by-step according to the Algerian BAC ONEC barème.'}`,
+        `Student request: ${userDisplayPrompt}`,
       ]
         .filter(Boolean)
         .join('\n');
 
-      const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
-      if (imageBase64 && typeof imageBase64 === 'string') {
-        parts.push({
-          inlineData: {
-            mimeType: typeof imageMimeType === 'string' && imageMimeType ? imageMimeType : 'image/jpeg',
-            data: cleanBase64(imageBase64),
-          },
-        });
-      }
       parts.push({ text: promptText });
 
       const response = await ai.models.generateContent({
@@ -119,7 +1156,7 @@ Always format math formulas using standard LaTeX wrapped in $...$ for inline for
             properties: {
               intro: {
                 type: Type.STRING,
-                description: 'Warm bilingual opening acknowledging the exact BAC/3AS concept.',
+                description: 'Warm bilingual opening acknowledging the exact concept or transcribed problem.',
               },
               expressionLatex: {
                 type: Type.STRING,
@@ -127,7 +1164,7 @@ Always format math formulas using standard LaTeX wrapped in $...$ for inline for
               },
               steps: {
                 type: Type.ARRAY,
-                description: '2 to 4 structured ONEC solution steps.',
+                description: '2 to 4 structured ONEC teaching steps.',
                 items: {
                   type: Type.OBJECT,
                   properties: {
@@ -144,15 +1181,15 @@ Always format math formulas using standard LaTeX wrapped in $...$ for inline for
               },
               geometricNote: {
                 type: Type.STRING,
-                description: 'Graphical, physical, or biological interpretation aligned with ONEC standards.',
+                description: 'Graphical, physical, or conceptual interpretation aligned with curriculum standards.',
               },
               trapWarning: {
                 type: Type.STRING,
-                description: 'Common BAC exam mistake or barème point-loss trap to avoid.',
+                description: 'Common exam mistake or barème point-loss trap to avoid.',
               },
               followUpPrompt: {
                 type: Type.STRING,
-                description: 'Short suggested next question for the student.',
+                description: 'Short suggested next question or checkpoint for the student.',
               },
             },
             required: ['intro', 'expressionLatex', 'steps', 'geometricNote', 'trapWarning', 'followUpPrompt'],
@@ -165,16 +1202,505 @@ Always format math formulas using standard LaTeX wrapped in $...$ for inline for
         return res.status(502).json({ error: 'Empty response returned by Gemini API.' });
       }
 
-      const parsed = JSON.parse(rawText);
-      return res.json(parsed);
+      const parsed = JSON.parse(rawText) as Record<string, unknown>;
+
+      let persisted: {
+        conversationId: number;
+        userMessageId: number;
+        assistantMessageId: number;
+        conversationTitle: string;
+      } | null = null;
+
+      const numericConvId = Number(conversationId);
+      if (Number.isInteger(numericConvId) && numericConvId > 0) {
+        const saved = await appendConversationExchange({
+          uid: req.account!.uid,
+          conversationId: numericConvId,
+          userText: userDisplayPrompt,
+          attachmentName: validatedAttachmentName,
+          attachmentMimeType: validatedAttachmentMime,
+          assistantContent: String(parsed.intro ?? ''),
+          structuredJson: parsed,
+          tokenEstimate: Math.ceil((promptText.length + rawText.length) / 4),
+        });
+        if (saved) {
+          persisted = {
+            conversationId: saved.conversation.id,
+            userMessageId: saved.userMessage.id,
+            assistantMessageId: saved.assistantMessage.id,
+            conversationTitle: saved.conversation.title,
+          };
+        }
+      }
+
+      const usage = await getDailyAiUsage(req.account!);
+
+      return res.json({
+        ...parsed,
+        persisted,
+        usage,
+      });
     } catch (err) {
+      if (err instanceof Error && (err as Error & { statusCode?: number }).statusCode === 429) {
+        return res.status(429).json({
+          error: err.message,
+          usage: (err as Error & { usage?: unknown }).usage,
+        });
+      }
       const message = err instanceof Error ? err.message : 'Failed to generate AI tutor response.';
       const status = message.includes('GEMINI_API_KEY') ? 500 : 502;
       return res.status(status).json({ error: message });
     }
   });
 
-  app.post('/api/practice/hint', async (req, res) => {
+  app.post('/api/tutor/generate-artifact', requireAuth, async (req: AuthRequest, res) => {
+    const parsedReq = generateArtifactSchema.safeParse(req.body ?? {});
+    if (!parsedReq.success) {
+      return res.status(400).json({
+        error: parsedReq.error.issues[0]?.message || 'Invalid generator request.',
+      });
+    }
+
+    try {
+      await assertAiQuotaAvailable(req.account!);
+
+      const { mode, subject, topic, dialect, conversationId } = parsedReq.data;
+      const ai = getAiClient();
+      const sp = req.account!.studentProfile;
+
+      const langDesc =
+        dialect === 'ar'
+          ? 'Algerian pedagogical Arabic with French STEM formulas where standard in Algeria'
+          : dialect === 'fr'
+            ? 'Clear academic French aligned with Algerian ONEC curriculum'
+            : 'Clear academic English referencing Algerian curriculum terminology';
+
+      let prompt = '';
+      let responseSchema: Record<string, unknown> = {};
+
+      if (mode === 'QUIZ') {
+        prompt = `Generate a 4-question Algerian ${sp.educationLevel} (${sp.branch}) educational quiz on "${topic}" in ${subject}. Language: ${langDesc}. Include 3 multiple-choice questions and 1 True/False question, with clear explanations that teach the concept.`;
+        responseSchema = {
+          type: Type.OBJECT,
+          properties: {
+            title: { type: Type.STRING },
+            summary: { type: Type.STRING },
+            questions: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  questionType: { type: Type.STRING },
+                  prompt: { type: Type.STRING },
+                  options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  correctIndex: { type: Type.INTEGER },
+                  explanation: { type: Type.STRING },
+                },
+                required: ['questionType', 'prompt', 'options', 'correctIndex', 'explanation'],
+              },
+            },
+          },
+          required: ['title', 'summary', 'questions'],
+        };
+      } else if (mode === 'STUDY_PLAN') {
+        prompt = `Create a 4-week personalized Algerian ${sp.educationLevel} (${sp.branch}) study plan for ${subject} focused on "${topic}". Student target grade: ${sp.targetGrade}/20. Daily study budget: ${sp.dailyGoalMinutes} minutes. Language: ${langDesc}.`;
+        responseSchema = {
+          type: Type.OBJECT,
+          properties: {
+            title: { type: Type.STRING },
+            summary: { type: Type.STRING },
+            weeks: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  weekLabel: { type: Type.STRING },
+                  focusGoal: { type: Type.STRING },
+                  keyChapters: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  practiceMilestone: { type: Type.STRING },
+                },
+                required: ['weekLabel', 'focusGoal', 'keyChapters', 'practiceMilestone'],
+              },
+            },
+          },
+          required: ['title', 'summary', 'weeks'],
+        };
+      } else {
+        prompt = `Create a 7-day spaced-repetition (Ebbinghaus) revision schedule for an Algerian ${sp.educationLevel} (${sp.branch}) student revising "${topic}" in ${subject}. Daily study budget: ${sp.dailyGoalMinutes} minutes. Language: ${langDesc}.`;
+        responseSchema = {
+          type: Type.OBJECT,
+          properties: {
+            title: { type: Type.STRING },
+            summary: { type: Type.STRING },
+            days: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  dayLabel: { type: Type.STRING },
+                  durationMinutes: { type: Type.INTEGER },
+                  focusTopic: { type: Type.STRING },
+                  method: { type: Type.STRING },
+                },
+                required: ['dayLabel', 'durationMinutes', 'focusTopic', 'method'],
+              },
+            },
+          },
+          required: ['title', 'summary', 'days'],
+        };
+      }
+
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: prompt,
+        config: {
+          systemInstruction:
+            'You are FAHAMNI AI Educational Generator for Algerian students. Produce rigorous, curriculum-accurate structured study materials.',
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema,
+        },
+      });
+
+      const rawText = response.text;
+      if (!rawText) {
+        return res.status(502).json({ error: 'Empty response from Gemini API.' });
+      }
+
+      const artifact = JSON.parse(rawText) as Record<string, unknown>;
+
+      let persisted = null;
+      if (conversationId) {
+        const modeLabel =
+          mode === 'QUIZ'
+            ? `Générer un Quiz IA : ${topic}`
+            : mode === 'STUDY_PLAN'
+              ? `Plan d'étude personnalisé : ${topic}`
+              : `Planning de révision 7 jours : ${topic}`;
+        const saved = await appendConversationExchange({
+          uid: req.account!.uid,
+          conversationId,
+          userText: `[${subject}] ${modeLabel}`,
+          assistantContent: String(artifact.summary ?? artifact.title ?? modeLabel),
+          structuredJson: {
+            artifactType: mode,
+            artifact,
+          },
+          tokenEstimate: Math.ceil((prompt.length + rawText.length) / 4),
+        });
+        if (saved) {
+          persisted = {
+            conversationId: saved.conversation.id,
+            userMessageId: saved.userMessage.id,
+            assistantMessageId: saved.assistantMessage.id,
+            conversationTitle: saved.conversation.title,
+          };
+        }
+      }
+
+      const usage = await getDailyAiUsage(req.account!);
+      return res.json({ mode, artifact, persisted, usage });
+    } catch (err) {
+      if (err instanceof Error && (err as Error & { statusCode?: number }).statusCode === 429) {
+        return res.status(429).json({
+          error: err.message,
+          usage: (err as Error & { usage?: unknown }).usage,
+        });
+      }
+      const message = err instanceof Error ? err.message : 'Failed to generate educational content.';
+      const status = message.includes('GEMINI_API_KEY') ? 500 : 502;
+      return res.status(status).json({ error: message });
+    }
+  });
+
+  // --- Phase 5: Practice Center (MCQ / True-False / Problem-Solving / Mock) & My Progress Analytics ---
+
+  app.get('/api/practice/exercises', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const type = typeof req.query.type === 'string' ? req.query.type.toUpperCase() : 'ALL';
+      const rawSub = typeof req.query.subjectId === 'string' ? Number(req.query.subjectId) : NaN;
+      const subjectId = Number.isInteger(rawSub) && rawSub > 0 ? rawSub : undefined;
+
+      const [catalog, recentAttempts] = await Promise.all([
+        listPracticeExercises({ type, subjectId }),
+        listStudentAttempts(req.account!.uid, 12),
+      ]);
+
+      return res.json({
+        exercises: catalog.exercises,
+        quizzes: catalog.quizzes,
+        recentAttempts,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to load practice exercises.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/practice/submit-answer', requireAuth, async (req: AuthRequest, res) => {
+    const parsed = submitPracticeAnswerSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid practice submission.',
+      });
+    }
+
+    try {
+      const exRow = await getExerciseById(parsed.data.exerciseId);
+      if (!exRow) {
+        return res.status(404).json({ error: 'Exercise not found.' });
+      }
+
+      let aiGradedScore: number | undefined;
+      let aiFeedback: string | undefined;
+
+      if (exRow.exercise.exerciseType === 'PROBLEM_SOLVING') {
+        await assertAiQuotaAvailable(req.account!);
+        const ai = getAiClient();
+        const gradeResp = await ai.models.generateContent({
+          model: MODEL_NAME,
+          contents: `Grade this Algerian student's written problem-solving answer strictly on a 0 to ${exRow.exercise.points} scale (0.25 pt increments).
+Prompt: ${exRow.exercise.promptText}
+Expected reference result: ${exRow.exercise.correctAnswer}
+Student written solution: ${parsed.data.answer}`,
+          config: {
+            systemInstruction:
+              'You are FAHAMNI ONEC Problem-Solving Grader AI. Evaluate the mathematical/scientific validity of the student solution fairly and return concise constructive feedback in French + Arabic terms.',
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                score: { type: Type.NUMBER },
+                feedback: { type: Type.STRING },
+              },
+              required: ['score', 'feedback'],
+            },
+          },
+        });
+        if (!gradeResp.text) {
+          return res.status(502).json({ error: 'Empty grading response from Gemini API.' });
+        }
+        const graded = JSON.parse(gradeResp.text) as { score: number; feedback: string };
+        aiGradedScore = graded.score;
+        aiFeedback = graded.feedback;
+      }
+
+      const result = await gradeAndPersistExerciseAnswer({
+        uid: req.account!.uid,
+        exerciseId: parsed.data.exerciseId,
+        submittedAnswer: parsed.data.answer,
+        timeSpentSeconds: parsed.data.timeSpentSeconds,
+        aiGradedScore,
+        aiFeedback,
+      });
+
+      return res.json(result);
+    } catch (err) {
+      if (err instanceof Error && (err as Error & { statusCode?: number }).statusCode === 429) {
+        return res.status(429).json({ error: err.message });
+      }
+      const message = err instanceof Error ? err.message : 'Unable to grade practice answer.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/practice/mock-attempts', requireAuth, async (req: AuthRequest, res) => {
+    const parsed = recordMockAttemptSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid mock exam attempt payload.',
+      });
+    }
+
+    try {
+      const attempt = await recordMockExamAttempt({
+        uid: req.account!.uid,
+        ...parsed.data,
+      });
+      return res.status(201).json({ attempt });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to save mock exam attempt.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.get('/api/progress/analytics', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const rawTf = typeof req.query.timeframe === 'string' ? req.query.timeframe : 'year';
+      const timeframe: AnalyticsTimeframe =
+        rawTf === 'week' || rawTf === 'month' || rawTf === 'term2' ? rawTf : 'year';
+
+      const analytics = await getStudentProgressAnalytics(req.account!, timeframe);
+      return res.json(analytics);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to compute progress analytics.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  // --- Phase 6: My Learning Paths & Lessons, Subscriptions (DZD) & Payments, Notifications ---
+
+  app.get('/api/learning/workspace', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const workspace = await getLearningWorkspace(req.account!);
+      return res.json(workspace);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to load learning roadmap.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/learning/lessons/:lessonId/progress', requireAuth, async (req: AuthRequest, res) => {
+    const lessonId = Number(req.params.lessonId);
+    if (!Number.isInteger(lessonId) || lessonId <= 0) {
+      return res.status(400).json({ error: 'Invalid lesson id.' });
+    }
+    const parsed = lessonProgressSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid lesson progress payload.',
+      });
+    }
+
+    try {
+      const updated = await updateLessonProgress({
+        uid: req.account!.uid,
+        lessonId,
+        status: parsed.data.status,
+        studyMinutesDelta: parsed.data.studyMinutesDelta,
+      });
+      if (!updated) {
+        return res.status(404).json({ error: 'Lesson not found.' });
+      }
+      return res.json({ progress: updated });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to update lesson progress.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.put('/api/learning/goals', requireAuth, async (req: AuthRequest, res) => {
+    const parsed = learningGoalsSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid learning goals payload.',
+      });
+    }
+
+    try {
+      const updated = await updateLearningGoals({
+        uid: req.account!.uid,
+        dailyGoalMinutes: parsed.data.dailyGoalMinutes,
+        targetGrade: parsed.data.targetGrade,
+      });
+      if (!updated) {
+        return res.status(404).json({ error: 'Student profile not found.' });
+      }
+      return res.json({
+        dailyGoalMinutes: updated.dailyGoalMinutes,
+        targetGrade: updated.targetGrade,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to update learning goals.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.get('/api/subscriptions/me', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const overview = await getSubscriptionOverview(req.account!);
+      return res.json(overview);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to load subscription data.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/subscriptions/change-plan', requireAuth, async (req: AuthRequest, res) => {
+    const parsed = changeSubscriptionSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid subscription change request.',
+      });
+    }
+
+    try {
+      const result = await activateSubscriptionPlan({
+        uid: req.account!.uid,
+        planTier: parsed.data.planTier,
+        billingCycle: parsed.data.billingCycle,
+        paymentMethod: parsed.data.paymentMethod,
+      });
+      return res.status(201).json(result);
+    } catch (err) {
+      if (err instanceof Error && (err as Error & { statusCode?: number }).statusCode === 400) {
+        return res.status(400).json({ error: err.message });
+      }
+      const message = err instanceof Error ? err.message : 'Unable to activate subscription.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/subscriptions/topup', requireAuth, async (req: AuthRequest, res) => {
+    const parsed = topUpWalletSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid DZD top-up amount or method.',
+      });
+    }
+
+    try {
+      const result = await topUpWalletCredits({
+        uid: req.account!.uid,
+        amountDzd: parsed.data.amountDzd,
+        paymentMethod: parsed.data.paymentMethod,
+      });
+      return res.status(201).json(result);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to complete wallet top-up.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.get('/api/notifications', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const data = await listUserNotifications(req.account!.uid);
+      return res.json(data);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to fetch notifications.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/notifications/:id/read', requireAuth, async (req: AuthRequest, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid notification id.' });
+    }
+    try {
+      const updated = await markNotificationRead(req.account!.uid, id);
+      if (!updated) {
+        return res.status(404).json({ error: 'Notification not found.' });
+      }
+      return res.json({ notification: updated });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to update notification.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/notifications/read-all', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      await markAllNotificationsRead(req.account!.uid);
+      return res.json({ ok: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to mark notifications read.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/practice/hint', requireAuth, async (req: AuthRequest, res) => {
     try {
       const { questionPrompt, subject = 'Mathématiques', userAttempt = '' } = req.body ?? {};
       if (!questionPrompt || typeof questionPrompt !== 'string') {
@@ -187,7 +1713,7 @@ Always format math formulas using standard LaTeX wrapped in $...$ for inline for
         contents: `Question (${subject}): ${questionPrompt}\nStudent draft attempt: ${userAttempt || 'None yet'}\nGive a concise Socratic hint in French + Arabic mathematical terms WITHOUT revealing the final answer letter or final numeric result.`,
         config: {
           systemInstruction:
-            'You are FAHAMNI Practice Hint Engine for Algerian BAC 3AS. Guide the student toward the right theorem or formula without giving away the final answer.',
+            'You are FAHAMNI Practice Hint Engine for Algerian students. Guide the student toward the right theorem or formula without giving away the final answer.',
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           responseMimeType: 'application/json',
           responseSchema: {
@@ -213,7 +1739,7 @@ Always format math formulas using standard LaTeX wrapped in $...$ for inline for
     }
   });
 
-  app.post('/api/exam/grade', async (req, res) => {
+  app.post('/api/exam/grade', requireAuth, async (req: AuthRequest, res) => {
     try {
       const {
         exerciseTitle,
@@ -241,7 +1767,7 @@ Always format math formulas using standard LaTeX wrapped in $...$ for inline for
       }
 
       parts.push({
-        text: `Grade this Algerian 3AS BAC Blanc student copy strictly using ONEC 0.25 pt increments.
+        text: `Grade this Algerian student copy strictly using ONEC 0.25 pt increments.
 Exercise: ${exerciseTitle ?? 'BAC Blanc Exercise'} (Max ${baremePts} pts)
 Prompt: ${questionPrompt ?? ''}
 Student Written Draft: ${studentAnswer || '[See uploaded handwritten sheet image]'}`,

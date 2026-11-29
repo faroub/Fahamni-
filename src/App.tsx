@@ -1,9 +1,13 @@
-import React, { useEffect, useState } from 'react';
-import { CreditCard, CheckCircle2, X, Zap } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { CheckCircle2, Loader2 } from 'lucide-react';
+import { AuthProvider, accountToStudentProfile, useAuth } from './context/AuthContext';
+import { AuthGateView } from './components/AuthGateView';
+import { OnboardingView } from './components/OnboardingView';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
+import { SubscriptionModal } from './components/SubscriptionModal';
 import { DashboardView } from './views/DashboardView';
-import { AITutorView } from './views/AITutorView';
+import { AITutorView, PendingTutorRequest } from './views/AITutorView';
 import { ExamArchiveView } from './views/ExamArchiveView';
 import { SideBySideViewerView } from './views/SideBySideViewerView';
 import { PracticeCenterView } from './views/PracticeCenterView';
@@ -12,35 +16,32 @@ import { ActiveExamSessionView } from './views/ActiveExamSessionView';
 import { LearningRoadmapView } from './views/LearningRoadmapView';
 import { ProgressAnalyticsView } from './views/ProgressAnalyticsView';
 import { ProfileSettingsView } from './views/ProfileSettingsView';
-import {
-  DEFAULT_STUDENT_PROFILE,
-  EXAM_ARCHIVE_PAPERS,
-  INITIAL_TUTOR_SESSIONS,
-} from './data/curriculumData';
+import { AdminDashboardView } from './views/AdminDashboardView';
+import { EXAM_ARCHIVE_PAPERS } from './data/curriculumData';
 import {
   PageId,
   SimulationConfig,
   StudentProfile,
-  TutorSession,
   UiLang,
 } from './types';
 
-export default function App() {
+function FahamniWorkspace() {
+  const {
+    account,
+    loading,
+    authError,
+    signInWithGoogle,
+    logout,
+    refreshAccount,
+    completeOnboarding,
+    saveStudentProfile,
+  } = useAuth();
+
   const [activePage, setActivePage] = useState<PageId>('dashboard');
   const [uiLang, setUiLang] = useState<UiLang>('ar');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const [profile, setProfile] = useState<StudentProfile>(() => {
-    try {
-      const saved = localStorage.getItem('fahamni_profile_v1');
-      return saved ? (JSON.parse(saved) as StudentProfile) : DEFAULT_STUDENT_PROFILE;
-    } catch {
-      return DEFAULT_STUDENT_PROFILE;
-    }
-  });
-
-  const [tutorSessions, setTutorSessions] = useState<TutorSession[]>(INITIAL_TUTOR_SESSIONS);
-  const [activeSessionId, setActiveSessionId] = useState<string>(INITIAL_TUTOR_SESSIONS[0].id);
+  const [pendingTutorRequest, setPendingTutorRequest] = useState<PendingTutorRequest | null>(null);
 
   const [selectedPaperId, setSelectedPaperId] = useState<string>(EXAM_ARCHIVE_PAPERS[0].id);
   const [viewerInitialMode, setViewerInitialMode] = useState<'split' | 'pdf' | 'ai'>('split');
@@ -51,15 +52,74 @@ export default function App() {
   const [activeSimConfig, setActiveSimConfig] = useState<SimulationConfig | null>(null);
 
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
-  const [rechargeDoneToast, setRechargeDoneToast] = useState<string | null>(null);
+  const [statusToast, setStatusToast] = useState<string | null>(null);
 
   useEffect(() => {
-    try {
-      localStorage.setItem('fahamni_profile_v1', JSON.stringify(profile));
-    } catch {
-      // Ignore storage quota errors
+    if (account?.preferredLang) {
+      setUiLang(account.preferredLang);
     }
-  }, [profile]);
+  }, [account?.preferredLang]);
+
+  useEffect(() => {
+    document.documentElement.dir = uiLang === 'ar' ? 'rtl' : 'ltr';
+    document.documentElement.lang = uiLang;
+  }, [uiLang]);
+
+  const profile: StudentProfile | null = useMemo(
+    () => (account ? accountToStudentProfile(account) : null),
+    [account]
+  );
+
+  const handleChangeLang = (lang: UiLang) => {
+    setUiLang(lang);
+    if (profile) {
+      saveStudentProfile(profile, lang).catch(() => {
+        // Non-blocking language preference sync
+      });
+    }
+  };
+
+  const handleNavigate = (page: PageId) => {
+    if (page === 'admin-dashboard' && account?.role !== 'ADMIN') {
+      setActivePage('dashboard');
+      return;
+    }
+    setActivePage(page);
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-background text-on-surface flex flex-col items-center justify-center gap-3">
+        <Loader2 className="w-7 h-7 animate-spin text-primary" />
+        <p className="text-sm font-medium text-on-surface-variant">
+          {uiLang === 'ar' ? 'جاري تحميل فضاء فهمني...' : 'Loading FAHAMNI workspace...'}
+        </p>
+      </div>
+    );
+  }
+
+  if (!account || !profile) {
+    return (
+      <AuthGateView
+        uiLang={uiLang}
+        onChangeLang={setUiLang}
+        onSignIn={signInWithGoogle}
+        authError={authError}
+      />
+    );
+  }
+
+  if (!account.studentProfile.onboardingCompleted) {
+    return (
+      <OnboardingView
+        account={account}
+        uiLang={uiLang}
+        onChangeLang={setUiLang}
+        onComplete={completeOnboarding}
+        onLogout={logout}
+      />
+    );
+  }
 
   const handleOpenExam = (paperId: string, mode: 'split' | 'pdf' | 'ai' = 'split') => {
     setSelectedPaperId(paperId);
@@ -74,87 +134,58 @@ export default function App() {
   };
 
   const handleCreateTutorSession = (initialPrompt?: string, subject = 'Maths (رياضيات)') => {
-    const newId = `sess-${Date.now()}`;
-    const newSession: TutorSession = {
-      id: newId,
-      subjectTag: subject,
-      subjectFilter: subject,
-      dateLabel: 'Maintenant',
-      title: initialPrompt ? initialPrompt.slice(0, 56) : `Nouvelle Session IA • ${subject}`,
-      preview: initialPrompt ?? 'Session interactive FAHAMNI prête...',
-      dialect: uiLang,
-      tone: 'direct',
-      messages: initialPrompt
-        ? [
-            {
-              id: `u-${Date.now()}`,
-              role: 'user',
-              timestamp: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
-              dir: /[\u0600-\u06FF]/.test(initialPrompt) ? 'rtl' : 'ltr',
-              text: initialPrompt,
-            },
-          ]
-        : [
-            {
-              id: `a-welcome-${Date.now()}`,
-              role: 'assistant',
-              timestamp: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
-              latencyLabel: 'Core v4.2 Prêt',
-              text: 'مرحباً أمين! اطرح سؤالك في الرياضيات، الفيزياء أو العلوم الطبيعية، أو ارفع صورة لتمرين البكالوريا وسأشرحه لك خطوة بخطوة.',
-            },
-          ],
-    };
-
-    setTutorSessions((prev) => [newSession, ...prev]);
-    setActiveSessionId(newId);
+    if (initialPrompt) {
+      setPendingTutorRequest({ prompt: initialPrompt, subject });
+    }
     setActivePage('ai-tutor');
   };
 
-  const handleUpdateSession = (updated: TutorSession) => {
-    setTutorSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
-  };
-
-  const handleRechargeCredits = (amount: number) => {
-    setProfile((prev) => ({ ...prev, creditsDzd: prev.creditsDzd + amount }));
-    setUpgradeModalOpen(false);
-    setRechargeDoneToast(`+${amount.toLocaleString('en-US')} DZD ajoutés via Edahabia avec succès.`);
-    setTimeout(() => setRechargeDoneToast(null), 3500);
+  const handleSaveProfileToDb = async (updated: StudentProfile) => {
+    await saveStudentProfile(updated, uiLang);
+    setStatusToast(
+      uiLang === 'ar'
+        ? 'تم حفظ ملفك الشخصي في قاعدة البيانات بنجاح.'
+        : 'Profile saved to PostgreSQL successfully.'
+    );
+    setTimeout(() => setStatusToast(null), 3500);
   };
 
   return (
     <div className="min-h-screen bg-background text-on-surface">
       <Sidebar
         activePage={activePage}
-        onNavigate={(page) => setActivePage(page)}
+        uiLang={uiLang}
+        onNavigate={handleNavigate}
         onOpenUpgrade={() => setUpgradeModalOpen(true)}
+        onLogout={logout}
         profile={profile}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
-      <div className="lg:pl-72">
+      <div className="lg:ps-72">
         <TopBar
           uiLang={uiLang}
-          onChangeLang={setUiLang}
-          onNavigate={setActivePage}
+          onChangeLang={handleChangeLang}
+          onNavigate={handleNavigate}
           onSelectPaper={(id) => setSelectedPaperId(id)}
-          onAskAi={() => setActivePage('ai-tutor')}
+          onAskAi={() => handleNavigate('ai-tutor')}
           onToggleMobileMenu={() => setMobileMenuOpen((o) => !o)}
           profile={profile}
         />
 
         <main className="w-full pt-16 bg-background min-h-screen">
-          {rechargeDoneToast && (
-            <div className="fixed bottom-6 right-6 z-50 bg-secondary text-on-secondary px-4 py-3 rounded-xl shadow-lg text-xs font-bold flex items-center gap-2">
+          {statusToast && (
+            <div className="fixed bottom-6 end-6 z-50 bg-secondary text-on-secondary px-4 py-3 rounded-xl shadow-lg text-xs font-bold flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4" />
-              <span>{rechargeDoneToast}</span>
+              <span>{statusToast}</span>
             </div>
           )}
 
           {activePage === 'dashboard' && (
             <DashboardView
               profile={profile}
-              onNavigate={setActivePage}
+              onNavigate={handleNavigate}
               onOpenExam={handleOpenExam}
               onAskTutorTopic={(prompt, subj) => handleCreateTutorSession(prompt, subj)}
               onOpenUpgrade={() => setUpgradeModalOpen(true)}
@@ -167,12 +198,11 @@ export default function App() {
 
           {activePage === 'ai-tutor' && (
             <AITutorView
-              sessions={tutorSessions}
-              activeSessionId={activeSessionId}
-              onSelectSession={setActiveSessionId}
-              onCreateSession={handleCreateTutorSession}
-              onUpdateSession={handleUpdateSession}
-              onOpenExamArchive={() => setActivePage('exam-archive')}
+              profile={profile}
+              pendingRequest={pendingTutorRequest}
+              onConsumePendingRequest={() => setPendingTutorRequest(null)}
+              onOpenExamArchive={() => handleNavigate('exam-archive')}
+              onOpenUpgrade={() => setUpgradeModalOpen(true)}
             />
           )}
 
@@ -188,8 +218,10 @@ export default function App() {
               paperId={selectedPaperId}
               initialMode={viewerInitialMode}
               isMastered={masteredPaperIds.includes(selectedPaperId)}
+              isAdmin={account.role === 'ADMIN'}
               onToggleMastered={handleToggleMastered}
-              onBackToArchive={() => setActivePage('exam-archive')}
+              onBackToArchive={() => handleNavigate('exam-archive')}
+              onSelectRelatedExam={(slug) => handleOpenExam(slug, 'split')}
               onOpenSimulatorForSubject={(subj) => {
                 setSimulatorInitialSubject(subj);
                 setSimulatorModalOpen(true);
@@ -210,32 +242,36 @@ export default function App() {
           {activePage === 'active-exam' && activeSimConfig && (
             <ActiveExamSessionView
               config={activeSimConfig}
-              onExitSession={() => setActivePage('practice-center')}
+              onExitSession={() => handleNavigate('practice-center')}
             />
           )}
 
           {activePage === 'my-learning' && (
             <LearningRoadmapView
               onAskTutorTopic={(prompt, subj) => handleCreateTutorSession(prompt, subj)}
-              onNavigate={setActivePage}
+              onNavigate={handleNavigate}
+              onGoalsUpdated={refreshAccount}
             />
           )}
 
           {activePage === 'my-progress' && (
-            <ProgressAnalyticsView onNavigateToPractice={() => setActivePage('practice-center')} />
+            <ProgressAnalyticsView onNavigateToPractice={() => handleNavigate('practice-center')} />
           )}
 
           {activePage === 'profile-settings' && (
             <ProfileSettingsView
               profile={profile}
-              onSaveProfile={setProfile}
+              onSaveProfile={handleSaveProfileToDb}
               onOpenRechargeModal={() => setUpgradeModalOpen(true)}
             />
+          )}
+
+          {activePage === 'admin-dashboard' && account.role === 'ADMIN' && (
+            <AdminDashboardView />
           )}
         </main>
       </div>
 
-      {/* Wilaya BAC Blanc Simulator Configuration Modal */}
       <WilayaSimulatorModal
         open={simulatorModalOpen}
         initialSubject={simulatorInitialSubject}
@@ -247,67 +283,19 @@ export default function App() {
         }}
       />
 
-      {/* Upgrade / Edahabia Credits Recharge Modal */}
-      {upgradeModalOpen && (
-        <div className="fixed inset-0 bg-on-surface/45 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-surface-container-lowest rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl flex flex-col gap-5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-primary-container text-on-primary flex items-center justify-center">
-                  <Zap className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="text-base font-bold text-on-surface">FAHAMNI Pro &amp; Crédits DZD</h2>
-                  <p className="text-xs text-on-surface-variant">Paiement Edahabia / CIB sécurisé</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setUpgradeModalOpen(false)}
-                className="p-1.5 rounded-lg hover:bg-surface-container cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-surface-container-low flex items-center justify-between">
-              <div>
-                <span className="text-xs text-on-surface-variant block">Solde Actuel</span>
-                <span className="font-code-formula text-xl font-extrabold text-secondary">
-                  {profile.creditsDzd.toLocaleString('en-US')} DZD
-                </span>
-              </div>
-              <span className="px-3 py-1 rounded-full bg-primary-fixed text-primary text-xs font-bold">
-                PRO BAC 2025
-              </span>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2.5">
-              {[500, 1500, 3500].map((amt) => (
-                <button
-                  key={amt}
-                  type="button"
-                  onClick={() => handleRechargeCredits(amt)}
-                  className="p-3 rounded-xl bg-surface-container-low hover:bg-primary-fixed text-center transition-all cursor-pointer group"
-                >
-                  <CreditCard className="w-4 h-4 text-primary mx-auto mb-1" />
-                  <span className="font-code-formula text-xs font-bold text-on-surface group-hover:text-primary block">
-                    +{amt} DZD
-                  </span>
-                </button>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setUpgradeModalOpen(false)}
-              className="w-full py-2.5 rounded-xl bg-surface-container-low text-xs font-semibold text-on-surface hover:bg-surface-container cursor-pointer"
-            >
-              Fermer
-            </button>
-          </div>
-        </div>
-      )}
+      <SubscriptionModal
+        open={upgradeModalOpen}
+        onClose={() => setUpgradeModalOpen(false)}
+        onSubscriptionUpdated={refreshAccount}
+      />
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <FahamniWorkspace />
+    </AuthProvider>
   );
 }
