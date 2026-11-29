@@ -24,6 +24,7 @@ import {
 import { PageId } from '../types';
 import { MathText } from '../components/MathText';
 import { apiFetch } from '../lib/api';
+import { notifyStudyProgressUpdated } from '../lib/studyProgressEvents';
 
 interface LearningRoadmapViewProps {
   onAskTutorTopic: (prompt: string, subject: string) => void;
@@ -171,6 +172,10 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `Erreur serveur (${res.status})`);
+      notifyStudyProgressUpdated(
+        'lesson',
+        nextStatus === 'COMPLETED' ? lesson.estimatedMinutes : 0
+      );
       await loadWorkspace();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Impossible de mettre à jour la leçon.');
@@ -194,6 +199,7 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `Erreur serveur (${res.status})`);
+      notifyStudyProgressUpdated('goal_update');
       await Promise.all([loadWorkspace(), Promise.resolve(onGoalsUpdated?.())]);
       setGoalSavedMsg('Objectifs d’apprentissage enregistrés dans PostgreSQL.');
       setTimeout(() => setGoalSavedMsg(null), 3500);

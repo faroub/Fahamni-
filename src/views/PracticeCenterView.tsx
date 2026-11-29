@@ -28,6 +28,7 @@ import {
 import { FLASHCARDS_DATA } from '../data/curriculumData';
 import { MathText } from '../components/MathText';
 import { apiFetch } from '../lib/api';
+import { notifyStudyProgressUpdated } from '../lib/studyProgressEvents';
 
 interface PracticeCenterViewProps {
   onLaunchSimulatorModal: () => void;
@@ -245,6 +246,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
 
       const outcome = data as SubmissionOutcome;
       setOutcomes((prev) => ({ ...prev, [currentExercise.id]: outcome }));
+      notifyStudyProgressUpdated('exercise', Math.max(1, Math.round(spentSec / 60)));
 
       // Refresh recent attempts snapshot
       const listRes = await apiFetch(

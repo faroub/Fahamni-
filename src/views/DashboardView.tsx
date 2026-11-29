@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Award,
   BarChart3,
   Bot,
   Calendar,
@@ -27,6 +28,20 @@ import {
 } from 'lucide-react';
 import { PageId, StudentProfile } from '../types';
 import { MathText } from '../components/MathText';
+import {
+  getStreakMilestoneState,
+  StreakMilestone,
+  StreakMilestoneCelebration,
+} from '../components/StreakMilestoneCelebration';
+import {
+  DailyStudyGoalBar,
+  DailyStudyGoalSnapshot,
+} from '../components/DailyStudyGoalBar';
+import { subscribeStudyProgressUpdated } from '../lib/studyProgressEvents';
+import {
+  fetchDailyStudyGoalSnapshot,
+  subscribeDailyStudyGoalStream,
+} from '../services/studyGoalClientService';
 import { apiFetch } from '../lib/api';
 
 interface DashboardViewProps {
@@ -36,6 +51,7 @@ interface DashboardViewProps {
   onAskTutorTopic: (prompt: string, subject: string) => void;
   onOpenUpgrade: () => void;
   onStartSimulator: () => void;
+  onGoalUpdated?: () => Promise<void> | void;
 }
 
 interface DashboardPayload {
@@ -51,6 +67,7 @@ interface DashboardPayload {
     quizAttemptsCount: number;
     avgAccuracyPercent: number;
   };
+  dailyGoalProgress?: DailyStudyGoalSnapshot;
   recommendedLessons: {
     courseId: number;
     slug: string;
@@ -100,10 +117,45 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onAskTutorTopic,
   onOpenUpgrade,
   onStartSimulator,
+  onGoalUpdated,
 }) => {
   const [data, setData] = useState<DashboardPayload | null>(null);
+  const [dailyGoalSnapshot, setDailyGoalSnapshot] = useState<DailyStudyGoalSnapshot | null>(null);
+  const [recentDeltaMinutes, setRecentDeltaMinutes] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [celebratingMilestone, setCelebratingMilestone] = useState<StreakMilestone | null>(null);
+  const [celebrationKey, setCelebrationKey] = useState(0);
+
+  const prevLoggedMinutesRef = useRef<number | null>(null);
+  const deltaTimeoutRef = useRef<number | null>(null);
+
+  const applyDailyGoalSnapshot = useCallback((next: DailyStudyGoalSnapshot) => {
+    const prevMins = prevLoggedMinutesRef.current;
+    if (prevMins !== null && next.loggedMinutesToday > prevMins) {
+      const diff = next.loggedMinutesToday - prevMins;
+      setRecentDeltaMinutes(diff);
+      if (deltaTimeoutRef.current !== null) {
+        window.clearTimeout(deltaTimeoutRef.current);
+      }
+      deltaTimeoutRef.current = window.setTimeout(() => {
+        setRecentDeltaMinutes(null);
+      }, 4500);
+    }
+    prevLoggedMinutesRef.current = next.loggedMinutesToday;
+    setDailyGoalSnapshot(next);
+  }, []);
+
+  const refreshDailyGoalOnly = useCallback(async () => {
+    try {
+      const snapshot = await fetchDailyStudyGoalSnapshot();
+      if (snapshot) {
+        applyDailyGoalSnapshot(snapshot);
+      }
+    } catch {
+      // Non-blocking background refresh
+    }
+  }, [applyDailyGoalSnapshot]);
 
   const fetchDashboard = useCallback(async () => {
     setLoading(true);
@@ -114,31 +166,126 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       if (!res.ok) {
         throw new Error(json.error || 'Unable to load dashboard telemetry.');
       }
-      setData(json as DashboardPayload);
+      const payload = json as DashboardPayload;
+      setData(payload);
+      if (payload.dailyGoalProgress) {
+        applyDailyGoalSnapshot(payload.dailyGoalProgress);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load dashboard.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [applyDailyGoalSnapshot]);
 
   useEffect(() => {
     fetchDashboard();
   }, [fetchDashboard]);
 
+  // Real-time authenticated SSE stream via client service layer
+  useEffect(() => {
+    return subscribeDailyStudyGoalStream(applyDailyGoalSnapshot);
+  }, [applyDailyGoalSnapshot]);
+
+  // Instant sync on cross-tab / in-app exercise, lesson, or session completions + window focus
+  useEffect(() => {
+    const unsubscribe = subscribeStudyProgressUpdated(() => {
+      void refreshDailyGoalOnly();
+    });
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshDailyGoalOnly();
+      }
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      if (deltaTimeoutRef.current !== null) {
+        window.clearTimeout(deltaTimeoutRef.current);
+      }
+    };
+  }, [refreshDailyGoalOnly]);
+
   const firstName = profile.fullName.split(' ')[0] || 'Student';
   const arabicFirst = profile.arabicName ? profile.arabicName.split(' ')[0] : firstName;
   const levelLabel = profile.educationLevel || 'BAC';
-  const dailyGoal = data?.stats.dailyGoalMinutes ?? profile.dailyGoalMinutes ?? 90;
-  const loggedMinutes = data?.stats.studyMinutesLogged ?? 0;
-  const goalPct = Math.min(100, Math.round((loggedMinutes / Math.max(1, dailyGoal)) * 100));
-  const remainingMins = Math.max(0, dailyGoal - loggedMinutes);
+  const streakDays = data?.stats.studyStreakDays ?? profile.studyStreakDays ?? 1;
+  const {
+    reached: reachedMilestone,
+    next: nextStreakMilestone,
+    progressToNextPct,
+  } = getStreakMilestoneState(streakDays);
+  const fallbackGoalMinutes = data?.stats.dailyGoalMinutes ?? profile.dailyGoalMinutes ?? 90;
+  const activeDailyGoalSnapshot: DailyStudyGoalSnapshot = dailyGoalSnapshot ?? {
+    goalType: 'TIME',
+    dailyGoalMinutes: fallbackGoalMinutes,
+    dailyGoalExercises: 5,
+    loggedMinutesToday: data?.stats.studyMinutesLogged ?? 0,
+    remainingMinutes: Math.max(0, fallbackGoalMinutes - (data?.stats.studyMinutesLogged ?? 0)),
+    completedExercisesToday: 0,
+    remainingExercises: 5,
+    progressPercent: Math.min(
+      100,
+      Math.round(((data?.stats.studyMinutesLogged ?? 0) / Math.max(1, fallbackGoalMinutes)) * 100)
+    ),
+    goalReached: (data?.stats.studyMinutesLogged ?? 0) >= fallbackGoalMinutes,
+    tasksToday: [],
+    tasksCompletedCount: 0,
+    tasksTotalCount: 0,
+    completedTaskMinutes: 0,
+    breakdown: {
+      exercisesMinutes: 0,
+      exercisesCount: 0,
+      lessonsMinutes: 0,
+      lessonsCount: 0,
+      sessionsMinutes: data?.stats.studyMinutesLogged ?? 0,
+      sessionsCount: 0,
+    },
+    recentSessionsToday: [],
+    updatedAt: new Date().toISOString(),
+  };
   const nextMilestone = data?.upcomingExams[0] ?? {
     title: 'Baccalauréat Officiel (ONEC)',
     dateLabel: 'Juin 2026',
     daysLeft: 84,
     badge: levelLabel,
   };
+
+  useEffect(() => {
+    if (loading || !reachedMilestone) return;
+    const storageKey = `fahamni_celebrated_streak_milestone_${profile.email}`;
+    try {
+      const lastCelebrated = Number(window.localStorage.getItem(storageKey) || '0');
+      if (reachedMilestone.days > lastCelebrated) {
+        window.localStorage.setItem(storageKey, String(reachedMilestone.days));
+        setCelebratingMilestone(reachedMilestone);
+        setCelebrationKey((prev) => prev + 1);
+      }
+    } catch {
+      setCelebratingMilestone(reachedMilestone);
+      setCelebrationKey((prev) => prev + 1);
+    }
+  }, [loading, reachedMilestone, profile.email]);
+
+  useEffect(() => {
+    if (!celebratingMilestone) return;
+    const timer = window.setTimeout(() => {
+      setCelebratingMilestone(null);
+    }, 6500);
+    return () => window.clearTimeout(timer);
+  }, [celebratingMilestone, celebrationKey]);
+
+  const handleReplayCelebration = useCallback(() => {
+    if (!reachedMilestone) return;
+    setCelebratingMilestone(reachedMilestone);
+    setCelebrationKey((prev) => prev + 1);
+  }, [reachedMilestone]);
 
   return (
     <div className="px-6 lg:px-12 py-8 flex flex-col gap-8 max-w-[1520px] mx-auto w-full">
@@ -221,62 +368,82 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        {/* Live PostgreSQL Metrics Bar */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 relative z-10">
-          <div className="flex items-center gap-4 p-4 rounded-xl bg-surface-container-low/70">
-            <div className="flex items-center justify-center w-12 h-12 rounded-full bg-tertiary-fixed text-on-tertiary-fixed shadow-xs shrink-0">
-              <Flame className="w-6 h-6 fill-current" />
+        {/* Study Streak Milestone Celebration Banner */}
+        {celebratingMilestone && (
+          <div className="relative z-10">
+            <StreakMilestoneCelebration
+              key={celebrationKey}
+              milestone={celebratingMilestone}
+              streakDays={streakDays}
+              onDismiss={() => setCelebratingMilestone(null)}
+            />
+          </div>
+        )}
+
+        {/* Live PostgreSQL Metrics Strip */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 relative z-10">
+          <div
+            className={`relative overflow-hidden flex items-center gap-4 p-4 rounded-xl transition-all ${
+              celebratingMilestone
+                ? 'bg-tertiary-fixed/35 ring-2 ring-tertiary-fixed-dim shadow-sm'
+                : 'bg-surface-container-low/70'
+            }`}
+          >
+            {celebratingMilestone && (
+              <div
+                aria-hidden="true"
+                key={`shimmer-${celebrationKey}`}
+                className="pointer-events-none absolute inset-y-0 w-1/3 bg-gradient-to-r from-transparent via-surface-container-lowest/45 to-transparent -skew-x-12 animate-streak-shimmer"
+              />
+            )}
+            <div className="relative flex items-center justify-center w-12 h-12 shrink-0">
+              {celebratingMilestone && (
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-0 rounded-full bg-tertiary-fixed-dim/55 animate-streak-ring"
+                />
+              )}
+              <div
+                key={`flame-${celebrationKey}`}
+                className={`relative z-10 flex items-center justify-center w-12 h-12 rounded-full bg-tertiary-fixed text-on-tertiary-fixed shadow-xs ${
+                  celebratingMilestone ? 'animate-streak-flame' : ''
+                }`}
+              >
+                <Flame className="w-6 h-6 fill-current" />
+              </div>
             </div>
-            <div className="flex flex-col">
+            <div className="flex flex-col flex-1 min-w-0 gap-1 relative z-10">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-base font-bold text-on-surface font-code-formula tabular-nums truncate">
+                  {streakDays} {streakDays === 1 ? 'Day' : 'Days'} Streak
+                </span>
+                {reachedMilestone && (
+                  <button
+                    type="button"
+                    onClick={handleReplayCelebration}
+                    title={`Replay "${reachedMilestone.title}" milestone celebration`}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-tertiary-fixed text-on-tertiary-fixed text-[11px] font-bold font-code-formula hover:bg-tertiary-fixed-dim transition-colors cursor-pointer shrink-0"
+                  >
+                    <Award className="w-3 h-3" />
+                    <span>{reachedMilestone.days}d</span>
+                  </button>
+                )}
+              </div>
               <div className="flex items-center gap-2">
-                <span className="text-base font-bold text-on-surface font-code-formula">
-                  {data?.stats.studyStreakDays ?? profile.studyStreakDays ?? 1} Days Streak
+                <div className="flex-1 h-1.5 rounded-full bg-surface-container-highest overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-tertiary-fixed-dim to-primary-container transition-all duration-500"
+                    style={{ width: `${Math.max(8, progressToNextPct)}%` }}
+                  />
+                </div>
+                <span className="text-[11px] font-code-formula tabular-nums text-on-surface-variant shrink-0">
+                  {nextStreakMilestone ? `Next ${nextStreakMilestone.days}d` : 'Max'}
                 </span>
               </div>
-              <span className="text-xs text-on-surface-variant">
+              <span className="text-[11px] text-on-surface-variant truncate">
                 {profile.wilaya} · Target {profile.targetGrade}/20
               </span>
             </div>
-          </div>
-
-          <div className="flex items-center justify-between p-4 rounded-xl bg-surface-container-low/70">
-            <div className="flex items-center gap-3.5">
-              <div className="relative w-12 h-12 flex items-center justify-center shrink-0">
-                <svg className="w-12 h-12 -rotate-90" viewBox="0 0 36 36">
-                  <path
-                    className="text-surface-container-highest"
-                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="3.5"
-                  />
-                  <path
-                    className="text-primary-container"
-                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeDasharray={`${goalPct}, 100`}
-                    strokeLinecap="round"
-                    strokeWidth="3.5"
-                  />
-                </svg>
-                <span className="absolute font-code-formula text-[11px] font-bold text-primary">
-                  {goalPct}%
-                </span>
-              </div>
-              <div className="flex flex-col">
-                <span className="text-[11px] text-on-surface-variant uppercase font-semibold">
-                  Daily Learning Goal
-                </span>
-                <span className="text-base font-bold text-on-surface font-code-formula">
-                  {loggedMinutes}m{' '}
-                  <span className="text-xs text-on-surface-variant font-normal">/ {dailyGoal}m</span>
-                </span>
-              </div>
-            </div>
-            <span className="text-xs text-secondary font-semibold whitespace-nowrap font-code-formula">
-              {remainingMins === 0 ? 'Goal reached' : `${remainingMins}m left`}
-            </span>
           </div>
 
           <div className="flex items-center gap-4 p-4 rounded-xl bg-surface-container-low/70">
@@ -285,16 +452,39 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
             <div className="flex flex-col">
               <div className="flex items-center gap-2">
-                <span className="text-base font-bold text-on-surface font-code-formula">
+                <span className="text-base font-bold text-on-surface font-code-formula tabular-nums">
                   {data?.stats.examsMasteredCount ?? 0} Mastered · {data?.stats.favoritesCount ?? 0} Saved
                 </span>
               </div>
               <span className="text-xs text-on-surface-variant">
-                {data?.stats.examsViewedCount ?? 0} exams opened · {data?.stats.quizAttemptsCount ?? 0} quizzes completed
+                {data?.stats.examsViewedCount ?? 0} exams opened · {data?.stats.quizAttemptsCount ?? 0} quizzes completed · {data?.stats.avgAccuracyPercent ?? 0}% avg accuracy
               </span>
             </div>
           </div>
         </div>
+
+        {/* Real-Time Daily Study Goal Visual Progress Bar */}
+        <DailyStudyGoalBar
+          snapshot={activeDailyGoalSnapshot}
+          targetGrade={profile.targetGrade}
+          recentDeltaMinutes={recentDeltaMinutes}
+          onSnapshotUpdated={applyDailyGoalSnapshot}
+          onStreakUpdated={(nextStreakDays) => {
+            setData((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    stats: {
+                      ...prev.stats,
+                      studyStreakDays: nextStreakDays,
+                    },
+                  }
+                : prev
+            );
+            void Promise.resolve(onGoalUpdated?.());
+          }}
+          onGoalUpdated={onGoalUpdated}
+        />
       </section>
 
       {/* 4 PILLARS OF FAHAMNI */}

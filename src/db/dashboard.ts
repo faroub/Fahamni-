@@ -1,17 +1,435 @@
-import { and, asc, count, desc, eq, isNotNull } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, isNotNull } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   aiConversations,
   courses,
+  dailyStudyTasks,
   educationLevels,
   exams,
   favorites,
   lessons,
   quizAttempts,
+  studentProfiles,
   studentProgress,
   subjects,
 } from './schema.ts';
 import { HydratedUserAccount } from './users.ts';
+
+export type DailyStudyTaskCategory = 'EXERCISE' | 'LESSON' | 'STUDY_SESSION' | 'EXAM_REVIEW';
+export type DailyStudyGoalType = 'TIME' | 'EXERCISES';
+export const DAILY_GOAL_CONFIG_TAG = 'DAILY_GOAL_CONFIG';
+
+export interface DailyStudyTaskItem {
+  id: number;
+  title: string;
+  category: DailyStudyTaskCategory;
+  estimatedMinutes: number;
+  isCompleted: boolean;
+  completedAt: string | null;
+}
+
+export interface DailyStudyActivityItem {
+  id: string;
+  type: 'EXERCISE' | 'MOCK_EXAM' | 'LESSON' | 'STUDY_SESSION';
+  label: string;
+  minutes: number;
+  completedAt: string;
+}
+
+export interface DailyStudyGoalSnapshot {
+  goalType: DailyStudyGoalType;
+  dailyGoalMinutes: number;
+  dailyGoalExercises: number;
+  loggedMinutesToday: number;
+  remainingMinutes: number;
+  completedExercisesToday: number;
+  remainingExercises: number;
+  progressPercent: number;
+  goalReached: boolean;
+  tasksToday: DailyStudyTaskItem[];
+  tasksCompletedCount: number;
+  tasksTotalCount: number;
+  completedTaskMinutes: number;
+  breakdown: {
+    exercisesMinutes: number;
+    exercisesCount: number;
+    lessonsMinutes: number;
+    lessonsCount: number;
+    sessionsMinutes: number;
+    sessionsCount: number;
+  };
+  recentSessionsToday: DailyStudyActivityItem[];
+  updatedAt: string;
+}
+
+const STUDY_SESSION_PREFIX = 'STUDY_SESSION:';
+
+function getStartOfTodayUtc(): Date {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0));
+}
+
+export function getTodayUtcDateKey(): string {
+  return getStartOfTodayUtc().toISOString().slice(0, 10);
+}
+
+function buildStarterTasksForStudent(levelCode: string, branch: string): {
+  title: string;
+  category: DailyStudyTaskCategory;
+  estimatedMinutes: number;
+}[] {
+  if (levelCode === 'BEM') {
+    return [
+      {
+        title: 'Réviser une leçon clé de Mathématiques (4AM)',
+        category: 'LESSON',
+        estimatedMinutes: 25,
+      },
+      {
+        title: 'Résoudre 2 exercices corrigés BEM dans le Practice Center',
+        category: 'EXERCISE',
+        estimatedMinutes: 20,
+      },
+      {
+        title: 'Parcourir un sujet officiel BEM (ONEC)',
+        category: 'EXAM_REVIEW',
+        estimatedMinutes: 25,
+      },
+      {
+        title: 'Session de rappel actif & fiches de révision',
+        category: 'STUDY_SESSION',
+        estimatedMinutes: 20,
+      },
+    ];
+  }
+
+  if (levelCode === 'UNIVERSITY') {
+    return [
+      {
+        title: `Réviser le cours principal (${branch})`,
+        category: 'LESSON',
+        estimatedMinutes: 25,
+      },
+      {
+        title: 'Compléter une série d’exercices TD / TP',
+        category: 'EXERCISE',
+        estimatedMinutes: 25,
+      },
+      {
+        title: 'Analyser un sujet d’examen semestriel LMD',
+        category: 'EXAM_REVIEW',
+        estimatedMinutes: 20,
+      },
+      {
+        title: 'Session de synthèse et mémorisation active',
+        category: 'STUDY_SESSION',
+        estimatedMinutes: 20,
+      },
+    ];
+  }
+
+  return [
+    {
+      title: `Réviser les formules clés (${branch})`,
+      category: 'LESSON',
+      estimatedMinutes: 25,
+    },
+    {
+      title: 'Compléter 2 exercices BAC dans le Practice Center',
+      category: 'EXERCISE',
+      estimatedMinutes: 20,
+    },
+    {
+      title: 'Analyser un sujet officiel BAC (ONEC) côte à côte',
+      category: 'EXAM_REVIEW',
+      estimatedMinutes: 25,
+    },
+    {
+      title: 'Session concentrée de répétition espacée',
+      category: 'STUDY_SESSION',
+      estimatedMinutes: 20,
+    },
+  ];
+}
+
+export async function getDailyStudyGoalSnapshot(
+  uid: string,
+  dailyGoalMinutesOverride?: number
+): Promise<DailyStudyGoalSnapshot> {
+  try {
+    const startOfToday = getStartOfTodayUtc();
+    const todayDateKey = getTodayUtcDateKey();
+
+    const [profileRows, goalConfigRows, todayAttempts, todayProgress, existingTasks] = await Promise.all([
+      db
+        .select({
+          dailyGoalMinutes: studentProfiles.dailyGoalMinutes,
+          educationLevel: studentProfiles.educationLevel,
+          branch: studentProfiles.branch,
+        })
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, uid))
+        .limit(1),
+      db
+        .select({
+          dailyGoalType: studentProgress.dailyGoalType,
+          dailyGoalTargetMinutes: studentProgress.dailyGoalTargetMinutes,
+          dailyGoalTargetExercises: studentProgress.dailyGoalTargetExercises,
+        })
+        .from(studentProgress)
+        .where(
+          and(
+            eq(studentProgress.profileUid, uid),
+            eq(studentProgress.weakTopicTag, DAILY_GOAL_CONFIG_TAG)
+          )
+        )
+        .limit(1),
+      db
+        .select()
+        .from(quizAttempts)
+        .where(and(eq(quizAttempts.profileUid, uid), gte(quizAttempts.completedAt, startOfToday)))
+        .orderBy(desc(quizAttempts.completedAt)),
+      db
+        .select({
+          progress: studentProgress,
+          lessonTitle: lessons.title,
+          examTitle: exams.title,
+        })
+        .from(studentProgress)
+        .leftJoin(lessons, eq(studentProgress.lessonId, lessons.id))
+        .leftJoin(exams, eq(studentProgress.examId, exams.id))
+        .where(and(eq(studentProgress.profileUid, uid), gte(studentProgress.updatedAt, startOfToday)))
+        .orderBy(desc(studentProgress.updatedAt)),
+      db
+        .select()
+        .from(dailyStudyTasks)
+        .where(and(eq(dailyStudyTasks.profileUid, uid), eq(dailyStudyTasks.taskDate, todayDateKey)))
+        .orderBy(asc(dailyStudyTasks.sortOrder), asc(dailyStudyTasks.id)),
+    ]);
+
+    let taskRows = existingTasks;
+    if (taskRows.length === 0) {
+      const starter = buildStarterTasksForStudent(
+        profileRows[0]?.educationLevel ?? 'BAC',
+        profileRows[0]?.branch ?? 'Sciences Expérimentales'
+      );
+      taskRows = await db
+        .insert(dailyStudyTasks)
+        .values(
+          starter.map((item, idx) => ({
+            profileUid: uid,
+            taskDate: todayDateKey,
+            title: item.title,
+            category: item.category,
+            estimatedMinutes: item.estimatedMinutes,
+            isCompleted: false,
+            sortOrder: idx,
+          }))
+        )
+        .returning();
+    }
+
+    const goalConfig = goalConfigRows[0];
+    const goalType: DailyStudyGoalType =
+      goalConfig?.dailyGoalType === 'EXERCISES' ? 'EXERCISES' : 'TIME';
+    const dailyGoalMinutes = Math.max(
+      15,
+      goalConfig?.dailyGoalTargetMinutes ??
+        dailyGoalMinutesOverride ??
+        profileRows[0]?.dailyGoalMinutes ??
+        90
+    );
+    const dailyGoalExercises = Math.max(1, goalConfig?.dailyGoalTargetExercises ?? 5);
+
+    let exercisesMinutes = 0;
+    let exercisesCount = 0;
+    let lessonsMinutes = 0;
+    let lessonsCount = 0;
+    let sessionsMinutes = 0;
+    let sessionsCount = 0;
+    let completedTaskMinutes = 0;
+
+    const activities: DailyStudyActivityItem[] = [];
+
+    for (const att of todayAttempts) {
+      const mins = Math.max(1, Math.round((att.durationSeconds || 60) / 60));
+      exercisesMinutes += mins;
+      exercisesCount += 1;
+      activities.push({
+        id: `attempt-${att.id}`,
+        type: att.attemptType === 'TIMED_MOCK' ? 'MOCK_EXAM' : 'EXERCISE',
+        label:
+          att.attemptType === 'TIMED_MOCK'
+            ? `Timed Mock · ${att.subjectName}`
+            : `Exercise · ${att.subjectName}`,
+        minutes: mins,
+        completedAt: att.completedAt.toISOString(),
+      });
+    }
+
+    for (const row of todayProgress) {
+      const p = row.progress;
+      const mins = Math.max(0, p.studyMinutes || 0);
+      if (mins <= 0) continue;
+
+      if (p.lessonId !== null) {
+        lessonsMinutes += mins;
+        lessonsCount += 1;
+        activities.push({
+          id: `lesson-${p.id}`,
+          type: 'LESSON',
+          label: row.lessonTitle ? `Lesson · ${row.lessonTitle}` : 'Digital Lesson',
+          minutes: mins,
+          completedAt: p.updatedAt.toISOString(),
+        });
+      } else if (p.weakTopicTag.startsWith(STUDY_SESSION_PREFIX)) {
+        const cleanLabel =
+          p.weakTopicTag.slice(STUDY_SESSION_PREFIX.length).trim() || 'Focused Study Session';
+        sessionsMinutes += mins;
+        sessionsCount += 1;
+        activities.push({
+          id: `session-${p.id}`,
+          type: 'STUDY_SESSION',
+          label: cleanLabel,
+          minutes: mins,
+          completedAt: p.updatedAt.toISOString(),
+        });
+      } else if (p.examId !== null) {
+        sessionsMinutes += mins;
+        sessionsCount += 1;
+        activities.push({
+          id: `exam-${p.id}`,
+          type: 'STUDY_SESSION',
+          label: row.examTitle ? `Exam Review · ${row.examTitle}` : 'Official Exam Review',
+          minutes: mins,
+          completedAt: p.updatedAt.toISOString(),
+        });
+      }
+    }
+
+    const tasksToday: DailyStudyTaskItem[] = taskRows.map((t) => {
+      const category: DailyStudyTaskCategory =
+        t.category === 'EXERCISE' ||
+        t.category === 'LESSON' ||
+        t.category === 'EXAM_REVIEW' ||
+        t.category === 'STUDY_SESSION'
+          ? t.category
+          : 'STUDY_SESSION';
+
+      if (t.isCompleted) {
+        const mins = Math.max(1, t.estimatedMinutes || 15);
+        completedTaskMinutes += mins;
+        if (category === 'EXERCISE') {
+          exercisesMinutes += mins;
+          exercisesCount += 1;
+        } else if (category === 'LESSON') {
+          lessonsMinutes += mins;
+          lessonsCount += 1;
+        } else {
+          sessionsMinutes += mins;
+          sessionsCount += 1;
+        }
+        activities.push({
+          id: `task-${t.id}`,
+          type:
+            category === 'EXERCISE'
+              ? 'EXERCISE'
+              : category === 'LESSON'
+                ? 'LESSON'
+                : 'STUDY_SESSION',
+          label: `Task · ${t.title}`,
+          minutes: mins,
+          completedAt: (t.completedAt ?? t.updatedAt).toISOString(),
+        });
+      }
+
+      return {
+        id: t.id,
+        title: t.title,
+        category,
+        estimatedMinutes: t.estimatedMinutes,
+        isCompleted: t.isCompleted,
+        completedAt: t.completedAt ? t.completedAt.toISOString() : null,
+      };
+    });
+
+    activities.sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt));
+
+    const tasksCompletedCount = tasksToday.filter((t) => t.isCompleted).length;
+    const loggedMinutesToday = exercisesMinutes + lessonsMinutes + sessionsMinutes;
+    const remainingMinutes = Math.max(0, dailyGoalMinutes - loggedMinutesToday);
+    const completedExercisesToday = exercisesCount;
+    const remainingExercises = Math.max(0, dailyGoalExercises - completedExercisesToday);
+
+    const progressPercent =
+      goalType === 'EXERCISES'
+        ? Math.min(100, Math.round((completedExercisesToday / Math.max(1, dailyGoalExercises)) * 100))
+        : Math.min(100, Math.round((loggedMinutesToday / Math.max(1, dailyGoalMinutes)) * 100));
+
+    const goalReached =
+      goalType === 'EXERCISES'
+        ? completedExercisesToday >= dailyGoalExercises
+        : loggedMinutesToday >= dailyGoalMinutes;
+
+    return {
+      goalType,
+      dailyGoalMinutes,
+      dailyGoalExercises,
+      loggedMinutesToday,
+      remainingMinutes,
+      completedExercisesToday,
+      remainingExercises,
+      progressPercent,
+      goalReached,
+      tasksToday,
+      tasksCompletedCount,
+      tasksTotalCount: tasksToday.length,
+      completedTaskMinutes,
+      breakdown: {
+        exercisesMinutes,
+        exercisesCount,
+        lessonsMinutes,
+        lessonsCount,
+        sessionsMinutes,
+        sessionsCount,
+      },
+      recentSessionsToday: activities.slice(0, 6),
+      updatedAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    console.error('Database error in getDailyStudyGoalSnapshot:', error);
+    throw new Error('Unable to compute daily study goal progress.', { cause: error });
+  }
+}
+
+export async function logDailyStudySession(params: {
+  uid: string;
+  durationMinutes: number;
+  label: string;
+}): Promise<DailyStudyGoalSnapshot> {
+  try {
+    const safeMinutes = Math.max(1, Math.min(240, Math.round(params.durationMinutes)));
+    const safeLabel = params.label.trim().slice(0, 120) || 'Focused Study Session';
+
+    await db.insert(studentProgress).values({
+      profileUid: params.uid,
+      subjectId: null,
+      lessonId: null,
+      examId: null,
+      masteryPercent: 100,
+      studyMinutes: safeMinutes,
+      status: 'COMPLETED',
+      weakTopicTag: `${STUDY_SESSION_PREFIX}${safeLabel}`,
+      lastAccessedAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    return await getDailyStudyGoalSnapshot(params.uid);
+  } catch (error) {
+    console.error('Database error in logDailyStudySession:', error);
+    throw new Error('Unable to save study session.', { cause: error });
+  }
+}
 
 export async function getStudentDashboardData(account: HydratedUserAccount) {
   try {
@@ -235,11 +653,17 @@ export async function getStudentDashboardData(account: HydratedUserAccount) {
               { title: 'Baccalauréat Officiel (ONEC)', dateLabel: 'Juin 2026', daysLeft: 84, badge: 'ONEC' },
             ];
 
+    const dailyGoalProgress = await getDailyStudyGoalSnapshot(
+      uid,
+      account.studentProfile.dailyGoalMinutes
+    );
+
     return {
       stats: {
         studyStreakDays: account.studentProfile.studyStreakDays,
-        dailyGoalMinutes: account.studentProfile.dailyGoalMinutes,
-        studyMinutesLogged: totalStudyMinutes,
+        dailyGoalMinutes: dailyGoalProgress.dailyGoalMinutes,
+        studyMinutesLogged: dailyGoalProgress.loggedMinutesToday,
+        totalStudyMinutesAllTime: totalStudyMinutes,
         examsPublishedTotal: Number(examTotalRow?.total ?? 0),
         examsViewedCount,
         examsMasteredCount,
@@ -248,6 +672,7 @@ export async function getStudentDashboardData(account: HydratedUserAccount) {
         quizAttemptsCount: attemptRows.length,
         avgAccuracyPercent: avgAccuracy,
       },
+      dailyGoalProgress,
       recommendedLessons,
       recentlyViewedExams,
       subjectMastery,

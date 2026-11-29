@@ -395,6 +395,9 @@ export const studentProgress = pgTable(
     examId: integer('exam_id').references(() => exams.id, { onDelete: 'set null' }),
     masteryPercent: integer('mastery_percent').notNull().default(0),
     studyMinutes: integer('study_minutes').notNull().default(0),
+    dailyGoalType: text('daily_goal_type').notNull().default('TIME'), // 'TIME' | 'EXERCISES'
+    dailyGoalTargetMinutes: integer('daily_goal_target_minutes').notNull().default(90),
+    dailyGoalTargetExercises: integer('daily_goal_target_exercises').notNull().default(5),
     status: text('status').notNull().default('IN_PROGRESS'), // 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED' | 'MASTERED'
     weakTopicTag: text('weak_topic_tag').notNull().default(''),
     lastAccessedAt: timestamp('last_accessed_at', { withTimezone: true }).defaultNow().notNull(),
@@ -405,6 +408,26 @@ export const studentProgress = pgTable(
     index('student_progress_exam_idx').on(table.profileUid, table.examId),
     index('student_progress_lesson_idx').on(table.profileUid, table.lessonId),
   ]
+);
+
+export const dailyStudyTasks = pgTable(
+  'daily_study_tasks',
+  {
+    id: serial('id').primaryKey(),
+    profileUid: text('profile_uid')
+      .notNull()
+      .references(() => profiles.uid, { onDelete: 'cascade' }),
+    taskDate: text('task_date').notNull(), // UTC YYYY-MM-DD
+    title: text('title').notNull(),
+    category: text('category').notNull().default('STUDY_SESSION'), // 'EXERCISE' | 'LESSON' | 'STUDY_SESSION' | 'EXAM_REVIEW'
+    estimatedMinutes: integer('estimated_minutes').notNull().default(20),
+    isCompleted: boolean('is_completed').notNull().default(false),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('daily_study_tasks_user_date_idx').on(table.profileUid, table.taskDate)]
 );
 
 export const favorites = pgTable(
@@ -567,6 +590,7 @@ export const profilesRelations = relations(profiles, ({ one, many }) => ({
   conversations: many(aiConversations),
   quizAttempts: many(quizAttempts),
   progress: many(studentProgress),
+  dailyStudyTasks: many(dailyStudyTasks),
   subscriptions: many(subscriptions),
   notifications: many(notifications),
 }));

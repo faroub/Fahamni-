@@ -14,7 +14,19 @@ import {
   toggleExamFavorite,
   toggleExamMastered,
 } from './src/db/exams.ts';
-import { getStudentDashboardData } from './src/db/dashboard.ts';
+import {
+  getDailyStudyGoalSnapshot,
+  getStudentDashboardData,
+} from './src/db/dashboard.ts';
+import {
+  broadcastDailyGoalUpdate,
+  createDailyStudyTask,
+  deleteDailyStudyTask,
+  persistStudyGoalProgress,
+  registerDailyGoalStream,
+  saveDailyStudyGoalConfig,
+  toggleDailyStudyTask,
+} from './src/services/studyGoalService.ts';
 import {
   deleteDocumentForAdmin,
   generateOfficialExamPdfBuffer,
@@ -78,6 +90,36 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const MODEL_NAME = 'gemini-4-hydrogen';
+
+const logStudySessionSchema = z.object({
+  durationMinutes: z.number().int().min(1).max(240),
+  label: z.string().trim().min(2, 'Session label must be at least 2 characters.').max(120),
+});
+
+const studyGoalProgressSchema = z.object({
+  activityType: z.enum(['EXERCISE', 'STUDY_SESSION']),
+  durationMinutes: z.number().int().min(1).max(240),
+  label: z.string().trim().min(2, 'Activity label must be at least 2 characters.').max(120),
+  subjectName: z.string().trim().max(80).optional(),
+  score: z.number().min(0).max(100).optional(),
+  maxScore: z.number().min(1).max(100).optional(),
+});
+
+const createDailyTaskSchema = z.object({
+  title: z.string().trim().min(2, 'Task title must be at least 2 characters.').max(140),
+  category: z.enum(['EXERCISE', 'LESSON', 'STUDY_SESSION', 'EXAM_REVIEW']).default('STUDY_SESSION'),
+  estimatedMinutes: z.number().int().min(5).max(180).default(20),
+});
+
+const toggleDailyTaskSchema = z.object({
+  isCompleted: z.boolean(),
+});
+
+const dailyGoalConfigSchema = z.object({
+  goalType: z.enum(['TIME', 'EXERCISES']),
+  targetMinutes: z.number().int().min(15).max(480),
+  targetExercises: z.number().int().min(1).max(50),
+});
 
 const onboardingSchema = z.object({
   fullName: z.string().trim().min(2, 'Full name must be at least 2 characters.').max(120),
@@ -356,6 +398,9 @@ async function startServer() {
 
     try {
       const updated = await updateStudentProfileData(req.account!.uid, parsed.data);
+      if (parsed.data.dailyGoalMinutes !== undefined) {
+        void broadcastDailyGoalUpdate(req.account!.uid);
+      }
       return res.json({ account: updated });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to update profile.';
@@ -381,6 +426,193 @@ async function startServer() {
       return res.json(data);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to load dashboard data.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.get('/api/dashboard/daily-goal', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const dailyGoalProgress = await getDailyStudyGoalSnapshot(req.account!.uid);
+      return res.json({ dailyGoalProgress });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Failed to load daily study goal progress.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.put('/api/dashboard/daily-goal/config', requireAuth, async (req: AuthRequest, res) => {
+    const parsed = dailyGoalConfigSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid daily study goal configuration.',
+      });
+    }
+
+    try {
+      const result = await saveDailyStudyGoalConfig({
+        uid: req.account!.uid,
+        goalType: parsed.data.goalType,
+        targetMinutes: parsed.data.targetMinutes,
+        targetExercises: parsed.data.targetExercises,
+      });
+      return res.json(result);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unable to save daily study goal configuration.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.get('/api/dashboard/daily-goal/stream', requireAuth, async (req: AuthRequest, res) => {
+    const uid = req.account!.uid;
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const unregister = registerDailyGoalStream(uid, res);
+
+    try {
+      const initialSnapshot = await getDailyStudyGoalSnapshot(uid);
+      if (!res.writableEnded) {
+        res.write(`event: daily-goal\ndata: ${JSON.stringify(initialSnapshot)}\n\n`);
+      }
+    } catch {
+      // Keep stream alive; client can retry snapshot fetch
+    }
+
+    const keepalive = setInterval(() => {
+      if (res.writableEnded || res.destroyed) {
+        clearInterval(keepalive);
+        return;
+      }
+      res.write(': ping\n\n');
+    }, 25000);
+
+    req.on('close', () => {
+      clearInterval(keepalive);
+      unregister();
+    });
+  });
+
+  app.post('/api/dashboard/study-goal/progress', requireAuth, async (req: AuthRequest, res) => {
+    const parsed = studyGoalProgressSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid study goal progress payload.',
+      });
+    }
+
+    try {
+      const persisted = await persistStudyGoalProgress({
+        uid: req.account!.uid,
+        activityType: parsed.data.activityType,
+        durationMinutes: parsed.data.durationMinutes,
+        label: parsed.data.label,
+        subjectName: parsed.data.subjectName,
+        score: parsed.data.score,
+        maxScore: parsed.data.maxScore,
+      });
+      return res.status(201).json(persisted);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unable to persist study goal progress.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/dashboard/study-sessions', requireAuth, async (req: AuthRequest, res) => {
+    const parsed = logStudySessionSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid study session payload.',
+      });
+    }
+
+    try {
+      const persisted = await persistStudyGoalProgress({
+        uid: req.account!.uid,
+        activityType: 'STUDY_SESSION',
+        durationMinutes: parsed.data.durationMinutes,
+        label: parsed.data.label,
+      });
+      return res.status(201).json(persisted);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to save study session.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/dashboard/tasks', requireAuth, async (req: AuthRequest, res) => {
+    const parsed = createDailyTaskSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid daily study task payload.',
+      });
+    }
+
+    try {
+      const result = await createDailyStudyTask({
+        uid: req.account!.uid,
+        title: parsed.data.title,
+        category: parsed.data.category,
+        estimatedMinutes: parsed.data.estimatedMinutes,
+      });
+      return res.status(201).json(result);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to create daily study task.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.patch('/api/dashboard/tasks/:taskId', requireAuth, async (req: AuthRequest, res) => {
+    const taskId = Number(req.params.taskId);
+    if (!Number.isInteger(taskId) || taskId <= 0) {
+      return res.status(400).json({ error: 'Invalid task id.' });
+    }
+    const parsed = toggleDailyTaskSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid task update payload.',
+      });
+    }
+
+    try {
+      const result = await toggleDailyStudyTask({
+        uid: req.account!.uid,
+        taskId,
+        isCompleted: parsed.data.isCompleted,
+      });
+      if (!result) {
+        return res.status(404).json({ error: 'Daily study task not found.' });
+      }
+      return res.json(result);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to update daily study task.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.delete('/api/dashboard/tasks/:taskId', requireAuth, async (req: AuthRequest, res) => {
+    const taskId = Number(req.params.taskId);
+    if (!Number.isInteger(taskId) || taskId <= 0) {
+      return res.status(400).json({ error: 'Invalid task id.' });
+    }
+
+    try {
+      const result = await deleteDailyStudyTask({
+        uid: req.account!.uid,
+        taskId,
+      });
+      if (!result) {
+        return res.status(404).json({ error: 'Daily study task not found.' });
+      }
+      return res.json(result);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to delete daily study task.';
       return res.status(500).json({ error: message });
     }
   });
@@ -1495,6 +1727,14 @@ Student written solution: ${parsed.data.answer}`,
         aiFeedback,
       });
 
+      void persistStudyGoalProgress({
+        uid: req.account!.uid,
+        activityType: 'EXERCISE',
+        durationMinutes: Math.max(1, Math.round(parsed.data.timeSpentSeconds / 60)),
+        label: exRow.subjectName ?? 'Practice Exercise',
+        skipRecordInsert: true,
+      }).catch(() => {});
+
       return res.json(result);
     } catch (err) {
       if (err instanceof Error && (err as Error & { statusCode?: number }).statusCode === 429) {
@@ -1518,6 +1758,13 @@ Student written solution: ${parsed.data.answer}`,
         uid: req.account!.uid,
         ...parsed.data,
       });
+      void persistStudyGoalProgress({
+        uid: req.account!.uid,
+        activityType: 'MOCK_EXAM',
+        durationMinutes: Math.max(1, Math.round(parsed.data.durationSeconds / 60)),
+        label: `Timed Mock · ${parsed.data.subjectName}`,
+        skipRecordInsert: true,
+      }).catch(() => {});
       return res.status(201).json({ attempt });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to save mock exam attempt.';
@@ -1573,6 +1820,13 @@ Student written solution: ${parsed.data.answer}`,
       if (!updated) {
         return res.status(404).json({ error: 'Lesson not found.' });
       }
+      void persistStudyGoalProgress({
+        uid: req.account!.uid,
+        activityType: 'LESSON',
+        durationMinutes: Math.max(1, parsed.data.studyMinutesDelta ?? 5),
+        label: `Lesson #${lessonId}`,
+        skipRecordInsert: true,
+      }).catch(() => {});
       return res.json({ progress: updated });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to update lesson progress.';
@@ -1597,6 +1851,7 @@ Student written solution: ${parsed.data.answer}`,
       if (!updated) {
         return res.status(404).json({ error: 'Student profile not found.' });
       }
+      void broadcastDailyGoalUpdate(req.account!.uid);
       return res.json({
         dailyGoalMinutes: updated.dailyGoalMinutes,
         targetGrade: updated.targetGrade,

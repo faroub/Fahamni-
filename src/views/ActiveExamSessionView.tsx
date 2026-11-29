@@ -18,6 +18,7 @@ import {
 import { SimulationConfig } from '../types';
 import { MathText } from '../components/MathText';
 import { apiFetch } from '../lib/api';
+import { notifyStudyProgressUpdated } from '../lib/studyProgressEvents';
 
 interface ActiveExamSessionViewProps {
   config: SimulationConfig;
@@ -242,6 +243,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
       if (!res.ok) {
         throw new Error(data.error || `Erreur serveur (${res.status})`);
       }
+      notifyStudyProgressUpdated('mock_exam', Math.max(1, Math.round(elapsedSeconds / 60)));
       onExitSession();
     } catch (err) {
       setSubmitError(

@@ -90,3 +90,110 @@
 .katex {
   font-size: 1.02em;
 }
+
+/* Study Streak Milestone Celebration Animations */
+@keyframes streak-flame-pop {
+  0% {
+    transform: scale(0.85) rotate(-6deg);
+  }
+  35% {
+    transform: scale(1.22) rotate(6deg);
+  }
+  65% {
+    transform: scale(0.96) rotate(-3deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes streak-ring-burst {
+  0% {
+    transform: scale(0.8);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(2.15);
+    opacity: 0;
+  }
+}
+
+@keyframes streak-banner-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes streak-particle-burst {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) scale(0.5) rotate(0deg);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--tx, 40px), var(--ty, -40px)) scale(1.1) rotate(var(--rot, 140deg));
+  }
+}
+
+@keyframes streak-shimmer {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+@keyframes streak-timer-drain {
+  0% {
+    transform: scaleX(1);
+  }
+  100% {
+    transform: scaleX(0);
+  }
+}
+
+.animate-streak-flame {
+  animation: streak-flame-pop 750ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-streak-ring {
+  animation: streak-ring-burst 1100ms cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-streak-banner {
+  animation: streak-banner-enter 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-streak-particle {
+  animation: streak-particle-burst 1250ms cubic-bezier(0.12, 0.8, 0.25, 1) forwards;
+}
+
+.animate-streak-shimmer {
+  animation: streak-shimmer 1600ms ease-in-out both;
+}
+
+.animate-streak-drain {
+  transform-origin: left center;
+  animation: streak-timer-drain 6500ms linear forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-streak-flame,
+  .animate-streak-ring,
+  .animate-streak-banner,
+  .animate-streak-particle,
+  .animate-streak-shimmer,
+  .animate-streak-drain {
+    animation: none !important;
+  }
+}
+

@@ -193,6 +193,7 @@ function FahamniWorkspace() {
                 setSimulatorInitialSubject('Mathématiques');
                 setSimulatorModalOpen(true);
               }}
+              onGoalUpdated={refreshAccount}
             />
           )}
 
