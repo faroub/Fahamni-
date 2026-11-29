@@ -1,0 +1,6 @@
+{
+  "name": "FAHAMNI — Algerian BAC & BEM AI",
+  "description": "Autonomous Algerian BAC & BEM academic platform featuring step-by-step AI tutoring, official ONEC exam archives, Wilaya BAC Blanc simulator, and adaptive learning roadmaps.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

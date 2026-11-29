@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config={darkMode:"class",theme:{extend:{"colors":{"on-surface":"#021943","inverse-surface":"#1b2f59","on-secondary-container":"#00725e","error-container":"#ffdad6","surface-tint":"#1e55cf","tertiary-container":"#885800","tertiary":"#684200","inverse-primary":"#b4c5ff","primary-fixed-dim":"#b4c5ff","on-secondary-fixed-variant":"#005142","on-secondary-fixed":"#002019","outline-variant":"#c3c6d6","on-error-container":"#93000a","on-error":"#ffffff","on-background":"#021943","on-primary-fixed-variant":"#003da9","inverse-on-surface":"#eef0ff","error":"#ba1a1a","on-tertiary-fixed":"#291800","surface-container-high":"#e1e7ff","on-surface-variant":"#434654","on-secondary":"#ffffff","surface-container-highest":"#d9e2ff","on-tertiary-container":"#ffd8a8","primary-fixed":"#dbe1ff","surface-variant":"#d9e2ff","surface-container-low":"#f2f3ff","surface-container":"#eaedff","on-primary-container":"#d6ddff","secondary-fixed-dim":"#4fdcbc","on-primary-fixed":"#00174b","on-primary":"#ffffff","surface-container-lowest":"#ffffff","tertiary-fixed-dim":"#ffb955","surface":"#faf8ff","secondary-fixed":"#70f9d8","on-tertiary-fixed-variant":"#633f00","on-tertiary":"#ffffff","tertiary-fixed":"#ffddb4","secondary-container":"#70f9d8","primary-container":"#2459d3","background":"#faf8ff","surface-bright":"#faf8ff","surface-dim":"#cdd9ff","secondary":"#006b58","outline":"#737685","primary":"#0041b1"},"borderRadius":{"DEFAULT":"0.25rem","lg":"0.5rem","xl":"0.75rem","full":"9999px"},"spacing":{"gutter":"1.5rem","space-sm":"0.5rem","margin-mobile":"1.25rem","space-xl":"2.5rem","margin":"3rem","space-md":"1rem","space-lg":"1.5rem","gutter-mobile":"1rem","space-xs":"0.25rem"},"fontFamily":{"code-formula":["Space Grotesk"],"label-sm":["Space Grotesk"],"headline-md":["Inter"],"body-sm":["Inter"],"label-md":["Space Grotesk"],"headline-sm":["Inter"],"display":["Inter"],"display-mobile":["Inter"],"body-md":["Inter"],"title-md":["Inter"],"headline-lg-mobile":["Inter"],"headline-lg":["Inter"],"body-lg":["Inter"]},"fontSize":{"code-formula":["0.875rem",{"lineHeight":"1.5rem","fontWeight":"500"}],"label-sm":["0.6875rem",{"lineHeight":"1rem","letterSpacing":"0.04em","fontWeight":"600"}],"headline-md":["1.5rem",{"lineHeight":"2rem","letterSpacing":"-0.015em","fontWeight":"600"}],"body-sm":["0.8125rem",{"lineHeight":"1.375rem","fontWeight":"400"}],"label-md":["0.8125rem",{"lineHeight":"1.25rem","letterSpacing":"0.02em","fontWeight":"600"}],"headline-sm":["1.25rem",{"lineHeight":"1.75rem","letterSpacing":"-0.01em","fontWeight":"600"}],"display":["3.25rem",{"lineHeight":"3.75rem","letterSpacing":"-0.03em","fontWeight":"800"}],"display-mobile":["2.25rem",{"lineHeight":"2.75rem","letterSpacing":"-0.025em","fontWeight":"800"}],"body-md":["0.9375rem",{"lineHeight":"1.625rem","fontWeight":"400"}],"title-md":["1rem",{"lineHeight":"1.5rem","letterSpacing":"-0.005em","fontWeight":"600"}],"headline-lg-mobile":["1.75rem",{"lineHeight":"2.25rem","letterSpacing":"-0.015em","fontWeight":"700"}],"headline-lg":["2.25rem",{"lineHeight":"2.75rem","letterSpacing":"-0.02em","fontWeight":"700"}],"body-lg":["1.125rem",{"lineHeight":"1.875rem","fontWeight":"400"}]}}}}</script></head><body class="bg-background font-body-md text-on-surface"><aside class="fixed left-0 top-0 h-full w-72 bg-surface-container-lowest z-50 flex flex-col justify-between shadow-[0_1px_8px_rgba(2,25,67,0.04)]"><div class="flex flex-col flex-1 overflow-y-auto px-4 pt-4"><div class="flex items-center gap-3 px-2 mb-6"><img alt="FAHAMNI Brand Logo" class="h-8 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/ALJJyrDeZgXI9460rpllWn_MyikRtNz5z-iMtKIOn1_hDyQ66xsJ4M4X931HzrpDBoLkxzDAw3xH-Mfsx0EENSdDIkM8VvGaUG7Cj9c6iyjwOT1LvXUS1IcaglruYUHt3ctj-qRkzt0Ruea1-27r1ojTE5gb5EeZP5CPqZkaF7RsQZ0q3B5G5MTDRUnznxEYlXhaCfrFpzvdoIa9uxjSLOQ1QjDB9VatJM5kLqY9sEJkeg2urg"/><div class="flex flex-col"><span class="font-label-md text-primary font-bold tracking-tight text-base leading-none">FAHAMNI</span><span class="font-label-sm text-on-surface-variant uppercase text-[10px] tracking-wider mt-0.5">فهمني • AI Academic Core</span></div></div><nav class="flex flex-col gap-1" data-active-classes="bg-primary-container text-on-primary font-semibold shadow-[0_2px_8px_rgba(36,89,211,0.28)]"><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="dashboard" href="#"><span class="material-symbols-outlined text-xl">dashboard</span><span class="truncate">Dashboard / الرئيسية</span></a><a class="flex items-center justify-between px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="ai-tutor" href="#"><div class="flex items-center gap-3 truncate"><span class="material-symbols-outlined text-xl">smart_toy</span><span class="truncate">AI Tutor / أستاذك الذكي</span></div><span class="font-label-sm text-[10px] px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container uppercase tracking-wide shrink-0 font-bold">24/7 AI</span></a><a aria-current="page" class="flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all bg-primary-container text-on-primary font-semibold shadow-[0_2px_8px_rgba(36,89,211,0.28)]" data-path="exam-archive" href="#"><span class="material-symbols-outlined text-xl">archive</span><span class="truncate">Exam Archive / أرشيف BAC &amp; BEM</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="practice-center" href="#"><span class="material-symbols-outlined text-xl">psychology</span><span class="truncate">Practice Center / مركز التمارين</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="my-learning" href="#"><span class="material-symbols-outlined text-xl">bookmark</span><span class="truncate">My Learning / مساراتي التعليمية</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="my-progress" href="#"><span class="material-symbols-outlined text-xl">trending_up</span><span class="truncate">My Progress / تقدمي وإحصائياتي</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="profile-settings" href="#"><span class="material-symbols-outlined text-xl">manage_accounts</span><span class="truncate">Profile / الملف الشخصي</span></a></nav></div><div class="p-4 border-t-0 flex flex-col gap-3 bg-surface-container-lowest"><div class="p-3.5 rounded-xl bg-surface-container-low shadow-[0_1px_3px_0_rgba(23,43,85,0.04)] flex flex-col gap-2.5"><div class="flex items-center justify-between"><span class="font-label-sm text-[11px] uppercase tracking-wider text-primary font-bold">PRO STUDENT</span><span class="font-label-sm text-[11px] text-tertiary-container font-semibold">3,500 DZD/yr</span></div><p class="font-body-sm text-[11px] text-on-surface-variant leading-relaxed">Unlimited Algerian BAC algorithmic solving &amp; neural revision matrices.</p><button class="w-full py-1.5 px-3 rounded-lg bg-primary-container text-on-primary font-label-md text-xs font-semibold hover:bg-primary transition-colors flex items-center justify-center gap-1.5 shadow-[0_2px_8px_rgba(36,89,211,0.2)]" type="button"><span class="material-symbols-outlined text-sm">bolt</span>Upgrade Plan</button></div><div class="px-1.5 py-1"><div class="flex justify-between items-center text-xs font-label-sm text-on-surface-variant mb-1.5"><span class="text-[11px]">Daily AI Synthesis Quota</span><span class="text-[11px] font-bold text-on-surface">84%</span></div><div class="w-full h-1.5 bg-surface-container-highest rounded-full overflow-hidden"><div class="h-full bg-secondary rounded-full w-[84%]"></div></div></div></div></aside><div class="pl-72"><header class="fixed top-0 left-72 right-0 h-16 bg-surface-container-lowest/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(2,25,67,0.04)] z-40"><div class="h-16 w-full px-6 flex items-center justify-between gap-4"><div class="flex items-center gap-3 flex-1 max-w-xl"><div class="relative w-full"><span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-lg">search</span><input class="w-full h-10 pl-9 pr-4 rounded-lg bg-surface-container-low text-on-surface font-body-md text-sm placeholder:text-on-surface-variant focus:outline-none focus:bg-surface-container-lowest transition-all" placeholder="Search exams, subjects, formulas, BAC topics..." type="search"/></div><div class="hidden xl:flex items-center shrink-0 px-3 py-1.5 rounded-full bg-surface-container text-on-surface font-label-sm text-xs font-semibold whitespace-nowrap"><span class="material-symbols-outlined text-sm text-primary mr-1">school</span>3AS - Sciences Expérimentales (BAC 2025)</div></div><div class="flex items-center gap-3 shrink-0"><div class="hidden lg:flex items-center px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-xs font-semibold gap-1.5"><span class="w-2 h-2 rounded-full bg-secondary animate-pulse"></span>AI Tutor Online</div><div class="flex items-center rounded-lg bg-surface-container-low p-0.5 text-xs font-label-sm text-on-surface-variant"><button class="px-2 py-1 rounded bg-surface-container-lowest text-on-surface font-bold shadow-sm" type="button">العربية</button><button class="px-2 py-1 rounded hover:text-on-surface transition-colors" type="button">FR</button><button class="px-2 py-1 rounded hover:text-on-surface transition-colors" type="button">EN</button></div><button class="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-primary-container text-on-primary font-label-md text-xs font-semibold hover:bg-primary transition-all shadow-[0_2px_8px_rgba(36,89,211,0.2)]" type="button"><span class="material-symbols-outlined text-sm">auto_awesome</span>Ask AI</button><div class="flex items-center gap-2 pl-2"><div class="flex flex-col items-end"><span class="font-label-sm text-xs font-bold text-on-surface leading-tight">Amine B.</span><span class="font-label-sm text-[10px] text-secondary font-semibold">1,250 DZD Credits</span></div><img alt="Profile" class="w-8 h-8 rounded-full object-cover ring-2 ring-surface-container" src="https://lh3.googleusercontent.com/aida-public/AB6AXuA-EvbeKO7UYZU_3HWXRCg6BdsfPEYuw5R77V8RCc_G53K4qpKox3p6j3RVUKKi01ZiknwnBMvojMh-hXe31RWIf2SZ8v72rY0Y6HO64xm0y13E4OgkY_fnj3pTl7Q9igpbTTQX9Nm5UwYS-F3ZzqLqkfW90tAitGofmUmIGBOWctJhp66BftnvFJUEn1u0zbZY9U1ZHn5sn1tb5bC-3rtmkTw5ywsuBTK9DF-N051B"/></div></div></div></header><main class="w-full pt-16 bg-background min-h-screen"><div class="flex flex-col w-full">
+<!-- Interactive State Controller & Breadcrumbs Ribbon -->
+<div class="px-8 py-5 bg-surface-container-low flex flex-col md:flex-row md:items-center justify-between gap-4">
+<div class="flex items-center gap-2 text-on-surface-variant font-label-md text-xs">
+<span class="material-symbols-outlined text-sm text-primary">folder_open</span>
+<a class="hover:text-primary transition-colors" href="#">FAHAMNI Academic Core</a>
+<span class="text-outline-variant">/</span>
+<span class="text-on-surface font-bold">National Exam Archive (أرشيف الامتحانات الرسمية)</span>
+<span class="ml-2 px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-[10px] font-bold tracking-wide uppercase">ONEC Official 2008-2024</span>
+</div>
+<div class="flex items-center gap-4 text-xs font-label-md">
+<div class="flex items-center gap-1.5 text-on-surface-variant">
+<span class="w-2 h-2 rounded-full bg-secondary animate-ping"></span>
+<span class="text-on-surface font-semibold">1,452</span> Verified Solved Papers
+      </div>
+<div class="h-4 w-px bg-surface-container-highest"></div>
+<div class="flex items-center gap-1 text-primary font-semibold">
+<span class="material-symbols-outlined text-base">verified</span>
+        Ministry Marked Standards (الديوان الوطني للامتحانات)
+      </div>
+</div>
+</div>
+<!-- Hero Content Section with Architectural Typography -->
+<div class="px-8 pt-8 pb-10 bg-surface-container-lowest shadow-sm relative overflow-hidden">
+<div class="absolute -right-20 -top-24 w-96 h-96 rounded-full bg-primary-fixed/30 blur-3xl pointer-events-none"></div>
+<div class="absolute left-1/3 -bottom-20 w-80 h-80 rounded-full bg-secondary-fixed/20 blur-3xl pointer-events-none"></div>
+<div class="max-w-6xl relative z-10">
+<div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-container text-primary font-label-sm text-xs mb-4">
+<span class="material-symbols-outlined text-sm">database</span>
+<span>Algorithmic Curricular Archive • الجمهورية الجزائرية الديمقراطية الشعبية</span>
+</div>
+<h1 class="font-display text-display text-on-surface tracking-tight mb-3">
+        Algerian National Exam Archive <span class="text-primary">&amp;</span> Digital Repository
+        <span class="block font-headline-md text-headline-md text-on-surface-variant font-medium mt-1">بنك الامتحانات والمسابقات الوطنية الرسمية المعتمدة</span>
+</h1>
+<p class="font-body-lg text-body-lg text-on-surface-variant max-w-3xl leading-relaxed mb-8">
+        Over <strong class="text-on-surface font-semibold">1,450+ verified official exams</strong> from 2008 to 2024 with official ministry marking schemes and step-by-step <span class="text-primary font-semibold">FAHAMNI AI</span> pedagogical explanations.
+      </p>
+<!-- Advanced Deep Omnibox Search -->
+<div class="bg-surface-container-low p-2 rounded-2xl shadow-sm flex flex-col md:flex-row items-center gap-2">
+<div class="relative flex-1 w-full">
+<span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-primary text-xl">travel_explore</span>
+<input class="w-full h-13 pl-12 pr-4 rounded-xl bg-surface-container-lowest text-on-surface font-body-md text-sm placeholder:text-on-surface-variant focus:outline-none focus:ring-2 focus:ring-primary/20 shadow-sm transition-all" id="archiveSearchInput" placeholder="Search by subject, year (e.g. BAC 2024 Math), keyword, or specific exercise topic..." type="search"/>
+</div>
+<div class="flex items-center gap-2 w-full md:w-auto px-2">
+<button class="flex-1 md:flex-initial h-11 px-5 rounded-xl bg-surface-container-highest text-on-surface font-label-md text-xs hover:bg-surface-container-high transition-colors flex items-center justify-center gap-2" type="button">
+<span class="material-symbols-outlined text-base">filter_list</span>
+            Clear Filters
+          </button>
+<button class="flex-1 md:flex-initial h-11 px-6 rounded-xl bg-primary-container text-on-primary font-label-md text-xs font-semibold hover:bg-primary transition-all shadow-md flex items-center justify-center gap-2" type="button">
+<span class="material-symbols-outlined text-base">auto_awesome</span>
+            Algorithmic Lookup
+          </button>
+</div>
+</div>
+</div>
+</div>
+<!-- Multi-Layer Curricular Filter Console -->
+<div class="px-8 py-6 bg-surface flex flex-col gap-5">
+<!-- Category Tabs & Stream Selector -->
+<div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+<!-- Exam Level Tabs -->
+<div class="inline-flex p-1 rounded-xl bg-surface-container-high shadow-inner">
+<button class="px-4 py-2 rounded-lg font-label-md text-xs text-on-surface-variant hover:text-on-surface transition-colors" type="button">
+          All Programs / الكل
+        </button>
+<button class="px-4 py-2 rounded-lg bg-surface-container-lowest text-primary font-label-md text-xs font-bold shadow-sm flex items-center gap-1.5" type="button">
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+          BAC (البكالوريا)
+        </button>
+<button class="px-4 py-2 rounded-lg font-label-md text-xs text-on-surface-variant hover:text-on-surface transition-colors" type="button">
+          BEM (شهادة التعليم المتوسط)
+        </button>
+<button class="px-4 py-2 rounded-lg font-label-md text-xs text-on-surface-variant hover:text-on-surface transition-colors" type="button">
+          University (Licence / Master / Résidanat)
+        </button>
+</div>
+<!-- Educational Branch / Filière Dropdown -->
+<div class="flex items-center gap-3">
+<span class="font-label-sm text-xs text-on-surface-variant whitespace-nowrap">Selected Branch:</span>
+<div class="relative">
+<select class="appearance-none bg-surface-container-lowest text-on-surface font-label-md text-xs font-semibold pl-4 pr-10 py-2.5 rounded-xl shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer">
+<option selected="">Sciences Expérimentales (علوم تجريبية)</option>
+<option>Mathématiques (رياضيات)</option>
+<option>Technique Mathématique (تقني رياضي)</option>
+<option>Gestion et Économie (تسيير واقتصاد)</option>
+<option>Langues Étrangères (لغات أجنبية)</option>
+<option>Lettres et Philosophie (آداب وفلسفة)</option>
+</select>
+<span class="material-symbols-outlined pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-base">expand_more</span>
+</div>
+</div>
+</div>
+<!-- Subject Badges Horizontal Slider -->
+<div class="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+<span class="font-label-sm text-xs text-on-surface-variant uppercase tracking-wider shrink-0 mr-1">Subject:</span>
+<button class="px-3.5 py-1.5 rounded-full bg-primary-container text-on-primary font-label-md text-xs font-bold whitespace-nowrap shadow-sm" type="button">
+        All Subjects (جميع المواد)
+      </button>
+<button class="px-3.5 py-1.5 rounded-full bg-surface-container-lowest hover:bg-surface-container-high text-on-surface font-label-md text-xs font-medium whitespace-nowrap transition-colors shadow-sm" type="button">
+        Mathématiques (الرياضيات)
+      </button>
+<button class="px-3.5 py-1.5 rounded-full bg-surface-container-lowest hover:bg-surface-container-high text-on-surface font-label-md text-xs font-medium whitespace-nowrap transition-colors shadow-sm" type="button">
+        Physique - Chimie (العلوم الفيزيائية)
+      </button>
+<button class="px-3.5 py-1.5 rounded-full bg-surface-container-lowest hover:bg-surface-container-high text-on-surface font-label-md text-xs font-medium whitespace-nowrap transition-colors shadow-sm" type="button">
+        Sciences de la Nature et de la Vie (العلوم الطبيعية)
+      </button>
+<button class="px-3.5 py-1.5 rounded-full bg-surface-container-lowest hover:bg-surface-container-high text-on-surface font-label-md text-xs font-medium whitespace-nowrap transition-colors shadow-sm" type="button">
+        Philosophie (الفلسفة)
+      </button>
+<button class="px-3.5 py-1.5 rounded-full bg-surface-container-lowest hover:bg-surface-container-high text-on-surface font-label-md text-xs font-medium whitespace-nowrap transition-colors shadow-sm" type="button">
+        Français (اللغة الفرنسية)
+      </button>
+<button class="px-3.5 py-1.5 rounded-full bg-surface-container-lowest hover:bg-surface-container-high text-on-surface font-label-md text-xs font-medium whitespace-nowrap transition-colors shadow-sm" type="button">
+        Anglais (اللغة الإنجليزية)
+      </button>
+<button class="px-3.5 py-1.5 rounded-full bg-surface-container-lowest hover:bg-surface-container-high text-on-surface font-label-md text-xs font-medium whitespace-nowrap transition-colors shadow-sm" type="button">
+        Histoire - Géographie (التاريخ والجغرافيا)
+      </button>
+<button class="px-3.5 py-1.5 rounded-full bg-surface-container-lowest hover:bg-surface-container-high text-on-surface font-label-md text-xs font-medium whitespace-nowrap transition-colors shadow-sm" type="button">
+        Sciences Islamiques (العلوم الإسلامية)
+      </button>
+</div>
+<!-- Secondary Parameter Controls: Years, Session, Verification Toggles -->
+<div class="p-4 rounded-2xl bg-surface-container-lowest shadow-sm flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+<!-- Year Range Quick Pill Selection -->
+<div class="flex items-center gap-2 overflow-x-auto pb-1 xl:pb-0">
+<span class="font-label-sm text-xs text-on-surface-variant whitespace-nowrap">Session Year:</span>
+<div class="flex items-center gap-1">
+<button class="px-2.5 py-1 rounded-lg bg-surface-container text-primary font-label-md text-xs font-bold" type="button">2024</button>
+<button class="px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-label-md text-xs transition-colors" type="button">2023</button>
+<button class="px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-label-md text-xs transition-colors" type="button">2022</button>
+<button class="px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-label-md text-xs transition-colors" type="button">2021</button>
+<button class="px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-label-md text-xs transition-colors" type="button">2020</button>
+<button class="px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-label-md text-xs transition-colors" type="button">2019</button>
+<button class="px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-label-md text-xs transition-colors" type="button">2018</button>
+<div class="relative">
+<select class="bg-surface-container-low text-on-surface font-label-sm text-xs px-2 py-1 rounded-lg focus:outline-none cursor-pointer">
+<option>Archive 2008 - 2017</option>
+<option>2017</option>
+<option>2016</option>
+<option>2015</option>
+<option>2014</option>
+<option>2013</option>
+<option>2012</option>
+<option>2011</option>
+<option>2010</option>
+<option>2009</option>
+<option>2008</option>
+</select>
+</div>
+</div>
+</div>
+<!-- Session Mode & Inspection Criteria -->
+<div class="flex flex-wrap items-center gap-3">
+<!-- Session Switch -->
+<div class="flex items-center rounded-lg bg-surface-container-low p-0.5 text-xs font-label-md">
+<button class="px-2.5 py-1 rounded-md bg-surface-container-lowest text-on-surface font-semibold shadow-xs" type="button">Session Normale (عادية)</button>
+<button class="px-2.5 py-1 rounded-md text-on-surface-variant hover:text-on-surface transition-colors" type="button">Session Rattrapage (استدراك)</button>
+</div>
+<div class="h-4 w-px bg-surface-container-high hidden md:block"></div>
+<!-- Checkbox / Toggle Flags -->
+<label class="inline-flex items-center gap-1.5 cursor-pointer text-xs font-label-md text-on-surface">
+<input checked="" class="rounded text-primary focus:ring-0 w-3.5 h-3.5" type="checkbox"/>
+<span>Official Correction (التصحيح الوزاري)</span>
+</label>
+<label class="inline-flex items-center gap-1.5 cursor-pointer text-xs font-label-md text-on-surface">
+<input checked="" class="rounded text-primary focus:ring-0 w-3.5 h-3.5" type="checkbox"/>
+<span>AI Deep Dive Active</span>
+</label>
+</div>
+</div>
+</div>
+<!-- Content Grid Section -->
+<div class="px-8 py-6">
+<!-- Active Status & Counter Header -->
+<div class="flex items-center justify-between mb-6">
+<div class="flex items-center gap-2">
+<h2 class="font-headline-sm text-headline-sm text-on-surface font-bold">Curated Examination Roster</h2>
+<span class="px-2.5 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm text-xs font-semibold">BAC Sciences Expérimentales</span>
+</div>
+<div class="flex items-center gap-3 font-label-md text-xs text-on-surface-variant">
+<span>Sort by:</span>
+<select class="bg-transparent font-bold text-on-surface focus:outline-none cursor-pointer">
+<option>Newest Year (2024 → 2008)</option>
+<option>Highest Coefficient</option>
+<option>Most Solved by FAHAMNI Students</option>
+</select>
+</div>
+</div>
+<!-- Exam Cards Grid (3 Columns) -->
+<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+<!-- Card 1: Mathématiques BAC 2024 -->
+<div class="rounded-2xl bg-surface-container-lowest p-6 shadow-sm hover:shadow-md transition-all flex flex-col justify-between group">
+<div>
+<!-- Header Badges -->
+<div class="flex items-center justify-between gap-2 mb-4">
+<span class="px-2.5 py-1 rounded-md bg-surface-container font-label-sm text-xs font-bold text-primary">
+              BAC 2024 • Session Normale
+            </span>
+<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-[11px] font-bold">
+<span class="material-symbols-outlined text-[13px]">verified</span>
+              Ministry Correction
+            </span>
+</div>
+<!-- Subject Title & Branch Metadata -->
+<div class="mb-4">
+<h3 class="font-headline-sm text-headline-sm text-on-surface font-bold group-hover:text-primary transition-colors mb-1">
+              Mathématiques (Sujet 1 &amp; Sujet 2)
+            </h3>
+<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-label-md text-on-surface-variant">
+<span class="text-on-surface font-semibold">Sciences Expérimentales</span>
+<span>•</span>
+<span class="inline-flex items-center gap-1 text-tertiary font-semibold">
+<span class="material-symbols-outlined text-xs">weight</span> Coeff: 5
+              </span>
+<span>•</span>
+<span class="inline-flex items-center gap-1">
+<span class="material-symbols-outlined text-xs">timer</span> 03h 30m
+              </span>
+</div>
+</div>
+<!-- Diagnostic Micro-Stats or Pedagogical Confidence -->
+<div class="p-3 rounded-xl bg-surface-container-low mb-4 flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-secondary text-lg">psychology</span>
+<div class="flex flex-col">
+<span class="font-label-sm text-[10px] text-on-surface-variant uppercase">National Difficulty Index</span>
+<span class="font-label-md text-xs font-bold text-on-surface">Equilibré (6.8/10)</span>
+</div>
+</div>
+<div class="flex items-center gap-1">
+<span class="w-1.5 h-4 rounded-full bg-secondary"></span>
+<span class="w-1.5 h-4 rounded-full bg-secondary"></span>
+<span class="w-1.5 h-4 rounded-full bg-secondary"></span>
+<span class="w-1.5 h-4 rounded-full bg-outline-variant"></span>
+</div>
+</div>
+<!-- Topic Badges -->
+<div class="mb-6">
+<span class="font-label-sm text-[10px] uppercase tracking-wider text-on-surface-variant block mb-2">Curriculum Topics Covered:</span>
+<div class="flex flex-wrap gap-1.5">
+<span class="px-2 py-1 rounded bg-surface-container text-on-surface font-code-formula text-xs">Suites Numériques</span>
+<span class="px-2 py-1 rounded bg-surface-container text-on-surface font-code-formula text-xs">Fonctions Logarithmiques</span>
+<span class="px-2 py-1 rounded bg-surface-container text-on-surface font-code-formula text-xs">Probabilités</span>
+<span class="px-2 py-1 rounded bg-surface-container text-on-surface font-code-formula text-xs">Géométrie dans l'espace</span>
+</div>
+</div>
+</div>
+<!-- Action Matrix -->
+<div class="flex flex-col gap-2 pt-4 border-t-0 bg-surface-container-lowest">
+<div class="grid grid-cols-2 gap-2">
+<button class="py-2.5 px-3 rounded-xl bg-surface-container-low text-on-surface hover:bg-surface-container-high font-label-md text-xs font-semibold transition-all flex items-center justify-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-base text-primary">visibility</span>
+              View PDF
+            </button>
+<button class="py-2.5 px-3 rounded-xl bg-primary-container text-on-primary hover:bg-primary font-label-md text-xs font-semibold transition-all shadow-sm flex items-center justify-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-base">auto_fix_high</span>
+              AI Step Solver
+            </button>
+</div>
+<button class="w-full py-1.5 px-3 text-on-surface-variant hover:text-on-surface font-label-sm text-[11px] transition-colors flex items-center justify-center gap-1" type="button">
+<span class="material-symbols-outlined text-sm">download</span>
+            Download PDF Official (3.2 MB)
+          </button>
+</div>
+</div>
+<!-- Card 2: Sciences de la Nature et de la Vie BAC 2024 -->
+<div class="rounded-2xl bg-surface-container-lowest p-6 shadow-sm hover:shadow-md transition-all flex flex-col justify-between group">
+<div>
+<!-- Header Badges -->
+<div class="flex items-center justify-between gap-2 mb-4">
+<span class="px-2.5 py-1 rounded-md bg-surface-container font-label-sm text-xs font-bold text-primary">
+              BAC 2024 • Session Normale
+            </span>
+<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-[11px] font-bold">
+<span class="material-symbols-outlined text-[13px]">check_circle</span>
+              Verified Solution
+            </span>
+</div>
+<!-- Subject Title & Branch Metadata -->
+<div class="mb-4">
+<h3 class="font-headline-sm text-headline-sm text-on-surface font-bold group-hover:text-primary transition-colors mb-1">
+              Sciences de la Nature et de la Vie (Sujet 1)
+            </h3>
+<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-label-md text-on-surface-variant">
+<span class="text-on-surface font-semibold">Sciences Expérimentales</span>
+<span>•</span>
+<span class="inline-flex items-center gap-1 text-tertiary font-semibold">
+<span class="material-symbols-outlined text-xs">weight</span> Coeff: 6
+              </span>
+<span>•</span>
+<span class="inline-flex items-center gap-1">
+<span class="material-symbols-outlined text-xs">timer</span> 04h 30m
+              </span>
+</div>
+</div>
+<!-- AI Methodology Highlight -->
+<div class="p-3 rounded-xl bg-surface-container-low mb-4 flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-lg">science</span>
+<div class="flex flex-col">
+<span class="font-label-sm text-[10px] text-on-surface-variant uppercase">Methodology Alignment</span>
+<span class="font-label-md text-xs font-bold text-on-surface">Grille ONEC 100% Conforme</span>
+</div>
+</div>
+<span class="px-2 py-0.5 rounded bg-surface-container-highest text-primary font-label-sm text-[10px] font-bold">20/20 Key</span>
+</div>
+<!-- Topic Badges -->
+<div class="mb-6">
+<span class="font-label-sm text-[10px] uppercase tracking-wider text-on-surface-variant block mb-2">Curriculum Topics Covered:</span>
+<div class="flex flex-wrap gap-1.5">
+<span class="px-2 py-1 rounded bg-surface-container text-on-surface font-code-formula text-xs">Synthèse des Protéines</span>
+<span class="px-2 py-1 rounded bg-surface-container text-on-surface font-code-formula text-xs">Immunologie &amp; VIH</span>
+<span class="px-2 py-1 rounded bg-surface-container text-on-surface font-code-formula text-xs">Enzymologie</span>
+<span class="px-2 py-1 rounded bg-surface-container text-on-surface font-code-formula text-xs">Neurophysiologie</span>
+</div>
+</div>
+</div>
+<!-- Action Matrix -->
+<div class="flex flex-col gap-2 pt-4 border-t-0 bg-surface-container-lowest">
+<div class="grid grid-cols-2 gap-2">
+<button class="py-2.5 px-3 rounded-xl bg-surface-container-low text-on-surface hover:bg-surface-container-high font-label-md text-xs font-semibold transition-all flex items-center justify-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-base text-primary">visibility</span>
+              View PDF
+            </button>
+<button class="py-2.5 px-3 rounded-xl bg-primary-container text-on-primary hover:bg-primary font-label-md text-xs font-semibold transition-all shadow-sm flex items-center justify-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-base">smart_toy</span>
+              Ask AI to Explain
+            </button>
+</div>
+<button class="w-full py-1.5 px-3 text-on-surface-variant hover:text-on-surface font-label-sm text-[11px] transition-colors flex items-center justify-center gap-1" type="button">
+<span class="material-symbols-outlined text-sm">download</span>
+            Download PDF Official (4.1 MB)
+          </button>
+</div>
+</div>
+<!-- Card 3: Physique - Chimie BAC 2023 -->
+<div class="rounded-2xl bg-surface-container-lowest p-6 shadow-sm hover:shadow-md transition-all flex flex-col justify-between group">
+<div>
+<!-- Header Badges -->
+<div class="flex items-center justify-between gap-2 mb-4">
+<span class="px-2.5 py-1 rounded-md bg-surface-container font-label-sm text-xs font-bold text-primary">
+              BAC 2023 • Session Normale
+            </span>
+<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm text-[11px] font-bold">
+<span class="material-symbols-outlined text-[13px]">task_alt</span>
+              Ministry Solution
+            </span>
+</div>
+<!-- Subject Title & Branch Metadata -->
+<div class="mb-4">
+<h3 class="font-headline-sm text-headline-sm text-on-surface font-bold group-hover:text-primary transition-colors mb-1">
+              Physique - Chimie (Sujet 2)
+            </h3>
+<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-label-md text-on-surface-variant">
+<span class="text-on-surface font-semibold">Sciences &amp; Maths</span>
+<span>•</span>
+<span class="inline-flex items-center gap-1 text-tertiary font-semibold">
+<span class="material-symbols-outlined text-xs">weight</span> Coeff: 5
+              </span>
+<span>•</span>
+<span class="inline-flex items-center gap-1">
+<span class="material-symbols-outlined text-xs">timer</span> 03h 30m
+              </span>
+</div>
+</div>
+<!-- Diagnostic Micro-Stats -->
+<div class="p-3 rounded-xl bg-surface-container-low mb-4 flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-tertiary font-bold text-lg">electric_bolt</span>
+<div class="flex flex-col">
+<span class="font-label-sm text-[10px] text-on-surface-variant uppercase">Key Distinction</span>
+<span class="font-label-md text-xs font-bold text-on-surface">Heavy RLC Circuit &amp; Mechanics</span>
+</div>
+</div>
+<span class="px-2 py-0.5 rounded bg-surface-container text-on-surface font-label-sm text-[10px] font-bold">4 Exercises</span>
+</div>
+<!-- Topic Badges -->
+<div class="mb-6">
+<span class="font-label-sm text-[10px] uppercase tracking-wider text-on-surface-variant block mb-2">Curriculum Topics Covered:</span>
+<div class="flex flex-wrap gap-1.5">
+<span class="px-2 py-1 rounded bg-surface-container text-on-surface font-code-formula text-xs">Cinétique Chimique</span>
+<span class="px-2 py-1 rounded bg-surface-container text-on-surface font-code-formula text-xs">Ondes &amp; Radioactivité</span>
+<span class="px-2 py-1 rounded bg-surface-container text-on-surface font-code-formula text-xs">Circuit RC &amp; RLC</span>
+<span class="px-2 py-1 rounded bg-surface-container text-on-surface font-code-formula text-xs">Mécanique Newtonienne</span>
+</div>
+</div>
+</div>
+<!-- Action Matrix -->
+<div class="flex flex-col gap-2 pt-4 border-t-0 bg-surface-container-lowest">
+<div class="grid grid-cols-2 gap-2">
+<button class="py-2.5 px-3 rounded-xl bg-surface-container-low text-on-surface hover:bg-surface-container-high font-label-md text-xs font-semibold transition-all flex items-center justify-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-base text-primary">visibility</span>
+              View PDF
+            </button>
+<button class="py-2.5 px-3 rounded-xl bg-primary-container text-on-primary hover:bg-primary font-label-md text-xs font-semibold transition-all shadow-sm flex items-center justify-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-base">auto_fix_high</span>
+              AI Step Solver
+            </button>
+</div>
+<button class="w-full py-1.5 px-3 text-on-surface-variant hover:text-on-surface font-label-sm text-[11px] transition-colors flex items-center justify-center gap-1" type="button">
+<span class="material-symbols-outlined text-sm">download</span>
+            Download PDF (3.8 MB)
+          </button>
+</div>
+</div>
+<!-- Card 4: Philosophie BAC 2023 -->
+<div class="rounded-2xl bg-surface-container-lowest p-6 shadow-sm hover:shadow-md transition-all flex flex-col justify-between group">
+<div>
+<!-- Header Badges -->
+<div class="flex items-center justify-between gap-2 mb-4">
+<span class="px-2.5 py-1 rounded-md bg-surface-container font-label-sm text-xs font-bold text-primary">
+              BAC 2023 • Session Normale
+            </span>
+<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-[11px] font-bold">
+<span class="material-symbols-outlined text-[13px]">model_training</span>
+              AI Essay Synthesis
+            </span>
+</div>
+<!-- Subject Title & Branch Metadata -->
+<div class="mb-4">
+<h3 class="font-headline-sm text-headline-sm text-on-surface font-bold group-hover:text-primary transition-colors mb-1">
+              Philosophie (الفلسفة)
+            </h3>
+<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-label-md text-on-surface-variant">
+<span class="text-on-surface font-semibold">Lettres et Philosophie</span>
+<span>•</span>
+<span class="inline-flex items-center gap-1 text-tertiary font-semibold">
+<span class="material-symbols-outlined text-xs">weight</span> Coeff: 6
+              </span>
+<span>•</span>
+<span class="inline-flex items-center gap-1">
+<span class="material-symbols-outlined text-xs">timer</span> 04h 00m
+              </span>
+</div>
+</div>
+<!-- Philosophical Argumentation Framework -->
+<div class="p-3 rounded-xl bg-surface-container-low mb-4 flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-lg">history_edu</span>
+<div class="flex flex-col">
+<span class="font-label-sm text-[10px] text-on-surface-variant uppercase">Methodological Mode</span>
+<span class="font-label-md text-xs font-bold text-on-surface">المقارنة &amp; الجدل والتحليل</span>
+</div>
+</div>
+<span class="px-2 py-0.5 rounded bg-surface-container-highest text-primary font-label-sm text-[10px] font-bold">3 Themes</span>
+</div>
+<!-- Topic Badges -->
+<div class="mb-6">
+<span class="font-label-sm text-[10px] uppercase tracking-wider text-on-surface-variant block mb-2">Curriculum Topics Covered:</span>
+<div class="flex flex-wrap gap-1.5">
+<span class="px-2 py-1 rounded bg-surface-container text-on-surface font-code-formula text-xs">Le Problème et la Question</span>
+<span class="px-2 py-1 rounded bg-surface-container text-on-surface font-code-formula text-xs">L'Inconscient</span>
+<span class="px-2 py-1 rounded bg-surface-container text-on-surface font-code-formula text-xs">La Mémoire et l'Imagination</span>
+</div>
+</div>
+</div>
+<!-- Action Matrix -->
+<div class="flex flex-col gap-2 pt-4 border-t-0 bg-surface-container-lowest">
+<div class="grid grid-cols-2 gap-2">
+<button class="py-2.5 px-3 rounded-xl bg-surface-container-low text-on-surface hover:bg-surface-container-high font-label-md text-xs font-semibold transition-all flex items-center justify-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-base text-primary">visibility</span>
+              View PDF
+            </button>
+<button class="py-2.5 px-3 rounded-xl bg-primary-container text-on-primary hover:bg-primary font-label-md text-xs font-semibold transition-all shadow-sm flex items-center justify-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-base">article</span>
+              AI Essay Breakdown
+            </button>
+</div>
+<button class="w-full py-1.5 px-3 text-on-surface-variant hover:text-on-surface font-label-sm text-[11px] transition-colors flex items-center justify-center gap-1" type="button">
+<span class="material-symbols-outlined text-sm">download</span>
+            Download PDF (1.9 MB)
+          </button>
+</div>
+</div>
+<!-- Card 5: Langues Étrangères - Anglais BAC 2024 -->
+<div class="rounded-2xl bg-surface-container-lowest p-6 shadow-sm hover:shadow-md transition-all flex flex-col justify-between group">
+<div>
+<!-- Header Badges -->
+<div class="flex items-center justify-between gap-2 mb-4">
+<span class="px-2.5 py-1 rounded-md bg-surface-container font-label-sm text-xs font-bold text-primary">
+              BAC 2024 • Session Normale
+            </span>
+<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-[11px] font-bold">
+<span class="material-symbols-outlined text-[13px]">check_circle</span>
+              Official Key
+            </span>
+</div>
+<!-- Subject Title & Branch Metadata -->
+<div class="mb-4">
+<h3 class="font-headline-sm text-headline-sm text-on-surface font-bold group-hover:text-primary transition-colors mb-1">
+              Anglais (English Exam)
+            </h3>
+<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-label-md text-on-surface-variant">
+<span class="text-on-surface font-semibold">Toutes Filières Communes</span>
+<span>•</span>
+<span class="inline-flex items-center gap-1 text-tertiary font-semibold">
+<span class="material-symbols-outlined text-xs">weight</span> Coeff: 2 à 4
+              </span>
+<span>•</span>
+<span class="inline-flex items-center gap-1">
+<span class="material-symbols-outlined text-xs">timer</span> 02h 30m
+              </span>
+</div>
+</div>
+<!-- Diagnostic Micro-Stats -->
+<div class="p-3 rounded-xl bg-surface-container-low mb-4 flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-secondary text-lg">spellcheck</span>
+<div class="flex flex-col">
+<span class="font-label-sm text-[10px] text-on-surface-variant uppercase">Core Lexicon &amp; Grammar</span>
+<span class="font-label-md text-xs font-bold text-on-surface">Ethics in Business Unit</span>
+</div>
+</div>
+<span class="px-2 py-0.5 rounded bg-surface-container text-on-surface font-label-sm text-[10px] font-bold">Full Lexis</span>
+</div>
+<!-- Topic Badges -->
+<div class="mb-6">
+<span class="font-label-sm text-[10px] uppercase tracking-wider text-on-surface-variant block mb-2">Curriculum Topics Covered:</span>
+<div class="flex flex-wrap gap-1.5">
+<span class="px-2 py-1 rounded bg-surface-container text-on-surface font-code-formula text-xs">Ethics in Business</span>
+<span class="px-2 py-1 rounded bg-surface-container text-on-surface font-code-formula text-xs">Counterfeiting</span>
+<span class="px-2 py-1 rounded bg-surface-container text-on-surface font-code-formula text-xs">Conditional Type 3</span>
+<span class="px-2 py-1 rounded bg-surface-container text-on-surface font-code-formula text-xs">Written Expression</span>
+</div>
+</div>
+</div>
+<!-- Action Matrix -->
+<div class="flex flex-col gap-2 pt-4 border-t-0 bg-surface-container-lowest">
+<div class="grid grid-cols-2 gap-2">
+<button class="py-2.5 px-3 rounded-xl bg-surface-container-low text-on-surface hover:bg-surface-container-high font-label-md text-xs font-semibold transition-all flex items-center justify-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-base text-primary">visibility</span>
+              View PDF
+            </button>
+<button class="py-2.5 px-3 rounded-xl bg-primary-container text-on-primary hover:bg-primary font-label-md text-xs font-semibold transition-all shadow-sm flex items-center justify-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-base">auto_fix_high</span>
+              AI Text Analyzer
+            </button>
+</div>
+<button class="w-full py-1.5 px-3 text-on-surface-variant hover:text-on-surface font-label-sm text-[11px] transition-colors flex items-center justify-center gap-1" type="button">
+<span class="material-symbols-outlined text-sm">download</span>
+            Download PDF (2.4 MB)
+          </button>
+</div>
+</div>
+<!-- Card 6: Histoire - Géographie BAC 2024 -->
+<div class="rounded-2xl bg-surface-container-lowest p-6 shadow-sm hover:shadow-md transition-all flex flex-col justify-between group">
+<div>
+<!-- Header Badges -->
+<div class="flex items-center justify-between gap-2 mb-4">
+<span class="px-2.5 py-1 rounded-md bg-surface-container font-label-sm text-xs font-bold text-primary">
+              BAC 2024 • Session Normale
+            </span>
+<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-[11px] font-bold">
+<span class="material-symbols-outlined text-[13px]">verified</span>
+              Ministry Maps &amp; Dates
+            </span>
+</div>
+<!-- Subject Title & Branch Metadata -->
+<div class="mb-4">
+<h3 class="font-headline-sm text-headline-sm text-on-surface font-bold group-hover:text-primary transition-colors mb-1">
+              Histoire - Géographie (التاريخ والجغرافيا)
+            </h3>
+<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-label-md text-on-surface-variant">
+<span class="text-on-surface font-semibold">Toutes Filières</span>
+<span>•</span>
+<span class="inline-flex items-center gap-1 text-tertiary font-semibold">
+<span class="material-symbols-outlined text-xs">weight</span> Coeff: 2 à 4
+              </span>
+<span>•</span>
+<span class="inline-flex items-center gap-1">
+<span class="material-symbols-outlined text-xs">timer</span> 03h 00m
+              </span>
+</div>
+</div>
+<!-- Diagnostic Micro-Stats -->
+<div class="p-3 rounded-xl bg-surface-container-low mb-4 flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-lg">public</span>
+<div class="flex flex-col">
+<span class="font-label-sm text-[10px] text-on-surface-variant uppercase">Visual Cartography Key</span>
+<span class="font-label-md text-xs font-bold text-on-surface">Interactive Geo-Coordinates</span>
+</div>
+</div>
+<span class="px-2 py-0.5 rounded bg-surface-container text-on-surface font-label-sm text-[10px] font-bold">2 Sujets</span>
+</div>
+<!-- Topic Badges -->
+<div class="mb-6">
+<span class="font-label-sm text-[10px] uppercase tracking-wider text-on-surface-variant block mb-2">Curriculum Topics Covered:</span>
+<div class="flex flex-wrap gap-1.5">
+<span class="px-2 py-1 rounded bg-surface-container text-on-surface font-code-formula text-xs">Guerre Froide</span>
+<span class="px-2 py-1 rounded bg-surface-container text-on-surface font-code-formula text-xs">Révolution Algérienne 54-62</span>
+<span class="px-2 py-1 rounded bg-surface-container text-on-surface font-code-formula text-xs">Économie Mondiale &amp; Pétrole</span>
+</div>
+</div>
+</div>
+<!-- Action Matrix -->
+<div class="flex flex-col gap-2 pt-4 border-t-0 bg-surface-container-lowest">
+<div class="grid grid-cols-2 gap-2">
+<button class="py-2.5 px-3 rounded-xl bg-surface-container-low text-on-surface hover:bg-surface-container-high font-label-md text-xs font-semibold transition-all flex items-center justify-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-base text-primary">visibility</span>
+              View PDF
+            </button>
+<button class="py-2.5 px-3 rounded-xl bg-primary-container text-on-primary hover:bg-primary font-label-md text-xs font-semibold transition-all shadow-sm flex items-center justify-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-base">auto_awesome</span>
+              AI Memory Map
+            </button>
+</div>
+<button class="w-full py-1.5 px-3 text-on-surface-variant hover:text-on-surface font-label-sm text-[11px] transition-colors flex items-center justify-center gap-1" type="button">
+<span class="material-symbols-outlined text-sm">download</span>
+            Download PDF (5.2 MB)
+          </button>
+</div>
+</div>
+</div>
+</div>
+<!-- Bottom Analytics Bar & Modern Pagination Ribbon -->
+<div class="px-8 py-8 mt-4 bg-surface-container-low flex flex-col md:flex-row items-center justify-between gap-6">
+<div class="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+<div class="w-12 h-12 rounded-2xl bg-surface-container-lowest flex items-center justify-center shadow-sm text-primary">
+<span class="material-symbols-outlined text-2xl">auto_stories</span>
+</div>
+<div class="flex flex-col">
+<div class="flex items-center gap-2">
+<span class="font-headline-sm text-sm font-bold text-on-surface">Showing 24 of 420 BAC exams for Sciences Expérimentales</span>
+<span class="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-[10px] font-bold">Live Synced</span>
+</div>
+<p class="font-body-sm text-xs text-on-surface-variant mt-0.5">
+          Calculated coverage: 98.4% of all official papers archived, verified with official ministerial barèmes.
+        </p>
+</div>
+</div>
+<!-- Pagination Array -->
+<div class="flex items-center gap-2">
+<button class="w-9 h-9 rounded-xl bg-surface-container-lowest text-on-surface-variant hover:text-on-surface flex items-center justify-center shadow-xs disabled:opacity-40" disabled="" type="button">
+<span class="material-symbols-outlined text-base">chevron_left</span>
+</button>
+<button class="w-9 h-9 rounded-xl bg-primary-container text-on-primary font-label-md text-xs font-bold shadow-sm flex items-center justify-center" type="button">
+        1
+      </button>
+<button class="w-9 h-9 rounded-xl bg-surface-container-lowest text-on-surface hover:bg-surface-container-high font-label-md text-xs font-semibold shadow-xs flex items-center justify-center transition-colors" type="button">
+        2
+      </button>
+<button class="w-9 h-9 rounded-xl bg-surface-container-lowest text-on-surface hover:bg-surface-container-high font-label-md text-xs font-semibold shadow-xs flex items-center justify-center transition-colors" type="button">
+        3
+      </button>
+<span class="px-1 text-on-surface-variant font-label-sm">...</span>
+<button class="w-9 h-9 rounded-xl bg-surface-container-lowest text-on-surface hover:bg-surface-container-high font-label-md text-xs font-semibold shadow-xs flex items-center justify-center transition-colors" type="button">
+        18
+      </button>
+<button class="w-9 h-9 rounded-xl bg-surface-container-lowest text-on-surface-variant hover:text-on-surface flex items-center justify-center shadow-xs transition-colors" type="button">
+<span class="material-symbols-outlined text-base">chevron_right</span>
+</button>
+</div>
+</div>
+</div>
+<script>
+  // Subtle micro-interactions for instant filter toggles
+  document.querySelectorAll('button').forEach(btn => {
+    btn.addEventListener('click', function(e) {
+      if (this.innerText.includes('AI') || this.innerText.includes('View PDF')) {
+        const ripple = document.createElement('span');
+        ripple.classList.add('inline-block', 'w-1', 'h-1', 'rounded-full', 'bg-white', 'animate-ping', 'mr-1');
+      }
+    });
+  });
+</script></main></div></body></html>

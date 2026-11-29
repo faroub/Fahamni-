@@ -1,0 +1,92 @@
+@import "tailwindcss";
+
+@theme {
+  --color-on-surface: #021943;
+  --color-inverse-surface: #1b2f59;
+  --color-on-secondary-container: #00725e;
+  --color-error-container: #ffdad6;
+  --color-surface-tint: #1e55cf;
+  --color-tertiary-container: #885800;
+  --color-tertiary: #684200;
+  --color-inverse-primary: #b4c5ff;
+  --color-primary-fixed-dim: #b4c5ff;
+  --color-on-secondary-fixed-variant: #005142;
+  --color-on-secondary-fixed: #002019;
+  --color-outline-variant: #c3c6d6;
+  --color-on-error-container: #93000a;
+  --color-on-error: #ffffff;
+  --color-on-background: #021943;
+  --color-on-primary-fixed-variant: #003da9;
+  --color-inverse-on-surface: #eef0ff;
+  --color-error: #ba1a1a;
+  --color-on-tertiary-fixed: #291800;
+  --color-surface-container-high: #e1e7ff;
+  --color-on-surface-variant: #434654;
+  --color-on-secondary: #ffffff;
+  --color-surface-container-highest: #d9e2ff;
+  --color-on-tertiary-container: #ffd8a8;
+  --color-primary-fixed: #dbe1ff;
+  --color-surface-variant: #d9e2ff;
+  --color-surface-container-low: #f2f3ff;
+  --color-surface-container: #eaedff;
+  --color-on-primary-container: #d6ddff;
+  --color-secondary-fixed-dim: #4fdcbc;
+  --color-on-primary-fixed: #00174b;
+  --color-on-primary: #ffffff;
+  --color-surface-container-lowest: #ffffff;
+  --color-tertiary-fixed-dim: #ffb955;
+  --color-surface: #faf8ff;
+  --color-secondary-fixed: #70f9d8;
+  --color-on-tertiary-fixed-variant: #633f00;
+  --color-on-tertiary: #ffffff;
+  --color-tertiary-fixed: #ffddb4;
+  --color-secondary-container: #70f9d8;
+  --color-primary-container: #2459d3;
+  --color-background: #faf8ff;
+  --color-surface-bright: #faf8ff;
+  --color-surface-dim: #cdd9ff;
+  --color-secondary: #006b58;
+  --color-outline: #737685;
+  --color-primary: #0041b1;
+
+  --font-display: "Plus Jakarta Sans", "Noto Sans Arabic", sans-serif;
+  --font-sans: "DM Sans", "Noto Sans Arabic", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+  --font-arabic: "Noto Sans Arabic", "DM Sans", sans-serif;
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans);
+    background-color: var(--color-background);
+    color: var(--color-on-surface);
+  }
+}
+
+.font-code-formula {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.font-display-heading {
+  font-family: var(--font-display);
+}
+
+.font-arabic {
+  font-family: var(--font-arabic);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.katex {
+  font-size: 1.02em;
+}

@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config={darkMode:"class",theme:{extend:{"colors":{"on-surface":"#021943","inverse-surface":"#1b2f59","on-secondary-container":"#00725e","error-container":"#ffdad6","surface-tint":"#1e55cf","tertiary-container":"#885800","tertiary":"#684200","inverse-primary":"#b4c5ff","primary-fixed-dim":"#b4c5ff","on-secondary-fixed-variant":"#005142","on-secondary-fixed":"#002019","outline-variant":"#c3c6d6","on-error-container":"#93000a","on-error":"#ffffff","on-background":"#021943","on-primary-fixed-variant":"#003da9","inverse-on-surface":"#eef0ff","error":"#ba1a1a","on-tertiary-fixed":"#291800","surface-container-high":"#e1e7ff","on-surface-variant":"#434654","on-secondary":"#ffffff","surface-container-highest":"#d9e2ff","on-tertiary-container":"#ffd8a8","primary-fixed":"#dbe1ff","surface-variant":"#d9e2ff","surface-container-low":"#f2f3ff","surface-container":"#eaedff","on-primary-container":"#d6ddff","secondary-fixed-dim":"#4fdcbc","on-primary-fixed":"#00174b","on-primary":"#ffffff","surface-container-lowest":"#ffffff","tertiary-fixed-dim":"#ffb955","surface":"#faf8ff","secondary-fixed":"#70f9d8","on-tertiary-fixed-variant":"#633f00","on-tertiary":"#ffffff","tertiary-fixed":"#ffddb4","secondary-container":"#70f9d8","primary-container":"#2459d3","background":"#faf8ff","surface-bright":"#faf8ff","surface-dim":"#cdd9ff","secondary":"#006b58","outline":"#737685","primary":"#0041b1"},"borderRadius":{"DEFAULT":"0.25rem","lg":"0.5rem","xl":"0.75rem","full":"9999px"},"spacing":{"gutter":"1.5rem","space-sm":"0.5rem","margin-mobile":"1.25rem","space-xl":"2.5rem","margin":"3rem","space-md":"1rem","space-lg":"1.5rem","gutter-mobile":"1rem","space-xs":"0.25rem"},"fontFamily":{"code-formula":["Space Grotesk"],"label-sm":["Space Grotesk"],"headline-md":["Inter"],"body-sm":["Inter"],"label-md":["Space Grotesk"],"headline-sm":["Inter"],"display":["Inter"],"display-mobile":["Inter"],"body-md":["Inter"],"title-md":["Inter"],"headline-lg-mobile":["Inter"],"headline-lg":["Inter"],"body-lg":["Inter"]},"fontSize":{"code-formula":["0.875rem",{"lineHeight":"1.5rem","fontWeight":"500"}],"label-sm":["0.6875rem",{"lineHeight":"1rem","letterSpacing":"0.04em","fontWeight":"600"}],"headline-md":["1.5rem",{"lineHeight":"2rem","letterSpacing":"-0.015em","fontWeight":"600"}],"body-sm":["0.8125rem",{"lineHeight":"1.375rem","fontWeight":"400"}],"label-md":["0.8125rem",{"lineHeight":"1.25rem","letterSpacing":"0.02em","fontWeight":"600"}],"headline-sm":["1.25rem",{"lineHeight":"1.75rem","letterSpacing":"-0.01em","fontWeight":"600"}],"display":["3.25rem",{"lineHeight":"3.75rem","letterSpacing":"-0.03em","fontWeight":"800"}],"display-mobile":["2.25rem",{"lineHeight":"2.75rem","letterSpacing":"-0.025em","fontWeight":"800"}],"body-md":["0.9375rem",{"lineHeight":"1.625rem","fontWeight":"400"}],"title-md":["1rem",{"lineHeight":"1.5rem","letterSpacing":"-0.005em","fontWeight":"600"}],"headline-lg-mobile":["1.75rem",{"lineHeight":"2.25rem","letterSpacing":"-0.015em","fontWeight":"700"}],"headline-lg":["2.25rem",{"lineHeight":"2.75rem","letterSpacing":"-0.02em","fontWeight":"700"}],"body-lg":["1.125rem",{"lineHeight":"1.875rem","fontWeight":"400"}]}}}}</script></head><body class="bg-background font-body-md text-on-surface antialiased overflow-x-hidden"><aside class="fixed left-0 top-0 h-full w-72 bg-surface-container-lowest z-40 flex flex-col justify-between shadow-[0_1px_8px_rgba(2,25,67,0.04)] border-r border-outline-variant/30"><div class="flex flex-col flex-1 overflow-y-auto px-4 pt-4"><div class="flex items-center gap-3 px-2 mb-6"><img alt="FAHAMNI Brand Logo" class="h-8 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/ALJJyrDeZgXI9460rpllWn_MyikRtNz5z-iMtKIOn1_hDyQ66xsJ4M4X931HzrpDBoLkxzDAw3xH-Mfsx0EENSdDIkM8VvGaUG7Cj9c6iyjwOT1LvXUS1IcaglruYUHt3ctj-qRkzt0Ruea1-27r1ojTE5gb5EeZP5CPqZkaF7RsQZ0q3B5G5MTDRUnznxEYlXhaCfrFpzvdoIa9uxjSLOQ1QjDB9VatJM5kLqY9sEJkeg2urg"/><div class="flex flex-col"><span class="font-label-md text-primary font-bold tracking-tight text-base leading-none">FAHAMNI</span><span class="font-label-sm text-on-surface-variant uppercase text-[10px] tracking-wider mt-0.5">فهمني • AI Academic Core</span></div></div><nav class="flex flex-col gap-1"><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="dashboard" href="#"><span class="material-symbols-outlined text-xl">dashboard</span><span class="truncate">Dashboard / الرئيسية</span></a><a class="flex items-center justify-between px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="ai-tutor" href="#"><div class="flex items-center gap-3 truncate"><span class="material-symbols-outlined text-xl">smart_toy</span><span class="truncate">AI Tutor / أستاذك الذكي</span></div><span class="font-label-sm text-[10px] px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container uppercase tracking-wide shrink-0 font-bold">24/7 AI</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="exam-archive" href="#"><span class="material-symbols-outlined text-xl">archive</span><span class="truncate">Exam Archive / أرشيف BAC &amp; BEM</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg bg-primary-container text-on-primary font-semibold shadow-[0_2px_8px_rgba(36,89,211,0.28)]" data-path="practice-center" href="#"><span class="material-symbols-outlined text-xl">psychology</span><span class="truncate">Practice Center / مركز التمارين</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="my-learning" href="#"><span class="material-symbols-outlined text-xl">bookmark</span><span class="truncate">My Learning / مساراتي التعليمية</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="my-progress" href="#"><span class="material-symbols-outlined text-xl">trending_up</span><span class="truncate">My Progress / تقدمي وإحصائياتي</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="profile-settings" href="#"><span class="material-symbols-outlined text-xl">manage_accounts</span><span class="truncate">Profile / الملف الشخصي</span></a></nav></div><div class="p-4 border-t-0 flex flex-col gap-3 bg-surface-container-lowest"><div class="p-3.5 rounded-xl bg-surface-container-low shadow-[0_1px_3px_0_rgba(23,43,85,0.04)] flex flex-col gap-2.5"><div class="flex items-center justify-between"><span class="font-label-sm text-[11px] uppercase tracking-wider text-primary font-bold">PRO STUDENT</span><span class="font-label-sm text-[11px] text-tertiary-container font-semibold">3,500 DZD/yr</span></div><p class="font-body-sm text-[11px] text-on-surface-variant leading-relaxed">Unlimited Algerian BAC algorithmic solving &amp; neural revision matrices.</p><button class="w-full py-1.5 px-3 rounded-lg bg-primary-container text-on-primary font-label-md text-xs font-semibold hover:bg-primary transition-colors flex items-center justify-center gap-1.5 shadow-[0_2px_8px_rgba(36,89,211,0.2)]" type="button"><span class="material-symbols-outlined text-sm">bolt</span>Upgrade Plan</button></div><div class="px-1.5 py-1"><div class="flex justify-between items-center text-xs font-label-sm text-on-surface-variant mb-1.5"><span class="text-[11px]">Daily AI Synthesis Quota</span><span class="text-[11px] font-bold text-on-surface">84%</span></div><div class="w-full h-1.5 bg-surface-container-highest rounded-full overflow-hidden"><div class="h-full bg-secondary rounded-full w-[84%]"></div></div></div></div></aside><div class="pl-72"><header class="fixed top-0 left-72 right-0 h-16 bg-surface-container-lowest/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(2,25,67,0.04)] z-30 border-b border-outline-variant/30"><div class="h-16 w-full px-6 flex items-center justify-between gap-4"><div class="flex items-center gap-3 flex-1 max-w-xl"><div class="relative w-full"><span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-lg">search</span><input class="w-full h-10 pl-9 pr-4 rounded-lg bg-surface-container-low text-on-surface font-body-md text-sm placeholder:text-on-surface-variant focus:outline-none focus:bg-surface-container-lowest transition-all" placeholder="Search exams, subjects, formulas, BAC topics..." type="search"/></div><div class="hidden xl:flex items-center shrink-0 px-3 py-1.5 rounded-full bg-surface-container text-on-surface font-label-sm text-xs font-semibold whitespace-nowrap"><span class="material-symbols-outlined text-sm text-primary mr-1">school</span>3AS - Sciences Expérimentales (BAC 2025)</div></div><div class="flex items-center gap-3 shrink-0"><div class="hidden lg:flex items-center px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-xs font-semibold gap-1.5"><span class="w-2 h-2 rounded-full bg-secondary animate-pulse"></span>AI Tutor Online</div><div class="flex items-center rounded-lg bg-surface-container-low p-0.5 text-xs font-label-sm text-on-surface-variant"><button class="px-2 py-1 rounded bg-surface-container-lowest text-on-surface font-bold shadow-sm" type="button">العربية</button><button class="px-2 py-1 rounded hover:text-on-surface transition-colors" type="button">FR</button><button class="px-2 py-1 rounded hover:text-on-surface transition-colors" type="button">EN</button></div><button class="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-primary-container text-on-primary font-label-md text-xs font-semibold hover:bg-primary transition-all shadow-[0_2px_8px_rgba(36,89,211,0.2)]" type="button"><span class="material-symbols-outlined text-sm">auto_awesome</span>Ask AI</button><div class="flex items-center gap-2 pl-2"><div class="flex flex-col items-end"><span class="font-label-sm text-xs font-bold text-on-surface leading-tight">Amine B.</span><span class="font-label-sm text-[10px] text-secondary font-semibold">1,250 DZD Credits</span></div><img alt="Profile" class="w-8 h-8 rounded-full object-cover ring-2 ring-surface-container" src="https://lh3.googleusercontent.com/aida-public/AB6AXuA-EvbeKO7UYZU_3HWXRCg6BdsfPEYuw5R77V8RCc_G53K4qpKox3p6j3RVUKKi01ZiknwnBMvojMh-hXe31RWIf2SZ8v72rY0Y6HO64xm0y13E4OgkY_fnj3pTl7Q9igpbTTQX9Nm5UwYS-F3ZzqLqkfW90tAitGofmUmIGBOWctJhp66BftnvFJUEn1u0zbZY9U1ZHn5sn1tb5bC-3rtmkTw5ywsuBTK9DF-N051B"/></div></div></div></header><main class="w-full pt-16 bg-background min-h-screen relative"><div class="flex flex-col w-full relative">
+<!-- BACKGROUND PRACTICE CENTER (BLURRED / DIMMED CONTEXT LAYER) -->
+<div aria-hidden="true" class="w-full max-w-[1440px] mx-auto px-6 lg:px-12 py-8 filter blur-md pointer-events-none select-none opacity-40">
+<div class="flex items-center justify-between mb-8">
+<div>
+<div class="flex items-center gap-2 mb-1">
+<span class="font-label-sm text-xs uppercase tracking-widest text-secondary font-bold">FAHAMNI PRACTICE SUITE</span>
+<span class="px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant font-label-sm text-[11px]">3AS Expérimentales</span>
+</div>
+<h1 class="font-headline-lg text-on-surface tracking-tight">Espace d'Entraînement Algorithmique &amp; Archives</h1>
+</div>
+<div class="flex gap-3">
+<button class="px-4 py-2 rounded-xl bg-surface-container text-on-surface font-label-md text-xs font-semibold">Toutes les Sessions</button>
+<button class="px-4 py-2 rounded-xl bg-primary-container text-on-primary font-label-md text-xs font-semibold">Générateur Annales</button>
+</div>
+</div>
+<div class="grid grid-cols-12 gap-6">
+<div class="col-span-8 grid grid-cols-2 gap-4">
+<div class="p-6 rounded-2xl bg-surface-container-lowest shadow-sm flex flex-col justify-between h-48">
+<div>
+<span class="font-label-sm text-xs text-primary font-bold">ANNALES MATHEMATIQUES</span>
+<h3 class="font-headline-sm text-on-surface mt-1">Sujets Nationaux 2012 - 2024</h3>
+</div>
+<div class="h-2 bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-secondary w-3/4"></div>
+</div>
+</div>
+<div class="p-6 rounded-2xl bg-surface-container-lowest shadow-sm flex flex-col justify-between h-48">
+<div>
+<span class="font-label-sm text-xs text-tertiary font-bold">SCIENCES DE LA NATURE</span>
+<h3 class="font-headline-sm text-on-surface mt-1">Banque d'exercices raisonnement</h3>
+</div>
+<div class="h-2 bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-primary-container w-1/2"></div>
+</div>
+</div>
+</div>
+<div class="col-span-4 p-6 rounded-2xl bg-surface-container-lowest shadow-sm flex flex-col gap-4">
+<span class="font-label-sm text-xs text-on-surface-variant font-bold">DERNIÈRES STATISTIQUES RÉGIONALES</span>
+<div class="h-24 bg-surface-container rounded-xl flex items-center justify-center text-on-surface-variant text-sm font-code-formula">
+          14,200 Simulations Wilayas
+        </div>
+</div>
+</div>
+</div>
+<!-- COMPREHENSIVE CENTRED MODAL OVERLAY -->
+<div class="fixed inset-0 top-16 left-72 bg-on-surface/50 backdrop-blur-md z-50 flex items-center justify-center p-4 lg:p-6 overflow-y-auto">
+<!-- MODAL CONTAINER (Max width 1020px, crisp borders, fully visible high-fidelity dialog) -->
+<div class="w-full max-w-[1020px] max-h-[calc(100vh-5rem)] bg-surface-container-lowest rounded-2xl border border-outline-variant/60 shadow-[0_20px_60px_-15px_rgba(2,25,67,0.35)] flex flex-col overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-200">
+<!-- 1. MODAL HEADER -->
+<div class="px-6 sm:px-7 pt-5 pb-4 bg-surface-container-lowest border-b border-outline-variant/40 flex flex-col gap-3 shrink-0">
+<div class="flex items-start justify-between gap-4">
+<div class="flex flex-col">
+<!-- Header Badges -->
+<div class="flex items-center gap-2 mb-2 flex-wrap">
+<span class="px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary font-label-sm text-[10px] tracking-wider uppercase font-bold flex items-center gap-1.5 shadow-sm">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary-fixed animate-ping"></span>
+ONEC Barème Officiel 2025
+</span>
+<span class="px-2.5 py-0.5 rounded-full bg-surface-container-high text-primary font-label-sm text-[10px] tracking-wider uppercase font-bold border border-primary/20">
+Sujets Pilotes des 58 Wilayas
+</span>
+<span class="px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-[10px] tracking-wider uppercase font-bold">
+Algorithme Fahamni v4.2
+</span>
+</div>
+<!-- Title and Bilingual Subtitle -->
+<h2 class="font-headline-md text-on-surface tracking-tight flex items-baseline gap-2 flex-wrap">
+<span class="font-bold">Simulateur BAC Blanc par Wilaya</span>
+<span class="text-outline-variant font-normal">/</span>
+<span class="text-primary font-headline-sm font-semibold tracking-normal" dir="rtl">محاكي البكالوريا التجريبية لولايات الوطن</span>
+</h2>
+<p class="font-body-sm text-on-surface-variant text-xs mt-1 max-w-3xl leading-relaxed">
+Entraînez-vous dans les conditions réelles du Baccalauréat Algérien sur les épreuves des lycées d'excellence régionaux (Kouba, Oran, Constantine, Sétif...). Correction IA au 0.25 pt près.
+</p>
+</div>
+<!-- Top Action Controls -->
+<div class="flex items-center gap-1.5 shrink-0">
+<button class="w-8 h-8 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors flex items-center justify-center" title="Guide d'évaluation ONEC" type="button">
+<span class="material-symbols-outlined text-lg">help_outline</span>
+</button>
+<button class="w-8 h-8 rounded-lg text-on-surface-variant hover:bg-error-container hover:text-error transition-colors flex items-center justify-center" title="Fermer la fenêtre" type="button">
+<span class="material-symbols-outlined text-xl">close</span>
+</button>
+</div>
+</div>
+<!-- 2. STEPPER HEADER -->
+<div class="grid grid-cols-3 gap-2.5 pt-1">
+<!-- Step 1: Active -->
+<div class="flex items-center gap-2.5 p-2 rounded-xl bg-surface-container-high border border-primary/30 text-on-surface shadow-xs">
+<span class="w-6 h-6 rounded-lg bg-primary-container text-on-primary flex items-center justify-center font-label-sm text-xs font-bold shrink-0">1</span>
+<div class="min-w-0">
+<p class="font-label-sm text-[11px] font-bold text-primary truncate">Step 1: Wilaya &amp; Établissement Pilote</p>
+<p class="font-body-sm text-[10px] text-on-surface-variant truncate" dir="rtl">الولاية والمؤسسة المرجعية</p>
+</div>
+</div>
+<!-- Step 2: Matière -->
+<div class="flex items-center gap-2.5 p-2 rounded-xl bg-surface-container-low border border-outline-variant/30 text-on-surface">
+<span class="w-6 h-6 rounded-lg bg-surface-container-highest text-on-surface-variant flex items-center justify-center font-label-sm text-xs font-bold shrink-0">2</span>
+<div class="min-w-0">
+<p class="font-label-sm text-[11px] font-semibold truncate">Step 2: Matière &amp; Sujet Officiel</p>
+<p class="font-body-sm text-[10px] text-on-surface-variant truncate" dir="rtl">المادة والموضوع</p>
+</div>
+</div>
+<!-- Step 3: Chrono -->
+<div class="flex items-center gap-2.5 p-2 rounded-xl bg-surface-container-low border border-outline-variant/30 text-on-surface">
+<span class="w-6 h-6 rounded-lg bg-surface-container-highest text-on-surface-variant flex items-center justify-center font-label-sm text-xs font-bold shrink-0">3</span>
+<div class="min-w-0">
+<p class="font-label-sm text-[11px] font-semibold truncate">Step 3: Conditions Réelles &amp; Chrono</p>
+<p class="font-body-sm text-[10px] text-on-surface-variant truncate" dir="rtl">شروط الامتحان والوقت</p>
+</div>
+</div>
+</div>
+</div>
+<!-- 3. MAIN MODAL BODY (TWO COLUMN LAYOUT) -->
+<div class="p-6 overflow-y-auto max-h-[calc(100vh-17.5rem)] bg-background">
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+<!-- LEFT / MAIN CONFIGURATION COLUMN (8 Cols) -->
+<div class="lg:col-span-8 flex flex-col gap-5">
+<!-- a) Selection of Wilaya (with search & popular tags) -->
+<div class="bg-surface-container-lowest p-4 rounded-xl border border-outline-variant/40 shadow-xs flex flex-col gap-3">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="w-5 h-5 rounded-md bg-primary-container text-on-primary flex items-center justify-center font-code-formula text-[10px] font-bold">A</span>
+<h3 class="font-title-md text-sm font-bold text-on-surface">Sélection de la Wilaya &amp; Établissement</h3>
+<span class="font-label-sm text-xs text-on-surface-variant" dir="rtl">(اختيار الولاية)</span>
+</div>
+<span class="font-label-sm text-[10px] px-2 py-0.5 rounded bg-surface-container text-on-surface-variant font-semibold">58 Wilayas Intégrées</span>
+</div>
+<!-- Search Input -->
+<div class="relative w-full">
+<span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-base">search</span>
+<input class="w-full h-8 pl-8 pr-3 rounded-lg bg-surface-container-low border border-outline-variant/40 text-on-surface text-xs placeholder:text-on-surface-variant focus:outline-none focus:border-primary transition-all font-body-sm" placeholder="Rechercher par Wilaya (ex: 16 Alger, 31 Oran, 25 Constantine)..." type="text" value="16 - Alger"/>
+</div>
+<!-- Wilaya Chips Grid -->
+<div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+<!-- 16 - Alger (Selected) -->
+<div class="p-2 rounded-lg bg-surface-container-high border-2 border-primary cursor-pointer transition-all flex flex-col justify-between relative shadow-xs">
+<div class="flex items-center justify-between">
+<span class="font-code-formula text-[10px] font-bold text-primary px-1.5 py-0.5 rounded bg-surface-container-lowest">16 - Alger</span>
+<span class="material-symbols-outlined text-primary text-sm font-bold">check_circle</span>
+</div>
+<p class="font-label-md text-xs font-bold text-on-surface mt-1 leading-snug">Lycée Math Kouba</p>
+<p class="font-body-sm text-[10px] text-on-surface-variant truncate">Frantz Fanon / El Mokrani</p>
+</div>
+<!-- 31 - Oran -->
+<div class="p-2 rounded-lg bg-surface-container-low hover:bg-surface-container border border-outline-variant/30 cursor-pointer transition-all flex flex-col justify-between">
+<div class="flex items-center justify-between">
+<span class="font-code-formula text-[10px] font-bold text-on-surface-variant px-1.5 py-0.5 rounded bg-surface-container-lowest">31 - Oran</span>
+<span class="font-label-sm text-[9px] text-secondary font-bold">Dispo</span>
+</div>
+<p class="font-label-md text-xs font-bold text-on-surface mt-1 leading-snug">Lycée Colonel Lotfi</p>
+<p class="font-body-sm text-[10px] text-on-surface-variant truncate">Session Mai 2024</p>
+</div>
+<!-- 25 - Constantine -->
+<div class="p-2 rounded-lg bg-surface-container-low hover:bg-surface-container border border-outline-variant/30 cursor-pointer transition-all flex flex-col justify-between">
+<div class="flex items-center justify-between">
+<span class="font-code-formula text-[10px] font-bold text-on-surface-variant px-1.5 py-0.5 rounded bg-surface-container-lowest">25 - Constantine</span>
+<span class="font-label-sm text-[9px] text-secondary font-bold">Dispo</span>
+</div>
+<p class="font-label-md text-xs font-bold text-on-surface mt-1 leading-snug">Lycée Hihi Mokhtar</p>
+<p class="font-body-sm text-[10px] text-on-surface-variant truncate">Pôle Élite Est</p>
+</div>
+<!-- 19 - Sétif -->
+<div class="p-2 rounded-lg bg-surface-container-low hover:bg-surface-container border border-outline-variant/30 cursor-pointer transition-all flex flex-col justify-between">
+<div class="flex items-center justify-between">
+<span class="font-code-formula text-[10px] font-bold text-on-surface-variant px-1.5 py-0.5 rounded bg-surface-container-lowest">19 - Sétif</span>
+<span class="font-label-sm text-[9px] text-secondary font-bold">Dispo</span>
+</div>
+<p class="font-label-md text-xs font-bold text-on-surface mt-1 leading-snug">Lycée Malika Gaid</p>
+<p class="font-body-sm text-[10px] text-on-surface-variant truncate">Épreuve Pilote Académique</p>
+</div>
+<!-- 15 - Tizi Ouzou -->
+<div class="p-2 rounded-lg bg-surface-container-low hover:bg-surface-container border border-outline-variant/30 cursor-pointer transition-all flex flex-col justify-between">
+<div class="flex items-center justify-between">
+<span class="font-code-formula text-[10px] font-bold text-on-surface-variant px-1.5 py-0.5 rounded bg-surface-container-lowest">15 - Tizi Ouzou</span>
+<span class="font-label-sm text-[9px] text-secondary font-bold">Dispo</span>
+</div>
+<p class="font-label-md text-xs font-bold text-on-surface mt-1 leading-snug">Lycée Stambouli</p>
+<p class="font-body-sm text-[10px] text-on-surface-variant truncate">Haute Performance</p>
+</div>
+<!-- Other Wilayas tag list -->
+<div class="p-2 rounded-lg bg-surface-container-lowest border border-dashed border-outline-variant flex flex-col justify-center items-center text-center">
+<span class="font-label-sm text-[10px] text-on-surface-variant font-bold">Autres Wilayas</span>
+<span class="font-code-formula text-[10px] text-primary mt-0.5">06 Béjaïa • 09 Blida • 30 Ouargla</span>
+</div>
+</div>
+</div>
+<!-- b) Featured Lycée Profile -->
+<div class="bg-surface-container-low p-4 rounded-xl border border-outline-variant/30 flex flex-col gap-3">
+<div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+<div class="flex items-center gap-2.5">
+<div class="w-9 h-9 rounded-lg bg-surface-container-lowest shadow-xs flex items-center justify-center text-primary shrink-0">
+<span class="material-symbols-outlined text-xl">account_balance</span>
+</div>
+<div>
+<h4 class="font-label-md text-xs font-bold text-on-surface leading-tight">Lycée des Mathématiques de Kouba (Alger) — Épreuve Pilote Mai 2024/2025</h4>
+<p class="font-body-sm text-[11px] text-on-surface-variant">Étalon officiel national de rigueur académique pour le BAC Série Sciences &amp; Maths.</p>
+</div>
+</div>
+<span class="px-2 py-0.5 rounded bg-secondary-container text-on-secondary-container font-label-sm text-[10px] font-bold whitespace-nowrap">Conforme ONEC</span>
+</div>
+<!-- Profile Metrics Row -->
+<div class="grid grid-cols-3 gap-2 pt-1 border-t border-outline-variant/20">
+<div class="flex flex-col bg-surface-container-lowest p-2 rounded-lg">
+<span class="font-label-sm text-[10px] text-on-surface-variant uppercase tracking-wider">Taux d'Excellence</span>
+<span class="font-code-formula text-xs font-bold text-secondary">94% Mention TB/B</span>
+</div>
+<div class="flex flex-col bg-surface-container-lowest p-2 rounded-lg">
+<span class="font-label-sm text-[10px] text-on-surface-variant uppercase tracking-wider">Indice de Difficulté</span>
+<span class="font-code-formula text-xs font-bold text-tertiary">8.9 / 10 • Élevé</span>
+</div>
+<div class="flex flex-col bg-surface-container-lowest p-2 rounded-lg">
+<span class="font-label-sm text-[10px] text-on-surface-variant uppercase tracking-wider">Candidats Fahamni</span>
+<span class="font-code-formula text-xs font-bold text-primary">14,850 ont composé</span>
+</div>
+</div>
+</div>
+<!-- c) Discipline & Coefficient configuration -->
+<div class="bg-surface-container-lowest p-4 rounded-xl border border-outline-variant/40 shadow-xs flex flex-col gap-3">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="w-5 h-5 rounded-md bg-primary-container text-on-primary flex items-center justify-center font-code-formula text-[10px] font-bold">B</span>
+<h3 class="font-title-md text-sm font-bold text-on-surface">Discipline &amp; Coefficient Officiel</h3>
+<span class="font-label-sm text-xs text-on-surface-variant" dir="rtl">(المادة والمعامل)</span>
+</div>
+<span class="font-label-sm text-[10px] text-primary font-bold">Filière: Sciences Expérimentales (3AS)</span>
+</div>
+<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+<!-- Mathématiques (SELECTED) -->
+<div class="p-3 rounded-xl bg-surface-container-high border-2 border-primary flex flex-col justify-between gap-2 shadow-xs cursor-pointer">
+<div class="flex items-center justify-between">
+<span class="font-label-sm text-[10px] px-2 py-0.5 rounded-full bg-primary text-on-primary font-bold">Sélectionné</span>
+<span class="font-code-formula text-xs font-bold text-primary">Coeff 7</span>
+</div>
+<div>
+<p class="font-label-md text-xs font-bold text-on-surface leading-snug">Mathématiques / الرياضيات</p>
+<p class="font-body-sm text-[10px] text-on-surface-variant mt-0.5">03h 30m (+30 min lecture réglementaire)</p>
+</div>
+<div class="flex items-center gap-1 text-[10px] text-secondary font-semibold">
+<span class="material-symbols-outlined text-xs">verified</span>
+<span>Sujet complet 4 exercices</span>
+</div>
+</div>
+<!-- Sciences Nature & Vie -->
+<div class="p-3 rounded-xl bg-surface-container-low hover:bg-surface-container border border-outline-variant/30 flex flex-col justify-between gap-2 transition-all cursor-pointer">
+<div class="flex items-center justify-between">
+<span class="font-label-sm text-[10px] px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant font-semibold">Option</span>
+<span class="font-code-formula text-xs font-bold text-on-surface">Coeff 6</span>
+</div>
+<div>
+<p class="font-label-md text-xs font-bold text-on-surface leading-snug">Sciences Nature &amp; Vie / علوم الطبيعة</p>
+<p class="font-body-sm text-[10px] text-on-surface-variant mt-0.5">04h 30m (+30 min)</p>
+</div>
+<span class="text-[10px] text-on-surface-variant">Raisonnement scientifique</span>
+</div>
+<!-- Physique-Chimie -->
+<div class="p-3 rounded-xl bg-surface-container-low hover:bg-surface-container border border-outline-variant/30 flex flex-col justify-between gap-2 transition-all cursor-pointer">
+<div class="flex items-center justify-between">
+<span class="font-label-sm text-[10px] px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant font-semibold">Option</span>
+<span class="font-code-formula text-xs font-bold text-on-surface">Coeff 5</span>
+</div>
+<div>
+<p class="font-label-md text-xs font-bold text-on-surface leading-snug">Physique - Chimie / الفيزياء</p>
+<p class="font-body-sm text-[10px] text-on-surface-variant mt-0.5">03h 30m (+30 min)</p>
+</div>
+<span class="text-[10px] text-on-surface-variant">Cinétique, RC/RL, Mécanique</span>
+</div>
+</div>
+</div>
+<!-- d) Réglementation BAC Algérien & Chronomètre -->
+<div class="bg-surface-container-lowest p-4 rounded-xl border border-outline-variant/40 shadow-xs flex flex-col gap-3">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="w-5 h-5 rounded-md bg-primary-container text-on-primary flex items-center justify-center font-code-formula text-[10px] font-bold">C</span>
+<h3 class="font-title-md text-sm font-bold text-on-surface">Réglementation BAC Algérien &amp; Mode Chrono</h3>
+<span class="font-label-sm text-xs text-on-surface-variant" dir="rtl">(قوانين وضوابط الامتحان)</span>
+</div>
+</div>
+<!-- Double subject choice note -->
+<div class="p-2.5 rounded-lg bg-surface-container-low border-l-4 border-primary flex items-start gap-2.5 text-xs">
+<span class="material-symbols-outlined text-primary text-base shrink-0 mt-0.5">fact_check</span>
+<div class="leading-relaxed">
+<span class="font-bold text-on-surface">Règle Ministérielle du Double Sujet:</span>
+<span class="text-on-surface-variant">L'élève bénéficie obligatoirement du choix entre <strong>Sujet 1</strong> (Analyse &amp; Suites arithmético-géométriques) et <strong>Sujet 2</strong> (Géométrie dans l'espace &amp; Nombres complexes). 30 minutes de lecture comparative sont accordées au début de l'épreuve.</span>
+</div>
+</div>
+<!-- Mode Selection: Strict Real Exam vs Assisted Revision -->
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+<!-- Chrono Verrouillé Strict (Selected) -->
+<label class="p-3 rounded-xl bg-surface-container-high border-2 border-primary flex flex-col justify-between gap-2 cursor-pointer shadow-xs">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-lg">lock_clock</span>
+<span class="font-label-md text-xs font-bold text-on-surface">Chronomètre Verrouillé Officiel ONEC</span>
+</div>
+<input checked="" class="accent-primary w-4 h-4 cursor-pointer" name="timer_mode" type="radio"/>
+</div>
+<p class="font-body-sm text-[11px] text-on-surface-variant leading-relaxed">
+Condition BAC stricte (04h 00m): aucune pause permise, verrouillage d'écran optionnel, décompte impératif avec alerte à T-15min.
+</p>
+<span class="font-label-sm text-[10px] text-primary font-bold">Recommandé pour l'évaluation réelle</span>
+</label>
+<!-- Assisted Revision -->
+<label class="p-3 rounded-xl bg-surface-container-low hover:bg-surface-container border border-outline-variant/30 flex flex-col justify-between gap-2 cursor-pointer transition-all">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-secondary text-lg">psychology_alt</span>
+<span class="font-label-md text-xs font-bold text-on-surface">Mode Révision Assistée IA Fahamni</span>
+</div>
+<input class="accent-primary w-4 h-4 cursor-pointer" name="timer_mode" type="radio"/>
+</div>
+<p class="font-body-sm text-[11px] text-on-surface-variant leading-relaxed">
+Rythme libre avec mise en pause autorisée, indices de méthode progressifs et détection d'erreurs en temps réel par le tuteur IA.
+</p>
+<span class="font-label-sm text-[10px] text-secondary font-bold">Apprentissage et entraînement étape par étape</span>
+</label>
+</div>
+</div>
+</div>
+<!-- RIGHT COLUMN / SUMMARY & INSPECTION CARD (4 Cols) -->
+<div class="lg:col-span-4 flex flex-col gap-4">
+<!-- Sticky Synthesis Card -->
+<div class="bg-surface-container-lowest p-4 rounded-xl border border-outline-variant/40 shadow-xs flex flex-col gap-3">
+<div class="flex items-center justify-between pb-2 border-b border-outline-variant/30">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-lg">assignment</span>
+<div>
+<h4 class="font-title-md text-xs font-bold text-on-surface leading-tight">Fiche Synthèse de l'Épreuve</h4>
+<span class="font-label-sm text-[10px] text-on-surface-variant" dir="rtl">(بطاقة الامتحان الرسمية)</span>
+</div>
+</div>
+<span class="font-code-formula text-[10px] font-bold text-primary px-2 py-0.5 rounded bg-surface-container">BAC-DZ-1601</span>
+</div>
+<!-- Details list -->
+<div class="flex flex-col gap-2.5 text-xs">
+<!-- Durée totale -->
+<div class="flex items-center justify-between py-1 border-b border-outline-variant/20">
+<span class="font-body-sm text-[11px] text-on-surface-variant flex items-center gap-1.5">
+<span class="material-symbols-outlined text-sm text-outline">schedule</span>
+Durée Totale:
+</span>
+<span class="font-code-formula text-xs font-bold text-on-surface">04h 00m (3h30 + 30m)</span>
+</div>
+<!-- Barème -->
+<div class="flex items-center justify-between py-1 border-b border-outline-variant/20">
+<span class="font-body-sm text-[11px] text-on-surface-variant flex items-center gap-1.5">
+<span class="material-symbols-outlined text-sm text-outline">grading</span>
+Barème Officiel:
+</span>
+<span class="font-label-sm text-xs font-bold text-primary">20/20 détaillé ONEC</span>
+</div>
+<!-- Mode de correction -->
+<div class="flex flex-col gap-1 py-1 border-b border-outline-variant/20">
+<span class="font-body-sm text-[11px] text-on-surface-variant flex items-center gap-1.5">
+<span class="material-symbols-outlined text-sm text-secondary">smart_toy</span>
+Mode de Correction:
+</span>
+<div class="p-2 rounded bg-surface-container-low text-[11px] font-body-sm text-on-surface leading-tight">
+<strong>IA Fahamni Neural Barème</strong> — Détection rigoureuse des étapes de calcul, des théorèmes cités et barème dégressif au 0.25 pt.
+</div>
+</div>
+<!-- Langue des explications -->
+<div class="flex items-center justify-between py-1 border-b border-outline-variant/20">
+<span class="font-body-sm text-[11px] text-on-surface-variant flex items-center gap-1.5">
+<span class="material-symbols-outlined text-sm text-outline">translate</span>
+Langue Explications:
+</span>
+<span class="font-label-sm text-[11px] font-bold text-secondary">Mixte FR / Darija DZ</span>
+</div>
+<!-- Projections de Mention -->
+<div class="flex flex-col gap-1.5 py-1">
+<span class="font-body-sm text-[11px] text-on-surface-variant flex items-center gap-1.5">
+<span class="material-symbols-outlined text-sm text-tertiary">military_tech</span>
+Projections Estimatives:
+</span>
+<div class="grid grid-cols-3 gap-1 text-center font-code-formula text-[10px]">
+<div class="p-1 rounded bg-surface-container-low">
+<span class="text-on-surface-variant block">≥16</span>
+<span class="font-bold text-primary">Très Bien</span>
+</div>
+<div class="p-1 rounded bg-surface-container-low">
+<span class="text-on-surface-variant block">≥14</span>
+<span class="font-bold text-secondary">Bien</span>
+</div>
+<div class="p-1 rounded bg-surface-container-low">
+<span class="text-on-surface-variant block">≥12</span>
+<span class="font-bold text-on-surface">Assez Bien</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Secondary Action: Aperçu PDF -->
+<button class="w-full mt-1 py-2 px-3 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface font-label-md text-xs font-semibold transition-all flex items-center justify-center gap-2 border border-outline-variant/30" type="button">
+<span class="material-symbols-outlined text-base text-primary">picture_as_pdf</span>
+<span>Aperçu du Sujet PDF (Watermark ONEC)</span>
+</button>
+</div>
+<!-- Quick Security & Authenticity Certificate -->
+<div class="p-3 rounded-xl bg-gradient-to-br from-secondary-container/20 to-surface-container-low border border-secondary/20 flex items-start gap-2.5">
+<span class="material-symbols-outlined text-secondary text-lg shrink-0 mt-0.5">verified_user</span>
+<div class="text-[11px] leading-relaxed text-on-surface">
+<span class="font-bold">Garantie Fahamni Academic:</span>
+<span class="text-on-surface-variant">Sujet validé par l'inspection de mathématiques d'Alger Centre. Structure rigoureusement calquée sur l'épreuve de juin 2025.</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- 4. MODAL FOOTER -->
+<div class="px-6 sm:px-7 py-3.5 bg-surface-container-lowest border-t border-outline-variant/40 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
+<!-- Left note -->
+<div class="flex items-center gap-2 text-on-surface-variant text-xs w-full sm:w-auto">
+<span class="w-2 h-2 rounded-full bg-secondary shrink-0"></span>
+<p class="font-body-sm text-[11px] leading-tight text-on-surface-variant">
+Conforme aux arrêtés du Ministère de l'Éducation Nationale — Session Juin 2025.
+</p>
+</div>
+<!-- Right CTA actions -->
+<div class="flex items-center gap-2.5 w-full sm:w-auto justify-end">
+<button class="px-4 py-2 rounded-lg bg-surface-container text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-label-md text-xs font-semibold transition-colors" type="button">
+Quitter / إغلاق
+</button>
+<button class="px-5 py-2.5 rounded-xl bg-primary-container text-on-primary hover:bg-primary font-label-md text-xs font-bold transition-all shadow-[0_2px_12px_rgba(36,89,211,0.25)] flex items-center gap-2" type="button">
+<span class="material-symbols-outlined text-base animate-pulse">timer</span>
+<span>Lancer l'Épreuve en Conditions Réelles</span>
+<span class="font-label-sm text-[10px] text-on-primary-container font-normal" dir="rtl">(ابدأ الامتحان التجريبي)</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+</div></main></div></body></html>

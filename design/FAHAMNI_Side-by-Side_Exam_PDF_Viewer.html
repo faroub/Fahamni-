@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config={darkMode:"class",theme:{extend:{"colors":{"on-surface":"#021943","inverse-surface":"#1b2f59","on-secondary-container":"#00725e","error-container":"#ffdad6","surface-tint":"#1e55cf","tertiary-container":"#885800","tertiary":"#684200","inverse-primary":"#b4c5ff","primary-fixed-dim":"#b4c5ff","on-secondary-fixed-variant":"#005142","on-secondary-fixed":"#002019","outline-variant":"#c3c6d6","on-error-container":"#93000a","on-error":"#ffffff","on-background":"#021943","on-primary-fixed-variant":"#003da9","inverse-on-surface":"#eef0ff","error":"#ba1a1a","on-tertiary-fixed":"#291800","surface-container-high":"#e1e7ff","on-surface-variant":"#434654","on-secondary":"#ffffff","surface-container-highest":"#d9e2ff","on-tertiary-container":"#ffd8a8","primary-fixed":"#dbe1ff","surface-variant":"#d9e2ff","surface-container-low":"#f2f3ff","surface-container":"#eaedff","on-primary-container":"#d6ddff","secondary-fixed-dim":"#4fdcbc","on-primary-fixed":"#00174b","on-primary":"#ffffff","surface-container-lowest":"#ffffff","tertiary-fixed-dim":"#ffb955","surface":"#faf8ff","secondary-fixed":"#70f9d8","on-tertiary-fixed-variant":"#633f00","on-tertiary":"#ffffff","tertiary-fixed":"#ffddb4","secondary-container":"#70f9d8","primary-container":"#2459d3","background":"#faf8ff","surface-bright":"#faf8ff","surface-dim":"#cdd9ff","secondary":"#006b58","outline":"#737685","primary":"#0041b1"},"borderRadius":{"DEFAULT":"0.25rem","lg":"0.5rem","xl":"0.75rem","full":"9999px"},"spacing":{"gutter":"1.5rem","space-sm":"0.5rem","margin-mobile":"1.25rem","space-xl":"2.5rem","margin":"3rem","space-md":"1rem","space-lg":"1.5rem","gutter-mobile":"1rem","space-xs":"0.25rem"},"fontFamily":{"code-formula":["Space Grotesk"],"label-sm":["Space Grotesk"],"headline-md":["Inter"],"body-sm":["Inter"],"label-md":["Space Grotesk"],"headline-sm":["Inter"],"display":["Inter"],"display-mobile":["Inter"],"body-md":["Inter"],"title-md":["Inter"],"headline-lg-mobile":["Inter"],"headline-lg":["Inter"],"body-lg":["Inter"]},"fontSize":{"code-formula":["0.875rem",{"lineHeight":"1.5rem","fontWeight":"500"}],"label-sm":["0.6875rem",{"lineHeight":"1rem","letterSpacing":"0.04em","fontWeight":"600"}],"headline-md":["1.5rem",{"lineHeight":"2rem","letterSpacing":"-0.015em","fontWeight":"600"}],"body-sm":["0.8125rem",{"lineHeight":"1.375rem","fontWeight":"400"}],"label-md":["0.8125rem",{"lineHeight":"1.25rem","letterSpacing":"0.02em","fontWeight":"600"}],"headline-sm":["1.25rem",{"lineHeight":"1.75rem","letterSpacing":"-0.01em","fontWeight":"600"}],"display":["3.25rem",{"lineHeight":"3.75rem","letterSpacing":"-0.03em","fontWeight":"800"}],"display-mobile":["2.25rem",{"lineHeight":"2.75rem","letterSpacing":"-0.025em","fontWeight":"800"}],"body-md":["0.9375rem",{"lineHeight":"1.625rem","fontWeight":"400"}],"title-md":["1rem",{"lineHeight":"1.5rem","letterSpacing":"-0.005em","fontWeight":"600"}],"headline-lg-mobile":["1.75rem",{"lineHeight":"2.25rem","letterSpacing":"-0.015em","fontWeight":"700"}],"headline-lg":["2.25rem",{"lineHeight":"2.75rem","letterSpacing":"-0.02em","fontWeight":"700"}],"body-lg":["1.125rem",{"lineHeight":"1.875rem","fontWeight":"400"}]}}}}</script></head><body class="bg-background font-body-md text-on-surface"><aside class="fixed left-0 top-0 h-full w-72 bg-surface-container-lowest z-50 flex flex-col justify-between shadow-[0_1px_8px_rgba(2,25,67,0.04)]"><div class="flex flex-col flex-1 overflow-y-auto px-4 pt-4"><div class="flex items-center gap-3 px-2 mb-6"><img alt="FAHAMNI Brand Logo" class="h-8 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/ALJJyrDeZgXI9460rpllWn_MyikRtNz5z-iMtKIOn1_hDyQ66xsJ4M4X931HzrpDBoLkxzDAw3xH-Mfsx0EENSdDIkM8VvGaUG7Cj9c6iyjwOT1LvXUS1IcaglruYUHt3ctj-qRkzt0Ruea1-27r1ojTE5gb5EeZP5CPqZkaF7RsQZ0q3B5G5MTDRUnznxEYlXhaCfrFpzvdoIa9uxjSLOQ1QjDB9VatJM5kLqY9sEJkeg2urg"/><div class="flex flex-col"><span class="font-label-md text-primary font-bold tracking-tight text-base leading-none">FAHAMNI</span><span class="font-label-sm text-on-surface-variant uppercase text-[10px] tracking-wider mt-0.5">فهمني • AI Academic Core</span></div></div><nav class="flex flex-col gap-1" data-active-classes="bg-primary-container text-on-primary font-semibold shadow-[0_2px_8px_rgba(36,89,211,0.28)]"><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="dashboard" href="#"><span class="material-symbols-outlined text-xl">dashboard</span><span class="truncate">Dashboard / الرئيسية</span></a><a class="flex items-center justify-between px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="ai-tutor" href="#"><div class="flex items-center gap-3 truncate"><span class="material-symbols-outlined text-xl">smart_toy</span><span class="truncate">AI Tutor / أستاذك الذكي</span></div><span class="font-label-sm text-[10px] px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container uppercase tracking-wide shrink-0 font-bold">24/7 AI</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="exam-archive" href="#"><span class="material-symbols-outlined text-xl">archive</span><span class="truncate">Exam Archive / أرشيف BAC &amp; BEM</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="practice-center" href="#"><span class="material-symbols-outlined text-xl">psychology</span><span class="truncate">Practice Center / مركز التمارين</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="my-learning" href="#"><span class="material-symbols-outlined text-xl">bookmark</span><span class="truncate">My Learning / مساراتي التعليمية</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="my-progress" href="#"><span class="material-symbols-outlined text-xl">trending_up</span><span class="truncate">My Progress / تقدمي وإحصائياتي</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="profile-settings" href="#"><span class="material-symbols-outlined text-xl">manage_accounts</span><span class="truncate">Profile / الملف الشخصي</span></a></nav></div><div class="p-4 border-t-0 flex flex-col gap-3 bg-surface-container-lowest"><div class="p-3.5 rounded-xl bg-surface-container-low shadow-[0_1px_3px_0_rgba(23,43,85,0.04)] flex flex-col gap-2.5"><div class="flex items-center justify-between"><span class="font-label-sm text-[11px] uppercase tracking-wider text-primary font-bold">PRO STUDENT</span><span class="font-label-sm text-[11px] text-tertiary-container font-semibold">3,500 DZD/yr</span></div><p class="font-body-sm text-[11px] text-on-surface-variant leading-relaxed">Unlimited Algerian BAC algorithmic solving &amp; neural revision matrices.</p><button class="w-full py-1.5 px-3 rounded-lg bg-primary-container text-on-primary font-label-md text-xs font-semibold hover:bg-primary transition-colors flex items-center justify-center gap-1.5 shadow-[0_2px_8px_rgba(36,89,211,0.2)]" type="button"><span class="material-symbols-outlined text-sm">bolt</span>Upgrade Plan</button></div><div class="px-1.5 py-1"><div class="flex justify-between items-center text-xs font-label-sm text-on-surface-variant mb-1.5"><span class="text-[11px]">Daily AI Synthesis Quota</span><span class="text-[11px] font-bold text-on-surface">84%</span></div><div class="w-full h-1.5 bg-surface-container-highest rounded-full overflow-hidden"><div class="h-full bg-secondary rounded-full w-[84%]"></div></div></div></div></aside><div class="pl-72"><header class="fixed top-0 left-72 right-0 h-16 bg-surface-container-lowest/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(2,25,67,0.04)] z-40"><div class="h-16 w-full px-6 flex items-center justify-between gap-4"><div class="flex items-center gap-3 flex-1 max-w-xl"><div class="relative w-full"><span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-lg">search</span><input class="w-full h-10 pl-9 pr-4 rounded-lg bg-surface-container-low text-on-surface font-body-md text-sm placeholder:text-on-surface-variant focus:outline-none focus:bg-surface-container-lowest transition-all" placeholder="Search exams, subjects, formulas, BAC topics..." type="search"/></div><div class="hidden xl:flex items-center shrink-0 px-3 py-1.5 rounded-full bg-surface-container text-on-surface font-label-sm text-xs font-semibold whitespace-nowrap"><span class="material-symbols-outlined text-sm text-primary mr-1">school</span>3AS - Sciences Expérimentales (BAC 2025)</div></div><div class="flex items-center gap-3 shrink-0"><div class="hidden lg:flex items-center px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-xs font-semibold gap-1.5"><span class="w-2 h-2 rounded-full bg-secondary animate-pulse"></span>AI Tutor Online</div><div class="flex items-center rounded-lg bg-surface-container-low p-0.5 text-xs font-label-sm text-on-surface-variant"><button class="px-2 py-1 rounded bg-surface-container-lowest text-on-surface font-bold shadow-sm" type="button">العربية</button><button class="px-2 py-1 rounded hover:text-on-surface transition-colors" type="button">FR</button><button class="px-2 py-1 rounded hover:text-on-surface transition-colors" type="button">EN</button></div><button class="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-primary-container text-on-primary font-label-md text-xs font-semibold hover:bg-primary transition-all shadow-[0_2px_8px_rgba(36,89,211,0.2)]" type="button"><span class="material-symbols-outlined text-sm">auto_awesome</span>Ask AI</button><div class="flex items-center gap-2 pl-2"><div class="flex flex-col items-end"><span class="font-label-sm text-xs font-bold text-on-surface leading-tight">Amine B.</span><span class="font-label-sm text-[10px] text-secondary font-semibold">1,250 DZD Credits</span></div><img alt="Profile" class="w-8 h-8 rounded-full object-cover ring-2 ring-surface-container" src="https://lh3.googleusercontent.com/aida-public/AB6AXuA-EvbeKO7UYZU_3HWXRCg6BdsfPEYuw5R77V8RCc_G53K4qpKox3p6j3RVUKKi01ZiknwnBMvojMh-hXe31RWIf2SZ8v72rY0Y6HO64xm0y13E4OgkY_fnj3pTl7Q9igpbTTQX9Nm5UwYS-F3ZzqLqkfW90tAitGofmUmIGBOWctJhp66BftnvFJUEn1u0zbZY9U1ZHn5sn1tb5bC-3rtmkTw5ywsuBTK9DF-N051B"/></div></div></div></header><main class="w-full pt-16 bg-background min-h-screen"><div class="flex flex-col w-full">
+<!-- Exam Sub-Header & Global Inspector Toolbar -->
+<div class="sticky top-16 z-30 bg-surface-container-lowest/95 backdrop-blur-md shadow-sm">
+<!-- Top breadcrumb & quick meta line -->
+<div class="px-6 py-2.5 flex items-center justify-between gap-4">
+<div class="flex items-center gap-2 text-xs font-label-md text-on-surface-variant min-w-0">
+<a class="hover:text-primary transition-colors flex items-center gap-1" href="#">
+<span class="material-symbols-outlined text-sm">archive</span>Archive
+        </a>
+<span>/</span>
+<span class="hover:text-primary cursor-pointer transition-colors">BAC 2024</span>
+<span>/</span>
+<span class="text-on-surface font-semibold truncate">Mathématiques (Sujet 1) — Session Principale</span>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<span class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-[11px] font-bold">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+          ONEC Barème Certifié 2024
+        </span>
+<span class="px-2.5 py-1 rounded-full bg-surface-container text-on-surface font-label-sm text-[11px] font-semibold">
+          Wilaya d'Alger • Centre Examen N°09
+        </span>
+</div>
+</div>
+<!-- Main Exam Controller Bar -->
+<div class="px-6 py-3 bg-surface-container-lowest flex flex-wrap items-center justify-between gap-4 shadow-[0_2px_12px_rgba(2,25,67,0.03)]">
+<!-- Title & Academic Attributes -->
+<div class="flex items-center gap-3.5">
+<div class="w-10 h-10 rounded-xl bg-primary-container text-on-primary flex items-center justify-center font-code-formula text-lg font-bold shadow-sm">
+          ∑
+        </div>
+<div class="flex flex-col">
+<div class="flex items-center gap-2">
+<h1 class="font-headline-sm text-base text-on-surface font-bold tracking-tight">BAC 2024 — Mathématiques (Sujet 1)</h1>
+<span class="px-2 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed-variant font-label-sm text-[10px] font-bold tracking-wider uppercase">3AS Sci-Exp</span>
+</div>
+<div class="flex items-center gap-3 font-label-sm text-xs text-on-surface-variant">
+<span class="flex items-center gap-1"><span class="material-symbols-outlined text-xs">tune</span>Coeff: <strong>7</strong></span>
+<span>•</span>
+<span class="flex items-center gap-1"><span class="material-symbols-outlined text-xs">timer</span>Durée: <strong>03h 30m</strong></span>
+<span>•</span>
+<span class="flex items-center gap-1 text-secondary font-semibold"><span class="material-symbols-outlined text-xs">verified</span>Barème Officiel 20/20</span>
+</div>
+</div>
+</div>
+<!-- Center Viewport & Layout Toggle -->
+<div class="flex items-center gap-1.5 p-1 rounded-xl bg-surface-container-low shadow-inner">
+<button class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-lowest text-primary font-label-md text-xs font-semibold shadow-sm transition-all" id="viewSplitBtn" type="button">
+<span class="material-symbols-outlined text-sm">vertical_split</span>
+<span>Side-by-Side</span>
+</button>
+<button class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-on-surface-variant hover:text-on-surface font-label-md text-xs font-medium transition-all" id="viewPdfOnlyBtn" type="button">
+<span class="material-symbols-outlined text-sm">picture_as_pdf</span>
+<span>PDF Seul</span>
+</button>
+<button class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-on-surface-variant hover:text-on-surface font-label-md text-xs font-medium transition-all" id="viewAiTutorBtn" type="button">
+<span class="material-symbols-outlined text-sm">smart_toy</span>
+<span>Mode Résolution AI</span>
+</button>
+</div>
+<!-- Action Utilities -->
+<div class="flex items-center gap-2">
+<!-- PDF Zoom controls group -->
+<div class="flex items-center bg-surface-container-low rounded-lg p-0.5">
+<button class="p-1.5 text-on-surface-variant hover:text-on-surface rounded transition-colors" title="Zoom Out" type="button">
+<span class="material-symbols-outlined text-base">remove</span>
+</button>
+<span class="font-code-formula text-xs font-semibold text-on-surface px-2">125%</span>
+<button class="p-1.5 text-on-surface-variant hover:text-on-surface rounded transition-colors" title="Zoom In" type="button">
+<span class="material-symbols-outlined text-base">add</span>
+</button>
+<button class="p-1.5 text-on-surface-variant hover:text-on-surface rounded transition-colors" title="Fit to width" type="button">
+<span class="material-symbols-outlined text-base">fit_screen</span>
+</button>
+</div>
+<button class="p-2 rounded-lg bg-surface-container-low text-on-surface-variant hover:text-primary transition-all hover:bg-surface-container" title="Bookmark Question" type="button">
+<span class="material-symbols-outlined text-lg">bookmark</span>
+</button>
+<button class="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-surface-container-low text-on-surface font-label-md text-xs font-semibold hover:bg-surface-container transition-all" type="button">
+<span class="material-symbols-outlined text-sm text-primary">download</span>
+<span>Télécharger (Watermark ONEC)</span>
+</button>
+<button class="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-secondary text-on-secondary font-label-md text-xs font-semibold hover:bg-secondary-container hover:text-on-secondary-container transition-all shadow-sm" type="button">
+<span class="material-symbols-outlined text-sm">check_circle</span>
+<span>Marquer Maîtrisé</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Main Split-Screen Workspace (PDF vs Fahamni AI Inspector) -->
+<div class="w-full px-6 py-6 max-w-[1720px] mx-auto">
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start" id="inspectorCanvasGrid">
+<!-- ===============================================================
+           LEFT PANEL: Interactive Official Algerian Exam Paper Simulation
+           =============================================================== -->
+<section class="lg:col-span-6 flex flex-col gap-4" id="pdfPanel">
+<!-- Document control bar above PDF -->
+<div class="flex items-center justify-between px-4 py-2.5 rounded-xl bg-surface-container-lowest shadow-sm">
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined text-primary text-xl">description</span>
+<div class="flex items-center gap-2 text-xs font-label-md text-on-surface">
+<span class="font-bold">SUJET 1 / 2</span>
+<span class="text-on-surface-variant">•</span>
+<span class="text-on-surface-variant">4 Exercices Obligatoires</span>
+</div>
+</div>
+<!-- Page indicator & jumping pills -->
+<div class="flex items-center gap-1.5">
+<button class="px-2 py-1 rounded text-xs font-code-formula text-on-surface-variant hover:bg-surface-container transition-colors">P.1</button>
+<button class="px-2.5 py-1 rounded-lg text-xs font-code-formula font-bold bg-primary text-on-primary shadow-sm">P.2</button>
+<button class="px-2 py-1 rounded text-xs font-code-formula text-on-surface-variant hover:bg-surface-container transition-colors">P.3</button>
+<button class="px-2 py-1 rounded text-xs font-code-formula text-on-surface-variant hover:bg-surface-container transition-colors">P.4</button>
+<div class="h-4 w-px bg-surface-container-highest mx-1"></div>
+<button class="p-1 text-on-surface-variant hover:text-primary rounded"><span class="material-symbols-outlined text-base">rotate_right</span></button>
+<button class="p-1 text-on-surface-variant hover:text-primary rounded"><span class="material-symbols-outlined text-base">search</span></button>
+</div>
+</div>
+<!-- Rendered Algerian Exam Sheet Sheet Replica -->
+<div class="relative bg-surface-container-lowest rounded-2xl p-8 lg:p-10 shadow-[0_4px_24px_rgba(2,25,67,0.06)] min-h-[920px] transition-all select-text overflow-hidden">
+<!-- Subtle Algerian Ministry Watermark Stamp Backdrop -->
+<div class="pointer-events-none absolute inset-0 flex items-center justify-center opacity-[0.035] select-none">
+<div class="w-96 h-96 rounded-full border-[24px] border-on-surface flex items-center justify-center text-center font-headline-lg font-bold">
+              الجمهورية الجزائرية<br/>ONEC BAC 2024
+            </div>
+</div>
+<!-- Official Document Header (Arabic & French Authentic Algerian Format) -->
+<header class="text-center pb-6 mb-6 relative">
+<p class="font-headline-sm text-sm font-semibold text-on-surface leading-tight">الجمهورية الجزائرية الديمقراطية الشعبية</p>
+<p class="font-headline-sm text-xs font-medium text-on-surface-variant mt-0.5">وزارة التربية الوطنية — الديوان الوطني للامتحانات والمسابقات</p>
+<div class="mt-4 pt-3 flex flex-col gap-1.5 bg-surface-container-low/70 p-3 rounded-xl">
+<div class="flex items-center justify-between text-xs font-label-md font-bold text-on-surface px-3">
+<span>امتحان بكالوريا التعليم الثانوي • دورة: جوان 2024</span>
+<span>Session Principale</span>
+</div>
+<div class="flex items-center justify-between text-xs font-body-sm text-on-surface-variant px-3 pt-1">
+<span>الشعبة: <strong>علوم تجريبية</strong></span>
+<span>اختبار في مادة: <strong>الرياضيات</strong></span>
+<span>المدة: <strong>03 سا و30 د</strong></span>
+</div>
+</div>
+<div class="mt-4 inline-block px-4 py-1 rounded-full bg-surface-container-high text-primary font-label-md text-xs font-bold tracking-wide">
+              الموضوع الأول (على المترشح أن يختار أحد الموضوعين)
+            </div>
+</header>
+<!-- Exercice 1 preview snippet (Collapsed context) -->
+<div class="opacity-70 p-4 rounded-xl bg-surface-container-low mb-6">
+<div class="flex items-center justify-between mb-2">
+<div class="flex items-center gap-2">
+<span class="px-2 py-0.5 rounded bg-surface-container text-on-surface font-code-formula text-xs font-bold">التمرين الأول</span>
+<span class="font-body-md text-xs font-semibold text-on-surface">Probabilités &amp; Variables Aléatoires</span>
+</div>
+<span class="font-code-formula text-xs font-bold text-primary">(04 نقاط)</span>
+</div>
+<p class="font-body-sm text-xs text-on-surface-variant line-clamp-1 italic">
+              يحتوي صندوق $U_1$ على 4 كرات بيضاء و 3 كرات حمراء... سحب عشوائي بالتتابع دون إرجاع...
+            </p>
+</div>
+<!-- Exercice 2 (FOCUSED & INTERACTIVE SECTION) -->
+<article class="relative p-6 rounded-2xl bg-surface-bright shadow-[0_2px_16px_rgba(36,89,211,0.08)] mb-6 ring-2 ring-primary/40">
+<!-- Active Selection Pill & AI Indicator -->
+<div class="flex items-center justify-between gap-2 mb-4">
+<div class="flex items-center gap-2">
+<span class="px-2.5 py-1 rounded-md bg-primary-container text-on-primary font-code-formula text-xs font-bold shadow-sm">
+                  التمرين الثاني (04 نقاط)
+                </span>
+<span class="font-headline-sm text-sm text-on-surface font-bold">الأعداد المركبة والتحويلات النقطية</span>
+</div>
+<span class="px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-[11px] font-bold flex items-center gap-1">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse"></span>
+                Focus Actif Fahamni
+              </span>
+</div>
+<!-- Mathematical Preamble -->
+<div class="font-body-md text-sm text-on-surface leading-relaxed mb-4">
+<p class="font-serif text-[15px] leading-relaxed text-on-surface mb-2">
+                المستوي المركب منسوب إلى المعلم المتعامد والمتجانس $(O; \vec{u}, \vec{v})$. نعتبر المعادلة ذات المجهول $z$:
+              </p>
+<div class="p-3 my-2 bg-surface-container-low rounded-xl text-center font-code-formula font-semibold text-primary text-base">
+                (E) : \quad z^2 - 2\sqrt{3}\,z + 4 = 0
+              </div>
+</div>
+<!-- Questions list with interactive click anchors -->
+<div class="flex flex-col gap-3 font-body-md text-sm">
+<!-- Question 1 -->
+<div class="group p-3 rounded-xl hover:bg-surface-container-low transition-colors cursor-pointer flex items-start justify-between">
+<div class="flex items-start gap-2.5">
+<span class="font-bold font-code-formula text-primary mt-0.5">1.</span>
+<div>
+<span class="text-on-surface">حل في مجموعة الأعداد المركبة $\mathbb{C}$ المعادلة $(E)$.</span>
+<span class="block text-xs font-label-sm text-on-surface-variant mt-0.5">Résoudre dans $\mathbb{C}$ l'équation $(E)$</span>
+</div>
+</div>
+<span class="font-code-formula text-xs font-semibold px-2 py-0.5 rounded bg-surface-container text-on-surface-variant">[0.75 pt]</span>
+</div>
+<!-- Question 2.a -->
+<div class="group p-3 rounded-xl hover:bg-surface-container-low transition-colors cursor-pointer flex items-start justify-between">
+<div class="flex items-start gap-2.5">
+<span class="font-bold font-code-formula text-primary mt-0.5">2. a)</span>
+<div>
+<span class="text-on-surface">نسمي $z_1$ الحل الذي جزؤه التخيلي موجب و $z_2$ مرافقه. تحقق أن $z_1 = \sqrt{3} + i$.</span>
+</div>
+</div>
+<span class="font-code-formula text-xs font-semibold px-2 py-0.5 rounded bg-surface-container text-on-surface-variant">[0.50 pt]</span>
+</div>
+<!-- Question 2.b (CURRENTLY SELECTED & HIGHLIGHTED) -->
+<div class="relative p-4 rounded-xl bg-surface-container-high/60 transition-all">
+<!-- Highlight Indicator Left Bar -->
+<div class="absolute left-0 top-3 bottom-3 w-1.5 bg-primary-container rounded-r-full"></div>
+<div class="flex items-start justify-between gap-3">
+<div class="flex items-start gap-2.5 pl-1">
+<span class="font-bold font-code-formula text-primary text-base">2. b)</span>
+<div class="flex flex-col">
+<span class="text-on-surface font-semibold text-[15px]">
+                        أكتب العددين $z_1$ و $z_2$ على الشكل الأسي، ثم استنتج الشكل الجبري للعدد $(z_1)^{2024}$.
+                      </span>
+<span class="text-xs font-label-sm text-on-surface-variant mt-1">
+                        Écrire $z_1$ et $z_2$ sous forme exponentielle, puis déduire la forme algébrique de $(z_1)^{2024}$.
+                      </span>
+</div>
+</div>
+<div class="flex flex-col items-end gap-1 shrink-0">
+<span class="font-code-formula text-xs font-bold px-2 py-0.5 rounded bg-primary text-on-primary shadow-xs">[0.75 pt]</span>
+<span class="font-label-sm text-[10px] text-primary font-bold">Sélectionné</span>
+</div>
+</div>
+<!-- Floating Sticky Annotation from Student -->
+<div class="mt-3.5 p-2.5 rounded-lg bg-tertiary-fixed text-on-tertiary-fixed flex items-start gap-2 shadow-xs text-xs">
+<span class="material-symbols-outlined text-sm text-tertiary mt-0.5">sticky_note_2</span>
+<div class="flex-1">
+<span class="font-bold">Ma Note de révision:</span>
+<span>Attention à la puissance 2024, utiliser la formule de Moivre ou forme exponentielle $(2e^{i\frac{\pi}{6}})^{2024}$. Réduire modulo $2\pi$.</span>
+</div>
+<button class="text-tertiary hover:text-on-tertiary-fixed transition-colors"><span class="material-symbols-outlined text-xs">close</span></button>
+</div>
+</div>
+<!-- Question 3 -->
+<div class="group p-3 rounded-xl hover:bg-surface-container-low transition-colors cursor-pointer flex items-start justify-between">
+<div class="flex items-start gap-2.5">
+<span class="font-bold font-code-formula text-primary mt-0.5">3.</span>
+<div>
+<span class="text-on-surface">في المستوي المركب، نعتبر النقط $A, B, C$ لواحقها $z_A = z_1$ و $z_B = z_2$ و $z_C = 2i$.</span>
+<span class="block text-xs font-label-sm text-on-surface-variant mt-0.5">Calculer le rapport $\frac{z_C - z_A}{z_B - z_A}$ et déterminer la nature du triangle $ABC$.</span>
+</div>
+</div>
+<span class="font-code-formula text-xs font-semibold px-2 py-0.5 rounded bg-surface-container text-on-surface-variant">[1.25 pt]</span>
+</div>
+</div>
+</article>
+<!-- Exercice 3 preview footer -->
+<div class="opacity-60 p-4 rounded-xl bg-surface-container-low">
+<div class="flex items-center justify-between mb-1">
+<span class="px-2 py-0.5 rounded bg-surface-container text-on-surface font-code-formula text-xs font-bold">التمرين الثالث (05 نقاط)</span>
+<span class="font-body-sm text-xs font-semibold text-on-surface">Étude de Fonction Logarithmique $f(x) = \ln(x^2 - 2x + 2)$</span>
+</div>
+</div>
+<!-- Bottom Official Page Stamp -->
+<div class="mt-8 pt-4 flex items-center justify-between text-[11px] font-label-sm text-on-surface-variant">
+<span>صفحة 2 من 4</span>
+<span class="uppercase tracking-widest font-bold text-primary">BAC 2024 • SUJET OFFICIEL RÉPUBLIQUE ALGÉRIENNE</span>
+<span>Page 2 sur 4</span>
+</div>
+</div>
+<!-- Student interactive action row below PDF -->
+<div class="flex items-center justify-between p-3.5 rounded-xl bg-surface-container-lowest shadow-sm">
+<div class="flex items-center gap-2">
+<button class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-label-md text-xs font-semibold transition-colors" type="button">
+<span class="material-symbols-outlined text-sm text-primary">edit_note</span>
+<span>Ajouter Note Privée</span>
+</button>
+<button class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-label-md text-xs font-semibold transition-colors" type="button">
+<span class="material-symbols-outlined text-sm text-secondary">share</span>
+<span>Partager avec un Camarade</span>
+</button>
+</div>
+<div class="flex items-center gap-1.5 text-xs font-label-sm text-on-surface-variant">
+<span class="material-symbols-outlined text-sm text-secondary">offline_bolt</span>
+<span>Feuille mise en cache hors-ligne</span>
+</div>
+</div>
+</section>
+<!-- ===============================================================
+           RIGHT PANEL: Fahamni AI Pedagogical Companion & Barème Synchronizer
+           =============================================================== -->
+<section class="lg:col-span-6 flex flex-col gap-4" id="aiCompanionPanel">
+<!-- Inspector Segmented Navigation Tabs -->
+<div class="flex items-center justify-between p-1.5 rounded-2xl bg-surface-container-lowest shadow-sm">
+<div class="flex items-center gap-1 w-full sm:w-auto">
+<button class="flex items-center gap-2 px-4 py-2 rounded-xl bg-primary-container text-on-primary font-label-md text-xs font-bold shadow-sm transition-all" id="tabAiBreakdown" type="button">
+<span class="material-symbols-outlined text-base">psychology</span>
+<span>Résolution Neural Pas-à-Pas</span>
+</button>
+<button class="flex items-center gap-2 px-4 py-2 rounded-xl text-on-surface-variant hover:text-on-surface hover:bg-surface-container font-label-md text-xs font-semibold transition-all" id="tabBareme" type="button">
+<span class="material-symbols-outlined text-base">rule</span>
+<span>سلم التنقيط الوزاري (Barème)</span>
+</button>
+<button class="flex items-center gap-2 px-4 py-2 rounded-xl text-on-surface-variant hover:text-on-surface hover:bg-surface-container font-label-md text-xs font-semibold transition-all" id="tabPitfalls" type="button">
+<span class="material-symbols-outlined text-base">warning</span>
+<span>فخاخ شائعة (Pièges BAC)</span>
+</button>
+</div>
+<div class="hidden xl:flex items-center gap-1 px-3 py-1 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-xs font-bold shrink-0">
+<span class="material-symbols-outlined text-xs">auto_awesome</span>
+<span>IA Fahamni v4.2</span>
+</div>
+</div>
+<!-- Target Question Context Header Card -->
+<div class="p-5 rounded-2xl bg-surface-container-lowest shadow-sm flex flex-col gap-3">
+<div class="flex items-start justify-between gap-3">
+<div class="flex items-center gap-2.5">
+<span class="px-2.5 py-1 rounded-lg bg-surface-container font-code-formula text-xs font-bold text-primary">
+                Ex. 2 • Q2.b
+              </span>
+<div class="flex flex-col">
+<h2 class="font-headline-sm text-sm text-on-surface font-bold leading-tight">
+                  Forme Exponentielle &amp; Puissance $(z_1)^{2024}$
+                </h2>
+<span class="font-body-sm text-xs text-on-surface-variant">Thème: Nombres Complexes — Calcul d'argument et trigonométrie</span>
+</div>
+</div>
+<div class="flex flex-col items-end shrink-0">
+<span class="font-code-formula text-sm font-bold text-primary">Valeur: 0.75 pt</span>
+<span class="font-label-sm text-[11px] text-secondary font-semibold">Taux de réussite national: 58%</span>
+</div>
+</div>
+<!-- Difficulty & National Diagnostic Meter -->
+<div class="grid grid-cols-3 gap-2.5 pt-2">
+<div class="p-2.5 rounded-xl bg-surface-container-low flex flex-col">
+<span class="font-label-sm text-[10px] uppercase text-on-surface-variant">Complexité Algorithmique</span>
+<span class="font-code-formula text-xs font-bold text-on-surface mt-0.5">Modérée (Niveau 2/4)</span>
+</div>
+<div class="p-2.5 rounded-xl bg-surface-container-low flex flex-col">
+<span class="font-label-sm text-[10px] uppercase text-on-surface-variant">Alignement Programme</span>
+<span class="font-code-formula text-xs font-bold text-secondary mt-0.5">100% Conforme BAC</span>
+</div>
+<div class="p-2.5 rounded-xl bg-surface-container-low flex flex-col">
+<span class="font-label-sm text-[10px] uppercase text-on-surface-variant">Temps Idéal Estimé</span>
+<span class="font-code-formula text-xs font-bold text-tertiary-container mt-0.5">06 à 08 Minutes</span>
+</div>
+</div>
+</div>
+<!-- Scrollable AI Dynamic Solution Steps Container -->
+<div class="flex flex-col gap-4 max-h-[660px] overflow-y-auto pr-1">
+<!-- Step 1: Modulus Calculation -->
+<div class="p-5 rounded-2xl bg-surface-container-lowest shadow-sm flex flex-col gap-3">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="w-6 h-6 rounded-full bg-primary-container text-on-primary font-code-formula text-xs font-bold flex items-center justify-center">1</span>
+<span class="font-headline-sm text-xs text-on-surface font-bold uppercase tracking-wider">Étape 1 : Calcul du Module de $z_1$</span>
+</div>
+<span class="font-code-formula text-[11px] font-semibold text-secondary px-2 py-0.5 rounded bg-secondary-container">Barème: 0.25 pt</span>
+</div>
+<p class="font-body-md text-xs text-on-surface leading-relaxed">
+              Pour écrire un complexe sous forme exponentielle $z = r e^{i\theta}$, on détermine d'abord son module $|z_1|$ :
+            </p>
+<div class="p-3.5 rounded-xl bg-surface-container-low font-code-formula text-xs text-on-surface leading-relaxed overflow-x-auto">
+<div class="text-primary font-bold">|z_1| = \sqrt{(\text{Re}(z_1))^2 + (\text{Im}(z_1))^2}</div>
+<div class="mt-1 text-on-surface">|z_1| = \sqrt{(\sqrt{3})^2 + (1)^2} = \sqrt{3 + 1} = \sqrt{4} = \mathbf{2}</div>
+</div>
+<div class="flex items-center gap-2 text-[11px] font-label-sm text-secondary font-semibold">
+<span class="material-symbols-outlined text-sm">check</span>
+<span>Module validé: $r = 2$</span>
+</div>
+</div>
+<!-- Step 2: Argument & Euler Notation -->
+<div class="p-5 rounded-2xl bg-surface-container-lowest shadow-sm flex flex-col gap-3">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="w-6 h-6 rounded-full bg-primary-container text-on-primary font-code-formula text-xs font-bold flex items-center justify-center">2</span>
+<span class="font-headline-sm text-xs text-on-surface font-bold uppercase tracking-wider">Étape 2 : Détermination de l'Argument $\arg(z_1)$</span>
+</div>
+<span class="font-code-formula text-[11px] font-semibold text-secondary px-2 py-0.5 rounded bg-secondary-container">Barème: 0.25 pt</span>
+</div>
+<p class="font-body-md text-xs text-on-surface leading-relaxed">
+              Soit $\theta = \arg(z_1) \; [2\pi]$. On résout le système trigonométrique fondamental du cercle unité :
+            </p>
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+<div class="p-3 rounded-xl bg-surface-container-low font-code-formula text-xs text-on-surface">
+<span class="text-on-surface-variant block mb-1">Partie Réelle:</span>
+                $\cos(\theta) = \frac{\text{Re}(z_1)}{|z_1|} = \mathbf{\frac{\sqrt{3}}{2}}$
+              </div>
+<div class="p-3 rounded-xl bg-surface-container-low font-code-formula text-xs text-on-surface">
+<span class="text-on-surface-variant block mb-1">Partie Imaginaire:</span>
+                $\sin(\theta) = \frac{\text{Im}(z_1)}{|z_1|} = \mathbf{\frac{1}{2}}$
+              </div>
+</div>
+<p class="font-body-md text-xs text-on-surface leading-relaxed">
+              Puisque $\cos(\theta) &gt; 0$ et $\sin(\theta) &gt; 0$, l'angle appartient au premier quadrant :
+            </p>
+<div class="p-3.5 rounded-xl bg-surface-container-high font-code-formula text-xs text-on-surface leading-relaxed">
+<div class="text-primary font-bold">z_1 = 2 e^{i\frac{\pi}{6}}</div>
+<div class="text-on-surface mt-1">Puisque $z_2 = \overline{z_1}$, on déduit directement : <span class="font-bold text-primary">z_2 = 2 e^{-i\frac{\pi}{6}}</span></div>
+</div>
+</div>
+<!-- Step 3: Deduction of (z_1)^2024 via Moivre / Euler -->
+<div class="p-5 rounded-2xl bg-surface-container-lowest shadow-sm flex flex-col gap-3">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="w-6 h-6 rounded-full bg-primary-container text-on-primary font-code-formula text-xs font-bold flex items-center justify-center">3</span>
+<span class="font-headline-sm text-xs text-on-surface font-bold uppercase tracking-wider">Étape 3 : Calcul de $(z_1)^{2024}$ &amp; Réduction Modulo $2\pi$</span>
+</div>
+<span class="font-code-formula text-[11px] font-semibold text-secondary px-2 py-0.5 rounded bg-secondary-container">Barème: 0.25 pt</span>
+</div>
+<p class="font-body-md text-xs text-on-surface leading-relaxed">
+              Par application directe des propriétés de l'exponentielle complexe (ou formule de Moivre) :
+            </p>
+<div class="p-3.5 rounded-xl bg-surface-container-low font-code-formula text-xs text-on-surface leading-relaxed space-y-1.5">
+<div>(z_1)^{2024} = \left(2 e^{i\frac{\pi}{6}}\right)^{2024} = 2^{2024} \cdot e^{i \frac{2024\pi}{6}}</div>
+<div>\frac{2024}{6} = \frac{1012}{3} = 337 + \frac{1}{3} = 336 + 1 + \frac{1}{3} = 2(168) + \frac{4}{3}</div>
+<div class="text-secondary font-bold">\implies \frac{2024\pi}{6} = 337\pi + \frac{\pi}{3} \equiv \pi + \frac{\pi}{3} \equiv \frac{4\pi}{3} \pmod{2\pi}</div>
+<div class="pt-1 text-on-surface">
+                e^{i\frac{4\pi}{3}} = \cos\left(\frac{4\pi}{3}\right) + i\sin\left(\frac{4\pi}{3}\right) = -\frac{1}{2} - i\frac{\sqrt{3}}{2}
+              </div>
+<div class="p-2.5 rounded-lg bg-surface-container-lowest text-primary font-bold text-sm">
+                (z_1)^{2024} = 2^{2024}\left(-\frac{1}{2} - i\frac{\sqrt{3}}{2}\right) = \mathbf{-2^{2023} - i\,2^{2023}\sqrt{3}}
+              </div>
+</div>
+</div>
+<!-- Official ONEC Ministry Barème Comparison Box -->
+<div class="p-5 rounded-2xl bg-surface-container-high/70 shadow-sm flex flex-col gap-3">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-xl">gavel</span>
+<h3 class="font-headline-sm text-xs font-bold text-on-surface uppercase tracking-wider">
+                  Détail du Barème Officiel — Commission Nationale de Correction
+                </h3>
+</div>
+<span class="font-code-formula text-xs font-bold text-on-surface">Total: 0.75 pt</span>
+</div>
+<div class="space-y-2 text-xs font-body-sm">
+<div class="flex items-center justify-between p-2 rounded-lg bg-surface-container-lowest">
+<span class="text-on-surface">Calcul exact du module $|z_1| = 2$ et $|z_2| = 2$</span>
+<span class="font-code-formula font-bold text-primary">0.25 pt</span>
+</div>
+<div class="flex items-center justify-between p-2 rounded-lg bg-surface-container-lowest">
+<span class="text-on-surface">Forme exponentielle exacte pour les deux conjugués ($z_1$ et $z_2$)</span>
+<span class="font-code-formula font-bold text-primary">0.25 pt</span>
+</div>
+<div class="flex items-center justify-between p-2 rounded-lg bg-surface-container-lowest">
+<span class="text-on-surface">Simplification de l'argument pour 2024 et forme algébrique finale</span>
+<span class="font-code-formula font-bold text-primary">0.25 pt</span>
+</div>
+</div>
+<div class="p-3 rounded-xl bg-surface-container text-on-surface-variant text-[11px] flex items-center gap-2">
+<span class="material-symbols-outlined text-sm text-primary shrink-0">info</span>
+<span><strong>Note de l'inspecteur:</strong> L'écriture de la forme trigonométrique intermédiaire n'est pas pénalisée si le candidat passe directement à la forme exponentielle.</span>
+</div>
+</div>
+<!-- Fahamni Examiner Warning & Common Pitfalls Callout -->
+<div class="p-5 rounded-2xl bg-tertiary-fixed text-on-tertiary-fixed shadow-sm flex flex-col gap-2.5">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-tertiary text-xl">report_problem</span>
+<span class="font-headline-sm text-xs font-bold uppercase tracking-wider text-on-tertiary-fixed">
+                Piège Fréquent du BAC (Erreur de 42% des candidats 2023)
+              </span>
+</div>
+<p class="font-body-sm text-xs leading-relaxed text-on-tertiary-fixed">
+<strong>Ne pas oublier d'élever le module 2 à la puissance 2024 !</strong> Plusieurs élèves écrivent par inadvertance $(2e^{i\theta})^{2024} = 2 e^{i 2024\theta}$, oubliant la factorisation de $2^{2024}$. Cela annule l'attribution des 0.25 pt sur la forme algébrique.
+            </p>
+</div>
+<!-- Quick Pedagogical Action Pills -->
+<div class="p-4 rounded-2xl bg-surface-container-lowest shadow-sm flex flex-col gap-2.5">
+<span class="font-label-sm text-[11px] text-on-surface-variant font-bold uppercase tracking-wider">
+              Assistance Algorithmique Immédiate
+            </span>
+<div class="flex flex-wrap gap-2">
+<button class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-primary font-label-md text-xs font-semibold transition-all" type="button">
+<span class="material-symbols-outlined text-sm">translate</span>
+<span>شرح مبسط بالدارجة الجزائرية</span>
+</button>
+<button class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-label-md text-xs font-semibold transition-all" type="button">
+<span class="material-symbols-outlined text-sm text-secondary">casino</span>
+<span>Générer un exercice identique (Variante)</span>
+</button>
+<button class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-label-md text-xs font-semibold transition-all" type="button">
+<span class="material-symbols-outlined text-sm text-tertiary">quiz</span>
+<span>Mini-Quiz de vérification (3 QCM)</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Floating Sticky Contextual AI Chat & Equation Input -->
+<div class="p-3.5 rounded-2xl bg-surface-container-lowest shadow-md flex flex-col gap-2">
+<div class="flex items-center justify-between text-xs font-label-sm text-on-surface-variant px-1">
+<span class="flex items-center gap-1.5">
+<span class="w-2 h-2 rounded-full bg-secondary"></span>
+              Poser une question sur <strong>Ex. 2 • Q2.b</strong>
+</span>
+<span class="font-code-formula text-[10px]">LaTeX &amp; Darija supportés</span>
+</div>
+<div class="relative flex items-center">
+<input class="w-full h-11 pl-4 pr-24 rounded-xl bg-surface-container-low text-on-surface font-body-md text-xs placeholder:text-on-surface-variant focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all" placeholder="Ex: Pourquoi 2024/6 donne 4pi/3 modulo 2pi ? Explique..." type="text"/>
+<div class="absolute right-2 flex items-center gap-1">
+<button class="p-1.5 rounded-lg text-on-surface-variant hover:text-primary transition-colors" title="Formule Math" type="button">
+<span class="material-symbols-outlined text-base">functions</span>
+</button>
+<button class="p-1.5 rounded-lg text-on-surface-variant hover:text-primary transition-colors" title="Dictée Vocale" type="button">
+<span class="material-symbols-outlined text-base">mic</span>
+</button>
+<button class="p-1.5 rounded-lg bg-primary text-on-primary hover:bg-primary-container transition-all shadow-xs" title="Envoyer" type="button">
+<span class="material-symbols-outlined text-base">arrow_upward</span>
+</button>
+</div>
+</div>
+</div>
+</section>
+</div>
+</div>
+</div>
+<script>
+  // Interactive View Mode switcher logic
+  const viewSplitBtn = document.getElementById('viewSplitBtn');
+  const viewPdfOnlyBtn = document.getElementById('viewPdfOnlyBtn');
+  const viewAiTutorBtn = document.getElementById('viewAiTutorBtn');
+  const pdfPanel = document.getElementById('pdfPanel');
+  const aiCompanionPanel = document.getElementById('aiCompanionPanel');
+  const grid = document.getElementById('inspectorCanvasGrid');
+
+  function resetViewButtons() {
+    [viewSplitBtn, viewPdfOnlyBtn, viewAiTutorBtn].forEach(btn => {
+      btn.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-on-surface-variant hover:text-on-surface font-label-md text-xs font-medium transition-all';
+    });
+  }
+
+  function setActiveButton(btn) {
+    resetViewButtons();
+    btn.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-lowest text-primary font-label-md text-xs font-semibold shadow-sm transition-all';
+  }
+
+  if (viewSplitBtn && viewPdfOnlyBtn && viewAiTutorBtn) {
+    viewSplitBtn.addEventListener('click', () => {
+      setActiveButton(viewSplitBtn);
+      pdfPanel.style.display = 'flex';
+      pdfPanel.className = 'lg:col-span-6 flex flex-col gap-4';
+      aiCompanionPanel.style.display = 'flex';
+      aiCompanionPanel.className = 'lg:col-span-6 flex flex-col gap-4';
+      grid.className = 'grid grid-cols-1 lg:grid-cols-12 gap-6 items-start';
+    });
+
+    viewPdfOnlyBtn.addEventListener('click', () => {
+      setActiveButton(viewPdfOnlyBtn);
+      pdfPanel.style.display = 'flex';
+      pdfPanel.className = 'lg:col-span-12 flex flex-col gap-4 max-w-4xl mx-auto w-full';
+      aiCompanionPanel.style.display = 'none';
+    });
+
+    viewAiTutorBtn.addEventListener('click', () => {
+      setActiveButton(viewAiTutorBtn);
+      pdfPanel.style.display = 'none';
+      aiCompanionPanel.style.display = 'flex';
+      aiCompanionPanel.className = 'lg:col-span-12 flex flex-col gap-4 max-w-3xl mx-auto w-full';
+    });
+  }
+
+  // Inspector tab toggling
+  const tabAiBreakdown = document.getElementById('tabAiBreakdown');
+  const tabBareme = document.getElementById('tabBareme');
+  const tabPitfalls = document.getElementById('tabPitfalls');
+
+  const tabs = [tabAiBreakdown, tabBareme, tabPitfalls];
+
+  tabs.forEach(tab => {
+    if (!tab) return;
+    tab.addEventListener('click', () => {
+      tabs.forEach(t => {
+        t.className = 'flex items-center gap-2 px-4 py-2 rounded-xl text-on-surface-variant hover:text-on-surface hover:bg-surface-container font-label-md text-xs font-semibold transition-all';
+      });
+      tab.className = 'flex items-center gap-2 px-4 py-2 rounded-xl bg-primary-container text-on-primary font-label-md text-xs font-bold shadow-sm transition-all';
+    });
+  });
+</script></main></div></body></html>

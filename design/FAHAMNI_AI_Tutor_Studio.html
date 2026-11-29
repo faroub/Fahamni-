@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config={darkMode:"class",theme:{extend:{"colors":{"on-surface":"#021943","inverse-surface":"#1b2f59","on-secondary-container":"#00725e","error-container":"#ffdad6","surface-tint":"#1e55cf","tertiary-container":"#885800","tertiary":"#684200","inverse-primary":"#b4c5ff","primary-fixed-dim":"#b4c5ff","on-secondary-fixed-variant":"#005142","on-secondary-fixed":"#002019","outline-variant":"#c3c6d6","on-error-container":"#93000a","on-error":"#ffffff","on-background":"#021943","on-primary-fixed-variant":"#003da9","inverse-on-surface":"#eef0ff","error":"#ba1a1a","on-tertiary-fixed":"#291800","surface-container-high":"#e1e7ff","on-surface-variant":"#434654","on-secondary":"#ffffff","surface-container-highest":"#d9e2ff","on-tertiary-container":"#ffd8a8","primary-fixed":"#dbe1ff","surface-variant":"#d9e2ff","surface-container-low":"#f2f3ff","surface-container":"#eaedff","on-primary-container":"#d6ddff","secondary-fixed-dim":"#4fdcbc","on-primary-fixed":"#00174b","on-primary":"#ffffff","surface-container-lowest":"#ffffff","tertiary-fixed-dim":"#ffb955","surface":"#faf8ff","secondary-fixed":"#70f9d8","on-tertiary-fixed-variant":"#633f00","on-tertiary":"#ffffff","tertiary-fixed":"#ffddb4","secondary-container":"#70f9d8","primary-container":"#2459d3","background":"#faf8ff","surface-bright":"#faf8ff","surface-dim":"#cdd9ff","secondary":"#006b58","outline":"#737685","primary":"#0041b1"},"borderRadius":{"DEFAULT":"0.25rem","lg":"0.5rem","xl":"0.75rem","full":"9999px"},"spacing":{"gutter":"1.5rem","space-sm":"0.5rem","margin-mobile":"1.25rem","space-xl":"2.5rem","margin":"3rem","space-md":"1rem","space-lg":"1.5rem","gutter-mobile":"1rem","space-xs":"0.25rem"},"fontFamily":{"code-formula":["Space Grotesk"],"label-sm":["Space Grotesk"],"headline-md":["Inter"],"body-sm":["Inter"],"label-md":["Space Grotesk"],"headline-sm":["Inter"],"display":["Inter"],"display-mobile":["Inter"],"body-md":["Inter"],"title-md":["Inter"],"headline-lg-mobile":["Inter"],"headline-lg":["Inter"],"body-lg":["Inter"]},"fontSize":{"code-formula":["0.875rem",{"lineHeight":"1.5rem","fontWeight":"500"}],"label-sm":["0.6875rem",{"lineHeight":"1rem","letterSpacing":"0.04em","fontWeight":"600"}],"headline-md":["1.5rem",{"lineHeight":"2rem","letterSpacing":"-0.015em","fontWeight":"600"}],"body-sm":["0.8125rem",{"lineHeight":"1.375rem","fontWeight":"400"}],"label-md":["0.8125rem",{"lineHeight":"1.25rem","letterSpacing":"0.02em","fontWeight":"600"}],"headline-sm":["1.25rem",{"lineHeight":"1.75rem","letterSpacing":"-0.01em","fontWeight":"600"}],"display":["3.25rem",{"lineHeight":"3.75rem","letterSpacing":"-0.03em","fontWeight":"800"}],"display-mobile":["2.25rem",{"lineHeight":"2.75rem","letterSpacing":"-0.025em","fontWeight":"800"}],"body-md":["0.9375rem",{"lineHeight":"1.625rem","fontWeight":"400"}],"title-md":["1rem",{"lineHeight":"1.5rem","letterSpacing":"-0.005em","fontWeight":"600"}],"headline-lg-mobile":["1.75rem",{"lineHeight":"2.25rem","letterSpacing":"-0.015em","fontWeight":"700"}],"headline-lg":["2.25rem",{"lineHeight":"2.75rem","letterSpacing":"-0.02em","fontWeight":"700"}],"body-lg":["1.125rem",{"lineHeight":"1.875rem","fontWeight":"400"}]}}}}</script></head><body class="bg-background font-body-md text-on-surface"><aside class="fixed left-0 top-0 h-full w-72 bg-surface-container-lowest z-50 flex flex-col justify-between shadow-[0_1px_8px_rgba(2,25,67,0.04)]"><div class="flex flex-col flex-1 overflow-y-auto px-4 pt-4"><div class="flex items-center gap-3 px-2 mb-6"><img alt="FAHAMNI Brand Logo" class="h-8 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/ALJJyrDeZgXI9460rpllWn_MyikRtNz5z-iMtKIOn1_hDyQ66xsJ4M4X931HzrpDBoLkxzDAw3xH-Mfsx0EENSdDIkM8VvGaUG7Cj9c6iyjwOT1LvXUS1IcaglruYUHt3ctj-qRkzt0Ruea1-27r1ojTE5gb5EeZP5CPqZkaF7RsQZ0q3B5G5MTDRUnznxEYlXhaCfrFpzvdoIa9uxjSLOQ1QjDB9VatJM5kLqY9sEJkeg2urg"/><div class="flex flex-col"><span class="font-label-md text-primary font-bold tracking-tight text-base leading-none">FAHAMNI</span><span class="font-label-sm text-on-surface-variant uppercase text-[10px] tracking-wider mt-0.5">فهمني • AI Academic Core</span></div></div><nav class="flex flex-col gap-1" data-active-classes="bg-primary-container text-on-primary font-semibold shadow-[0_2px_8px_rgba(36,89,211,0.28)]"><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="dashboard" href="#"><span class="material-symbols-outlined text-xl">dashboard</span><span class="truncate">Dashboard / الرئيسية</span></a><a aria-current="page" class="flex items-center justify-between px-3 py-2.5 rounded-lg transition-all bg-primary-container text-on-primary font-semibold shadow-[0_2px_8px_rgba(36,89,211,0.28)]" data-path="ai-tutor" href="#"><div class="flex items-center gap-3 truncate"><span class="material-symbols-outlined text-xl">smart_toy</span><span class="truncate">AI Tutor / أستاذك الذكي</span></div><span class="font-label-sm text-[10px] px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container uppercase tracking-wide shrink-0 font-bold">24/7 AI</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="exam-archive" href="#"><span class="material-symbols-outlined text-xl">archive</span><span class="truncate">Exam Archive / أرشيف BAC &amp; BEM</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="practice-center" href="#"><span class="material-symbols-outlined text-xl">psychology</span><span class="truncate">Practice Center / مركز التمارين</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="my-learning" href="#"><span class="material-symbols-outlined text-xl">bookmark</span><span class="truncate">My Learning / مساراتي التعليمية</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="my-progress" href="#"><span class="material-symbols-outlined text-xl">trending_up</span><span class="truncate">My Progress / تقدمي وإحصائياتي</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="profile-settings" href="#"><span class="material-symbols-outlined text-xl">manage_accounts</span><span class="truncate">Profile / الملف الشخصي</span></a></nav></div><div class="p-4 border-t-0 flex flex-col gap-3 bg-surface-container-lowest"><div class="p-3.5 rounded-xl bg-surface-container-low shadow-[0_1px_3px_0_rgba(23,43,85,0.04)] flex flex-col gap-2.5"><div class="flex items-center justify-between"><span class="font-label-sm text-[11px] uppercase tracking-wider text-primary font-bold">PRO STUDENT</span><span class="font-label-sm text-[11px] text-tertiary-container font-semibold">3,500 DZD/yr</span></div><p class="font-body-sm text-[11px] text-on-surface-variant leading-relaxed">Unlimited Algerian BAC algorithmic solving &amp; neural revision matrices.</p><button class="w-full py-1.5 px-3 rounded-lg bg-primary-container text-on-primary font-label-md text-xs font-semibold hover:bg-primary transition-colors flex items-center justify-center gap-1.5 shadow-[0_2px_8px_rgba(36,89,211,0.2)]" type="button"><span class="material-symbols-outlined text-sm">bolt</span>Upgrade Plan</button></div><div class="px-1.5 py-1"><div class="flex justify-between items-center text-xs font-label-sm text-on-surface-variant mb-1.5"><span class="text-[11px]">Daily AI Synthesis Quota</span><span class="text-[11px] font-bold text-on-surface">84%</span></div><div class="w-full h-1.5 bg-surface-container-highest rounded-full overflow-hidden"><div class="h-full bg-secondary rounded-full w-[84%]"></div></div></div></div></aside><div class="pl-72"><header class="fixed top-0 left-72 right-0 h-16 bg-surface-container-lowest/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(2,25,67,0.04)] z-40"><div class="h-16 w-full px-6 flex items-center justify-between gap-4"><div class="flex items-center gap-3 flex-1 max-w-xl"><div class="relative w-full"><span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-lg">search</span><input class="w-full h-10 pl-9 pr-4 rounded-lg bg-surface-container-low text-on-surface font-body-md text-sm placeholder:text-on-surface-variant focus:outline-none focus:bg-surface-container-lowest transition-all" placeholder="Search exams, subjects, formulas, BAC topics..." type="search"/></div><div class="hidden xl:flex items-center shrink-0 px-3 py-1.5 rounded-full bg-surface-container text-on-surface font-label-sm text-xs font-semibold whitespace-nowrap"><span class="material-symbols-outlined text-sm text-primary mr-1">school</span>3AS - Sciences Expérimentales (BAC 2025)</div></div><div class="flex items-center gap-3 shrink-0"><div class="hidden lg:flex items-center px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-xs font-semibold gap-1.5"><span class="w-2 h-2 rounded-full bg-secondary animate-pulse"></span>AI Tutor Online</div><div class="flex items-center rounded-lg bg-surface-container-low p-0.5 text-xs font-label-sm text-on-surface-variant"><button class="px-2 py-1 rounded bg-surface-container-lowest text-on-surface font-bold shadow-sm" type="button">العربية</button><button class="px-2 py-1 rounded hover:text-on-surface transition-colors" type="button">FR</button><button class="px-2 py-1 rounded hover:text-on-surface transition-colors" type="button">EN</button></div><button class="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-primary-container text-on-primary font-label-md text-xs font-semibold hover:bg-primary transition-all shadow-[0_2px_8px_rgba(36,89,211,0.2)]" type="button"><span class="material-symbols-outlined text-sm">auto_awesome</span>Ask AI</button><div class="flex items-center gap-2 pl-2"><div class="flex flex-col items-end"><span class="font-label-sm text-xs font-bold text-on-surface leading-tight">Amine B.</span><span class="font-label-sm text-[10px] text-secondary font-semibold">1,250 DZD Credits</span></div><img alt="Profile" class="w-8 h-8 rounded-full object-cover ring-2 ring-surface-container" src="https://lh3.googleusercontent.com/aida-public/AB6AXuA-EvbeKO7UYZU_3HWXRCg6BdsfPEYuw5R77V8RCc_G53K4qpKox3p6j3RVUKKi01ZiknwnBMvojMh-hXe31RWIf2SZ8v72rY0Y6HO64xm0y13E4OgkY_fnj3pTl7Q9igpbTTQX9Nm5UwYS-F3ZzqLqkfW90tAitGofmUmIGBOWctJhp66BftnvFJUEn1u0zbZY9U1ZHn5sn1tb5bC-3rtmkTw5ywsuBTK9DF-N051B"/></div></div></div></header><main class="w-full pt-16 bg-background min-h-screen"><div class="flex flex-col w-full">
+<!-- Interactive Flagship Workspace Grid -->
+<div class="grid grid-cols-12 min-h-[calc(100vh-4rem)] p-4 md:p-6 gap-6 max-w-[1720px] mx-auto w-full">
+<!-- LEFT PANEL: Architectural Neural Session Navigator (Cols 1-4 on 2XL, 1-4 on LG) -->
+<aside class="col-span-12 lg:col-span-4 xl:col-span-3 flex flex-col gap-4">
+<!-- Launch New AI Session Trigger -->
+<button class="w-full flex items-center justify-between px-5 py-4 rounded-xl bg-primary-container text-on-primary font-headline-sm text-headline-sm hover:bg-primary transition-all shadow-[0_4px_16px_rgba(36,89,211,0.24)] group active:scale-[0.99]" id="btn-new-session" type="button">
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined text-2xl group-hover:rotate-12 transition-transform">add_circle</span>
+<span class="font-title-md text-title-md font-bold">New AI Session</span>
+</div>
+<span class="font-label-sm text-label-sm bg-surface-container-lowest/20 px-2 py-0.5 rounded-full text-on-primary font-semibold flex items-center gap-1">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary-container animate-ping"></span>
+          v4.2 Core
+        </span>
+</button>
+<!-- Pedagogical Filter Console -->
+<div class="bg-surface-container-lowest p-4 rounded-2xl shadow-sm flex flex-col gap-4">
+<!-- Language Switch Matrix -->
+<div class="flex flex-col gap-1.5">
+<div class="flex items-center justify-between text-on-surface-variant px-1">
+<span class="font-label-sm text-label-sm uppercase tracking-wider font-bold flex items-center gap-1.5">
+<span class="material-symbols-outlined text-base text-primary">translate</span>
+              Pedagogic Dialect
+            </span>
+<span class="font-label-sm text-label-sm text-secondary font-bold">Native Algerian NLP</span>
+</div>
+<div class="grid grid-cols-3 gap-1 bg-surface-container-low p-1 rounded-xl">
+<button class="py-1.5 px-2 rounded-lg bg-surface-container-lowest text-primary font-label-md text-label-md font-bold text-center shadow-xs transition-all flex flex-col items-center" type="button">
+<span>العربية</span>
+<span class="text-[9px] font-normal text-on-surface-variant -mt-0.5">Darja / Fusha</span>
+</button>
+<button class="py-1.5 px-2 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container font-label-md text-label-md transition-all flex flex-col items-center" type="button">
+<span>Français</span>
+<span class="text-[9px] text-on-surface-variant -mt-0.5">Officiel BAC</span>
+</button>
+<button class="py-1.5 px-2 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container font-label-md text-label-md transition-all flex flex-col items-center" type="button">
+<span>English</span>
+<span class="text-[9px] text-on-surface-variant -mt-0.5">STEM Terminology</span>
+</button>
+</div>
+</div>
+<!-- Curricular Domain Filter Pills -->
+<div class="flex flex-col gap-2">
+<span class="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-bold px-1">Disciplinary Fields</span>
+<div class="flex flex-wrap gap-1.5" id="subject-filter-group">
+<button class="px-3 py-1.5 rounded-full bg-primary-container text-on-primary font-label-sm text-label-sm font-semibold transition-all shadow-xs" type="button">Tous les modules</button>
+<button class="px-3 py-1.5 rounded-full bg-surface-container-low hover:bg-surface-container text-on-surface-variant hover:text-on-surface font-label-sm text-label-sm font-medium transition-all" type="button">Maths (رياضيات)</button>
+<button class="px-3 py-1.5 rounded-full bg-surface-container-low hover:bg-surface-container text-on-surface-variant hover:text-on-surface font-label-sm text-label-sm font-medium transition-all" type="button">Physique-Chimie</button>
+<button class="px-3 py-1.5 rounded-full bg-surface-container-low hover:bg-surface-container text-on-surface-variant hover:text-on-surface font-label-sm text-label-sm font-medium transition-all" type="button">Sciences Naturelles</button>
+<button class="px-3 py-1.5 rounded-full bg-surface-container-low hover:bg-surface-container text-on-surface-variant hover:text-on-surface font-label-sm text-label-sm font-medium transition-all" type="button">Philosophie</button>
+<button class="px-3 py-1.5 rounded-full bg-surface-container-low hover:bg-surface-container text-on-surface-variant hover:text-on-surface font-label-sm text-label-sm font-medium transition-all" type="button">Histoire-Géo &amp; Arabe</button>
+</div>
+</div>
+</div>
+<!-- Autonomous History Index -->
+<div class="bg-surface-container-lowest p-4 rounded-2xl shadow-sm flex flex-col flex-1 gap-3">
+<div class="flex items-center justify-between px-1">
+<span class="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-bold flex items-center gap-1.5">
+<span class="material-symbols-outlined text-base">history_edu</span>
+            Archived Solutions
+          </span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">4 Sessions Saved</span>
+</div>
+<div class="flex flex-col gap-2 overflow-y-auto max-h-[380px] pr-1">
+<!-- Session Item 1: Active -->
+<div class="p-3 rounded-xl bg-surface-container-low hover:bg-surface-container transition-all cursor-pointer relative shadow-xs group">
+<div class="w-1 absolute left-1 top-3 bottom-3 rounded-full bg-primary"></div>
+<div class="pl-2">
+<div class="flex items-center justify-between gap-1 mb-1">
+<span class="font-label-sm text-[10px] text-primary uppercase font-bold tracking-wider">BAC 2024 Mathématiques</span>
+<span class="font-label-sm text-[10px] text-on-surface-variant">Aujourd'hui</span>
+</div>
+<h4 class="font-title-md text-sm font-bold text-on-surface line-clamp-1 leading-snug">Résolution Exercice 2 BAC 2024: Limites et Asymptotes</h4>
+<p class="font-body-sm text-xs text-on-surface-variant mt-1 line-clamp-1">Détermination de la limite de (e^x - 1)/(x^2 + 1) par théorème...</p>
+</div>
+</div>
+<!-- Session Item 2 -->
+<div class="p-3 rounded-xl bg-surface-bright hover:bg-surface-container-low transition-all cursor-pointer shadow-xs group">
+<div class="flex items-center justify-between gap-1 mb-1">
+<span class="font-label-sm text-[10px] text-secondary uppercase font-bold tracking-wider">Physique-Chimie 3AS</span>
+<span class="font-label-sm text-[10px] text-on-surface-variant">Hier</span>
+</div>
+<h4 class="font-title-md text-sm font-medium text-on-surface line-clamp-1 leading-snug group-hover:text-primary transition-colors">Lois de Newton &amp; Mouvement des Planètes</h4>
+<div class="flex items-center gap-1.5 mt-1.5 text-on-surface-variant font-label-sm text-[11px]">
+<span class="material-symbols-outlined text-xs text-secondary">record_voice_over</span>
+<span>Audio Darja transcript inclus</span>
+</div>
+</div>
+<!-- Session Item 3 -->
+<div class="p-3 rounded-xl bg-surface-bright hover:bg-surface-container-low transition-all cursor-pointer shadow-xs group">
+<div class="flex items-center justify-between gap-1 mb-1">
+<span class="font-label-sm text-[10px] text-tertiary uppercase font-bold tracking-wider">Sciences Naturelles</span>
+<span class="font-label-sm text-[10px] text-on-surface-variant">Il y a 3j</span>
+</div>
+<h4 class="font-title-md text-sm font-medium text-on-surface line-clamp-1 leading-snug group-hover:text-primary transition-colors">QCM Personnalisé: Génétique Humaine &amp; Synthèse</h4>
+<div class="flex items-center gap-2 mt-1.5">
+<span class="font-code-formula text-[10px] px-1.5 py-0.5 rounded bg-surface-container font-semibold text-on-surface">Score: 18.5/20</span>
+<span class="font-label-sm text-[10px] text-secondary font-bold">12 Problèmes résolus</span>
+</div>
+</div>
+<!-- Session Item 4 -->
+<div class="p-3 rounded-xl bg-surface-bright hover:bg-surface-container-low transition-all cursor-pointer shadow-xs group">
+<div class="flex items-center justify-between gap-1 mb-1">
+<span class="font-label-sm text-[10px] text-primary uppercase font-bold tracking-wider">Physique Trimestre 2</span>
+<span class="font-label-sm text-[10px] text-on-surface-variant">Il y a 5j</span>
+</div>
+<h4 class="font-title-md text-sm font-medium text-on-surface line-clamp-1 leading-snug group-hover:text-primary transition-colors">Correction détaillée: Devoir Surveillé RL/RC</h4>
+<p class="font-body-sm text-xs text-on-surface-variant mt-1 line-clamp-1">Équations différentielles de charge du condensateur...</p>
+</div>
+</div>
+<!-- System Neural Performance Widget -->
+<div class="mt-auto p-3.5 rounded-xl bg-surface-container-high text-on-surface flex flex-col gap-2">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-base">memory</span>
+<span class="font-label-sm text-xs font-bold text-primary">Algorithmic Model</span>
+</div>
+<span class="font-label-sm text-[10px] bg-surface-container-lowest px-2 py-0.5 rounded text-on-surface font-semibold">Algerian Ministry Syllabus v2025</span>
+</div>
+<div class="text-[11px] font-body-sm text-on-surface-variant leading-relaxed">
+            Direct symbolic solver optimized with past BAC benchmarks (2008-2024). Deterministic pedagogical verification active.
+          </div>
+</div>
+</div>
+</aside>
+<!-- CENTER & RIGHT: Flagship AI Interactive Pedagogic Canvas (Cols 5-12) -->
+<main class="col-span-12 lg:col-span-8 xl:col-span-9 flex flex-col gap-4">
+<!-- Header: Model State, Disciplinary Focus & Tone Config -->
+<section class="bg-surface-container-lowest p-4 md:p-5 rounded-2xl shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+<div class="flex flex-col gap-1.5">
+<div class="flex flex-wrap items-center gap-2">
+<div class="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary font-label-sm text-xs font-bold">
+<span class="material-symbols-outlined text-sm">psychology</span>
+              FAHAMNI AI Tutor v4.2
+            </div>
+<span class="font-label-sm text-xs text-secondary font-bold uppercase tracking-wider flex items-center gap-1">
+<span class="w-2 h-2 rounded-full bg-secondary inline-block"></span>
+              Autonomous Pedagogical Assistant
+            </span>
+</div>
+<h1 class="font-headline-sm text-headline-sm md:font-headline-md md:text-headline-md font-bold text-on-surface flex items-center gap-2">
+            Mathématiques • Étude de Fonction Exponentielle et Logarithmique
+          </h1>
+</div>
+<!-- Tone Selector Segment -->
+<div class="flex flex-col gap-1 shrink-0">
+<label class="font-label-sm text-[10px] uppercase tracking-wider text-on-surface-variant font-bold">Pedagogical Tone</label>
+<div class="inline-flex bg-surface-container-low p-1 rounded-xl gap-1">
+<button class="px-2.5 py-1.5 rounded-lg text-xs font-label-sm font-semibold text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all" type="button">
+              Socratique
+            </button>
+<button class="px-2.5 py-1.5 rounded-lg text-xs font-label-sm font-bold bg-surface-container-lowest text-primary shadow-xs transition-all" type="button">
+              Direct &amp; Détaillé
+            </button>
+<button class="px-2.5 py-1.5 rounded-lg text-xs font-label-sm font-semibold text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all" type="button">
+              Darija Algérienne
+            </button>
+</div>
+</div>
+</section>
+<!-- Active Conversation Stream -->
+<div class="bg-surface-container-lowest p-4 md:p-6 rounded-2xl shadow-sm flex flex-col gap-6 flex-1 overflow-y-auto">
+<!-- TURN 1: Student Inquiry Card -->
+<div class="flex items-start justify-end gap-3 max-w-4xl ml-auto w-full">
+<div class="flex flex-col items-end gap-1.5 max-w-2xl">
+<div class="flex items-center gap-2">
+<span class="font-label-sm text-xs text-on-surface-variant">Amine • 3AS Sciences Expérimentales</span>
+<span class="font-label-sm text-[10px] bg-surface-container px-2 py-0.5 rounded-full text-on-surface font-semibold">10:42 AM</span>
+</div>
+<div class="bg-surface-container-high text-on-surface p-4 rounded-2xl rounded-tr-xs shadow-xs text-right leading-relaxed font-body-md text-body-md" dir="rtl">
+              عندي مشكل في هذا التمرين تاع الباك 2023 علوم تجريبية، كيفاش نحسب نهاية الدالة 
+              <span class="font-code-formula font-semibold text-primary inline-block px-1.5 py-0.5 rounded bg-surface-container-lowest mx-1" dir="ltr">f(x) = \frac{e^x - 1}{x^2 + 1}</span> 
+              عند <span class="font-code-formula font-semibold text-primary" dir="ltr">+\infty</span> ؟ وهل نستخدم التزايد المقارن؟
+            </div>
+</div>
+<div class="w-9 h-9 rounded-xl bg-primary text-on-primary flex items-center justify-center font-bold text-xs shrink-0 shadow-xs">
+            AB
+          </div>
+</div>
+<!-- TURN 2: Autonomous AI Teacher Diagnostic & Step-by-Step Exposition -->
+<div class="flex items-start gap-3.5 max-w-4xl mr-auto w-full">
+<!-- AI Digital Core Avatar (No human imagery) -->
+<div class="w-10 h-10 rounded-xl bg-primary-container text-on-primary flex items-center justify-center shrink-0 shadow-md">
+<span class="material-symbols-outlined text-2xl animate-pulse">neurology</span>
+</div>
+<div class="flex flex-col gap-3 flex-1 min-w-0">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="font-title-md text-sm font-bold text-primary">FAHAMNI AI Engine</span>
+<span class="px-2 py-0.5 rounded bg-secondary-container text-on-secondary-container font-label-sm text-[10px] font-bold tracking-wide uppercase">Solution Validée Bac</span>
+</div>
+<span class="font-label-sm text-xs text-on-surface-variant">10:42 AM • Calcul Symbolique en 0.4s</span>
+</div>
+<!-- Mathematical Presentation Workspace Container -->
+<div class="bg-surface-bright p-5 md:p-6 rounded-2xl rounded-tl-xs shadow-sm flex flex-col gap-5">
+<!-- Direct Pedagogic Opening (Algerian Curriculum Bilingual Blend) -->
+<p class="font-body-md text-body-md text-on-surface leading-relaxed">
+                مرحباً أمين! سؤالك في محله تماماً وهو كلاسيكي جداً في البكالوريا الجزائرية. 
+                Oui, le recours aux <strong>croissances comparées (التزايد المقارن)</strong> est indispensable ici car nous rencontrons une forme indéterminée. دعنا نقوم بالحل خطوة بخطوة بالمنهجية النموذجية المعتمدة في التصحيح الرسمي للبكالوريا:
+              </p>
+<!-- Central LaTeX Styled Mathematical Display -->
+<div class="p-4 rounded-xl bg-surface-container-lowest shadow-xs flex flex-col items-center justify-center gap-2 text-center">
+<span class="font-label-sm text-xs text-on-surface-variant font-bold uppercase tracking-wider">Expression Analytique Ciblée</span>
+<div class="font-code-formula text-headline-sm md:text-headline-md text-primary font-bold tracking-wide">
+                  \lim_{x \to +\infty} \frac{e^x - 1}{x^2 + 1}
+                </div>
+</div>
+<!-- Pedagogical Breakdown Pipeline -->
+<div class="grid grid-cols-1 gap-3.5">
+<!-- Step 1 -->
+<div class="p-4 rounded-xl bg-surface-container-lowest shadow-xs flex flex-col gap-2">
+<div class="flex items-center justify-between">
+<span class="font-label-md text-xs font-bold text-primary flex items-center gap-2">
+<span class="w-5 h-5 rounded-full bg-primary-container text-on-primary flex items-center justify-center text-[11px] font-bold">1</span>
+                      Étape 1 : Diagnostic de la Forme Indéterminée (حالة عدم التعيين)
+                    </span>
+<span class="font-label-sm text-[10px] px-2 py-0.5 rounded bg-error-container text-on-error-container font-bold">F.I. [+\infty / +\infty]</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
+                    عند التعويض المباشر: <span class="font-code-formula font-semibold text-on-surface">\lim_{x \to +\infty} (e^x - 1) = +\infty</span> و <span class="font-code-formula font-semibold text-on-surface">\lim_{x \to +\infty} (x^2 + 1) = +\infty</span>. 
+                    إذن نحصل على حالة عدم التعيين من الشكل <span class="font-code-formula font-semibold text-error">\frac{+\infty}{+\infty}</span>.
+                  </p>
+</div>
+<!-- Step 2 -->
+<div class="p-4 rounded-xl bg-surface-container-lowest shadow-xs flex flex-col gap-2.5">
+<div class="flex items-center justify-between">
+<span class="font-label-md text-xs font-bold text-secondary flex items-center gap-2">
+<span class="w-5 h-5 rounded-full bg-secondary text-on-secondary flex items-center justify-center text-[11px] font-bold">2</span>
+                      Étape 2 : Factorisation et Règle du Théorème de Croissance Comparée
+                    </span>
+<span class="font-label-sm text-[10px] px-2 py-0.5 rounded bg-secondary-container text-on-secondary-container font-bold">قاعدة التزايد المقارن</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
+                    نقوم بإخراج الحد المسيطر في المقام وهو <span class="font-code-formula font-semibold text-on-surface">x^2</span> كعامل مشترك، ونفكك الكسر لنظهر النهاية الشهيرة:
+                  </p>
+<!-- Visual Rule Callout -->
+<div class="p-3 rounded-lg bg-surface-container-low flex items-center justify-between gap-4">
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined text-secondary text-xl">auto_fix_high</span>
+<div class="flex flex-col">
+<span class="font-label-sm text-xs font-bold text-on-surface">Règle officielle du programme 3AS :</span>
+<span class="font-code-formula text-sm font-bold text-secondary">\lim_{x \to +\infty} \frac{e^x}{x^n} = +\infty \quad (n \in \mathbb{N}^*)</span>
+</div>
+</div>
+<span class="hidden md:inline font-label-sm text-[11px] text-on-surface-variant font-medium">L'exponentielle l'emporte toujours</span>
+</div>
+<!-- Step Expression Formulation -->
+<div class="bg-surface-container-high/40 p-3 rounded-lg font-code-formula text-xs md:text-sm text-on-surface leading-loose">
+                    f(x) = \frac{e^x \left(1 - \frac{1}{e^x}\right)}{x^2 \left(1 + \frac{1}{x^2}\right)} = \left(\frac{e^x}{x^2}\right) \cdot \frac{1 - e^{-x}}{1 + \frac{1}{x^2}}
+                  </div>
+</div>
+<!-- Step 3 -->
+<div class="p-4 rounded-xl bg-surface-container-lowest shadow-xs flex flex-col gap-2">
+<div class="flex items-center justify-between">
+<span class="font-label-md text-xs font-bold text-tertiary-container flex items-center gap-2">
+<span class="w-5 h-5 rounded-full bg-tertiary text-on-tertiary flex items-center justify-center text-[11px] font-bold">3</span>
+                      Étape 3 : Passage à la Limite &amp; Conclusion Finale
+                    </span>
+<span class="font-label-sm text-[10px] px-2 py-0.5 rounded bg-primary-container text-on-primary font-bold">Résultat Définitif</span>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs font-code-formula text-on-surface-variant pt-1">
+<div class="p-2.5 rounded bg-surface-container-low">
+                      • \lim_{x \to +\infty} \frac{e^x}{x^2} = +\infty \quad \text{(Croissances comparées)}
+                    </div>
+<div class="p-2.5 rounded bg-surface-container-low">
+                      • \lim_{x \to +\infty} \frac{1 - e^{-x}}{1 + \frac{1}{x^2}} = \frac{1 - 0}{1 + 0} = 1
+                    </div>
+</div>
+<div class="mt-2 p-3 rounded-xl bg-surface-container-highest text-on-surface font-title-md text-sm font-bold flex items-center justify-between">
+<span>Par produit des limites :</span>
+<span class="font-code-formula text-base text-primary">\lim_{x \to +\infty} f(x) = (+\infty) \times 1 = +\infty</span>
+</div>
+</div>
+</div>
+<!-- Graphic Vector: SVG Function Asymptotic Trend (Micro Graph) -->
+<div class="p-4 rounded-xl bg-surface-container-lowest shadow-xs flex flex-col md:flex-row items-center justify-between gap-4">
+<div class="flex items-center gap-3">
+<!-- Curve Visualizer -->
+<svg class="w-36 h-20 bg-surface-container-low rounded-lg p-1.5 shrink-0" fill="none" viewbox="0 0 160 80" xmlns="http://www.w3.org/2000/svg">
+<line class="text-outline-variant" stroke="currentColor" stroke-width="1.5" x1="10" x2="150" y1="70" y2="70"></line>
+<line class="text-outline-variant" stroke="currentColor" stroke-width="1.5" x1="20" x2="20" y1="10" y2="75"></line>
+<!-- Exponential curve growing rapidly -->
+<path class="text-primary" d="M 20 68 Q 60 67 90 60 T 130 35 T 145 10" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.5"></path>
+<circle class="fill-secondary" cx="145" cy="10" r="3"></circle>
+<!-- Asymptotic indicator text -->
+<text class="fill-primary font-code-formula" font-size="8" font-weight="600" x="50" y="30">Branche parabolique</text>
+</svg>
+<div class="flex flex-col">
+<span class="font-title-md text-xs font-bold text-on-surface">Interprétation Géométrique (التفسير الهندسي)</span>
+<span class="font-body-sm text-xs text-on-surface-variant leading-relaxed">
+                      المنحنى <span class="font-code-formula font-semibold">(C_f)</span> يقبل فرعاً شلجمياً (parabolique) باتجاه محور التراتيب عند <span class="font-code-formula font-semibold">+\infty</span> لأن نهاية الكسر <span class="font-code-formula font-semibold">\frac{f(x)}{x}</span> ستؤول أيضاً إلى <span class="font-code-formula font-semibold">+\infty</span>.
+                    </span>
+</div>
+</div>
+</div>
+<!-- Interactive Comprehension Validation Prompt -->
+<div class="p-4 rounded-xl bg-surface-container-low flex flex-col gap-3">
+<div class="flex items-center gap-2 text-on-surface font-title-md text-sm font-bold" dir="rtl">
+<span class="material-symbols-outlined text-tertiary-fixed-dim text-xl">help_center</span>
+<span>💡 هل فهمت هذه الخطوة يا أمين؟ أم تريد مثالاً تطبيقياً مشابهاً من باك 2021؟</span>
+</div>
+<!-- Quick AI Action Triggers -->
+<div class="flex flex-wrap items-center gap-2 pt-1">
+<button class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-primary hover:bg-primary-container hover:text-on-primary transition-all font-label-sm text-xs font-bold shadow-xs flex items-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-sm">replay</span>
+                    Générer un exercice similaire
+                  </button>
+<button class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-secondary hover:bg-secondary-container hover:text-on-secondary-container transition-all font-label-sm text-xs font-bold shadow-xs flex items-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-sm">record_voice_over</span>
+                    Expliquer en Darija (شرح بالدارجة)
+                  </button>
+<button class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all font-label-sm text-xs font-medium shadow-xs flex items-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-sm">verified</span>
+                    Voir corrigé officiel BAC 2023
+                  </button>
+<button class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-tertiary-container hover:bg-tertiary hover:text-on-tertiary transition-all font-label-sm text-xs font-bold shadow-xs flex items-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-sm">quiz</span>
+                    Passer au QCM de validation (3 questions)
+                  </button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Interactive Contextual Prompt Suggestions Bar -->
+<div class="flex items-center gap-2 overflow-x-auto py-1 px-1 no-scrollbar">
+<span class="font-label-sm text-[11px] uppercase tracking-wider text-on-surface-variant font-bold shrink-0 flex items-center gap-1">
+<span class="material-symbols-outlined text-sm text-primary">tips_and_updates</span>
+          Actions rapides :
+        </span>
+<button class="px-3 py-1.5 rounded-full bg-surface-container-lowest text-on-surface hover:text-primary hover:bg-surface-container-high transition-all font-label-sm text-xs font-semibold shrink-0 shadow-xs flex items-center gap-1.5" type="button">
+<span>🇩🇿 Explique en Darija</span>
+</button>
+<button class="px-3 py-1.5 rounded-full bg-surface-container-lowest text-on-surface hover:text-primary hover:bg-surface-container-high transition-all font-label-sm text-xs font-semibold shrink-0 shadow-xs flex items-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-sm text-secondary">draw</span>
+<span>Corrige ma solution manuscrite</span>
+</button>
+<button class="px-3 py-1.5 rounded-full bg-surface-container-lowest text-on-surface hover:text-primary hover:bg-surface-container-high transition-all font-label-sm text-xs font-semibold shrink-0 shadow-xs flex items-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-sm text-primary">target</span>
+<span>Génère 3 questions type BAC</span>
+</button>
+<button class="px-3 py-1.5 rounded-full bg-surface-container-lowest text-on-surface hover:text-primary hover:bg-surface-container-high transition-all font-label-sm text-xs font-semibold shrink-0 shadow-xs flex items-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-sm text-tertiary">schema</span>
+<span>Fais un schéma récapitulatif</span>
+</button>
+</div>
+<!-- Rich Multi-Modal AI Input Console -->
+<section class="bg-surface-container-lowest p-3 rounded-2xl shadow-md flex flex-col gap-2 relative">
+<!-- Symbolic Math Toolbar / Shortcut Matrix -->
+<div class="flex items-center justify-between pb-2 border-b-0 px-2">
+<div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+<span class="font-label-sm text-[10px] text-on-surface-variant uppercase font-bold tracking-wider mr-1">Raccourcis Maths:</span>
+<button class="px-2 py-0.5 rounded bg-surface-container-low hover:bg-surface-container text-on-surface font-code-formula text-xs transition-all" type="button">\lim_{x \to a}</button>
+<button class="px-2 py-0.5 rounded bg-surface-container-low hover:bg-surface-container text-on-surface font-code-formula text-xs transition-all" type="button">\int_{a}^{b}</button>
+<button class="px-2 py-0.5 rounded bg-surface-container-low hover:bg-surface-container text-on-surface font-code-formula text-xs transition-all" type="button">f'(x)</button>
+<button class="px-2 py-0.5 rounded bg-surface-container-low hover:bg-surface-container text-on-surface font-code-formula text-xs transition-all" type="button">e^{x}</button>
+<button class="px-2 py-0.5 rounded bg-surface-container-low hover:bg-surface-container text-on-surface font-code-formula text-xs transition-all" type="button">\ln(x)</button>
+<button class="px-2 py-0.5 rounded bg-surface-container-low hover:bg-surface-container text-on-surface font-code-formula text-xs transition-all" type="button">+\infty</button>
+<button class="px-2 py-0.5 rounded bg-surface-container-low hover:bg-surface-container text-on-surface font-code-formula text-xs transition-all" type="button">\sqrt{x}</button>
+<button class="px-2 py-0.5 rounded bg-surface-container-low hover:bg-surface-container text-on-surface font-code-formula text-xs transition-all" type="button">\sum_{n=0}^{+\infty}</button>
+</div>
+<div class="hidden sm:flex items-center gap-1.5 font-label-sm text-[11px] text-secondary font-semibold shrink-0">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+            Algorithmic OCR Ready
+          </div>
+</div>
+<!-- Main Input Textarea with Fluid Expand -->
+<div class="relative w-full">
+<textarea class="w-full bg-surface-container-low rounded-xl px-4 py-3 font-body-md text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:bg-surface-bright transition-all resize-none leading-relaxed" id="ai-tutor-prompt" placeholder="Ask anything about your Algerian curriculum... اسأل أستاذك الذكي في الرياضيات، الفيزياء أو الفلسفة" rows="3"></textarea>
+</div>
+<!-- Tool Bar: Multi-Modal Uploads + Execution Action -->
+<div class="flex items-center justify-between gap-3 px-1">
+<!-- Input modalities -->
+<div class="flex items-center gap-1.5 flex-wrap">
+<!-- Scan Image / Handwritten Exercise -->
+<button class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-label-sm text-xs font-semibold transition-all" title="Scan Handwritten Paper or Textbook" type="button">
+<span class="material-symbols-outlined text-base text-primary">photo_camera</span>
+<span class="hidden sm:inline">Scanner Exercice Manuscrit</span>
+</button>
+<!-- PDF Drop -->
+<button class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-label-sm text-xs font-semibold transition-all" title="Import BAC or Sujet PDF" type="button">
+<span class="material-symbols-outlined text-base text-tertiary">upload_file</span>
+<span class="hidden sm:inline">Importer Sujet PDF</span>
+</button>
+<!-- Algerian Dialect / Voice Input -->
+<button class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-label-sm text-xs font-semibold transition-all group" title="Dictate in French or Darija" type="button">
+<span class="material-symbols-outlined text-base text-secondary group-hover:scale-110 transition-transform">mic</span>
+<span class="hidden md:inline">Dictée Vocale (دارجة)</span>
+</button>
+<!-- Formula Keyboard Toggle -->
+<button class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface-variant hover:text-on-surface font-label-sm text-xs transition-all" title="Open Formula Pad" type="button">
+<span class="material-symbols-outlined text-base">functions</span>
+</button>
+</div>
+<!-- Execution Action Button -->
+<div class="flex items-center gap-2">
+<span class="hidden xl:inline font-label-sm text-[11px] text-on-surface-variant">Press <strong>Enter</strong> to solve</span>
+<button class="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-container text-on-primary font-title-md text-sm font-bold hover:bg-primary transition-all shadow-[0_4px_14px_rgba(36,89,211,0.28)] active:scale-95 group" id="btn-solve-action" type="button">
+<span class="material-symbols-outlined text-base group-hover:rotate-45 transition-transform">auto_awesome</span>
+<span>Résoudre avec l'IA</span>
+</button>
+</div>
+</div>
+</section>
+</main>
+</div>
+</div>
+<script>
+  // Dynamic interactivity for AI Tutor Screen
+  (function() {
+    const promptArea = document.getElementById('ai-tutor-prompt');
+    const solveBtn = document.getElementById('btn-solve-action');
+    const newSessionBtn = document.getElementById('btn-new-session');
+
+    // Quick insertion for math shortcuts
+    const mathPills = document.querySelectorAll('.font-code-formula.transition-all');
+    mathPills.forEach(pill => {
+      pill.addEventListener('click', () => {
+        if (!promptArea) return;
+        const textToInsert = pill.innerText.trim();
+        promptArea.value += (promptArea.value ? ' ' : '') + textToInsert;
+        promptArea.focus();
+      });
+    });
+
+    // Solve execution simulation
+    if (solveBtn && promptArea) {
+      solveBtn.addEventListener('click', () => {
+        if (!promptArea.value.trim()) {
+          promptArea.placeholder = "⚠️ Veuillez saisir une équation ou une question avant d'envoyer...";
+          promptArea.focus();
+          return;
+        }
+        solveBtn.disabled = true;
+        const originalContent = solveBtn.innerHTML;
+        solveBtn.innerHTML = `<span class="material-symbols-outlined text-base animate-spin">sync</span><span>Calcul symbolique...</span>`;
+        
+        setTimeout(() => {
+          promptArea.value = '';
+          promptArea.placeholder = "Ask anything about your Algerian curriculum... اسأل أستاذك الذكي في الرياضيات، الفيزياء أو الفلسفة";
+          solveBtn.disabled = false;
+          solveBtn.innerHTML = originalContent;
+        }, 800);
+      });
+    }
+
+    // New Session click reaction
+    if (newSessionBtn && promptArea) {
+      newSessionBtn.addEventListener('click', () => {
+        promptArea.value = '';
+        promptArea.focus();
+      });
+    }
+  })();
+</script></main></div></body></html>

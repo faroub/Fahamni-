@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+
+<html class="h-full" dir="ltr" lang="fr"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>FAHAMNI - Session BAC Blanc Active en Direct (Wilaya 16 Kouba)</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Noto+Sans+Arabic:wght@400;500;600;700;800&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'Noto Sans Arabic', 'sans-serif'],
+            arabic: ['Noto Sans Arabic', 'sans-serif'],
+            mono: ['Space Grotesk', 'monospace'],
+            code: ['Space Grotesk', 'monospace']
+          },
+          colors: {
+            brand: {
+              50: '#eef4ff',
+              100: '#d9e6ff',
+              500: '#2459D3',
+              600: '#1d46b0',
+              700: '#17368d',
+              navy: '#172B55',
+              teal: '#13B89A',
+              accent: '#F5A623',
+              surface: '#F4F7FF'
+            }
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    body { font-family: 'Inter', 'Noto Sans Arabic', sans-serif; }
+    .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+    .custom-scrollbar::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 4px; }
+    .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+  </style>
+<meta content="web_dashboard" name="shell-type"/></head>
+<body class="bg-slate-100 text-slate-800 h-full flex flex-col overflow-hidden antialiased">
+<!-- TOP NAVIGATION BAR -->
+<header class="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-6 z-20 flex-shrink-0">
+<div class="flex items-center gap-8">
+<div class="flex items-center gap-3">
+<div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-brand-500 to-brand-teal flex items-center justify-center text-white font-bold shadow-md shadow-brand-500/20 text-lg">
+          ف
+        </div>
+<div>
+<span class="text-xl font-extrabold tracking-tight text-brand-navy">FAHAMNI</span>
+<span class="text-xs block text-slate-400 font-medium -mt-1 font-arabic">AI • فهمني</span>
+</div>
+</div>
+<div class="relative w-80">
+<svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<input class="w-full bg-slate-50 border border-slate-200 rounded-lg pl-9 pr-4 py-1.5 text-xs focus:outline-none focus:border-brand-500 transition" placeholder="Rechercher épreuves, annales, wilayas..." type="text"/>
+</div>
+</div>
+<div class="flex items-center gap-4">
+<div class="flex items-center gap-2 bg-brand-50 text-brand-500 border border-brand-100 px-3 py-1.5 rounded-lg text-xs font-semibold">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>3AS • Sciences Expérimentales</span>
+</div>
+<div class="flex items-center gap-2 bg-emerald-50 text-emerald-600 border border-emerald-200 px-2.5 py-1.5 rounded-lg text-xs font-medium">
+<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+<span>AI Tutor En Ligne 24/7</span>
+</div>
+<div class="flex items-center gap-3 pl-2 border-l border-slate-200">
+<div class="w-8 h-8 rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-semibold text-xs flex items-center justify-center shadow">
+          AB
+        </div>
+<div class="text-left text-xs">
+<p class="font-semibold text-slate-800 leading-tight">Amine Benali</p>
+<p class="text-[10px] text-slate-400 font-arabic">1,250 DZD Crédits</p>
+</div>
+</div>
+</div>
+</header>
+<!-- APP SHELL BODY -->
+<div class="flex flex-1 overflow-hidden relative">
+<!-- LEFT PERSISTENT SIDEBAR -->
+<aside class="w-64 bg-white border-r border-slate-200 flex flex-col justify-between p-4 flex-shrink-0 z-10">
+<nav class="space-y-1">
+<a class="flex items-center justify-between px-3 py-2.5 rounded-xl text-slate-600 hover:bg-slate-50 text-sm font-medium transition" href="#">
+<div class="flex items-center gap-3">
+<svg class="w-5 h-5 text-slate-400" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>Dashboard</span>
+</div>
+<span class="text-xs font-arabic text-slate-400">الرئيسية</span>
+</a>
+<a class="flex items-center justify-between px-3 py-2.5 rounded-xl text-slate-600 hover:bg-slate-50 text-sm font-medium transition" href="#">
+<div class="flex items-center gap-3">
+<svg class="w-5 h-5 text-slate-400" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>AI Tutor</span>
+</div>
+<span class="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-semibold">24/7 AI</span>
+</a>
+<a class="flex items-center justify-between px-3 py-2.5 rounded-xl text-slate-600 hover:bg-slate-50 text-sm font-medium transition" href="#">
+<div class="flex items-center gap-3">
+<svg class="w-5 h-5 text-slate-400" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>Exam Archive</span>
+</div>
+<span class="text-xs font-arabic text-slate-400">أرشيف BAC</span>
+</a>
+<!-- Active Menu item -->
+<a class="flex items-center justify-between px-3 py-2.5 rounded-xl bg-brand-500 text-white text-sm font-semibold shadow-md shadow-brand-500/20 transition" href="#">
+<div class="flex items-center gap-3">
+<svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>Practice Center</span>
+</div>
+<span class="text-xs font-arabic opacity-90">مركز التمارين</span>
+</a>
+<a class="flex items-center justify-between px-3 py-2.5 rounded-xl text-slate-600 hover:bg-slate-50 text-sm font-medium transition" href="#">
+<div class="flex items-center gap-3">
+<svg class="w-5 h-5 text-slate-400" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>My Learning</span>
+</div>
+<span class="text-xs font-arabic text-slate-400">مساراتي</span>
+</a>
+<a class="flex items-center justify-between px-3 py-2.5 rounded-xl text-slate-600 hover:bg-slate-50 text-sm font-medium transition" href="#">
+<div class="flex items-center gap-3">
+<svg class="w-5 h-5 text-slate-400" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>My Progress</span>
+</div>
+<span class="text-xs font-arabic text-slate-400">إحصائياتي</span>
+</a>
+<a class="flex items-center justify-between px-3 py-2.5 rounded-xl text-slate-600 hover:bg-slate-50 text-sm font-medium transition" href="#">
+<div class="flex items-center gap-3">
+<svg class="w-5 h-5 text-slate-400" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>Profile</span>
+</div>
+<span class="text-xs font-arabic text-slate-400">الملف الشخصي</span>
+</a>
+</nav>
+<!-- Pro subscription box -->
+<div class="bg-gradient-to-br from-brand-navy to-slate-900 rounded-2xl p-4 text-white">
+<div class="flex items-center justify-between mb-2">
+<span class="text-[10px] font-bold tracking-wider uppercase text-emerald-400 bg-emerald-500/20 px-2 py-0.5 rounded">Formule Pro</span>
+<span class="text-xs font-bold">3,500 DZD/an</span>
+</div>
+<p class="text-xs text-slate-300 mb-3">Résolutions illimitées par IA et accès complet aux épreuves des 58 wilayas.</p>
+<div class="w-full bg-slate-700/60 rounded-full h-1.5 mb-2">
+<div class="bg-emerald-400 h-1.5 rounded-full" style="width: 84%"></div>
+</div>
+<div class="flex justify-between text-[10px] text-slate-400">
+<span>Quota Synthèse</span>
+<span class="font-medium text-slate-300">84% utilisé</span>
+</div>
+</div>
+</aside>
+<!-- MAIN EXAM COCKPIT (FULL LIVE SESSION) -->
+<main class="flex-1 bg-slate-100 p-6 overflow-y-auto custom-scrollbar">
+<div class="flex flex-col w-full max-w-[1600px] mx-auto gap-5">
+<!-- 1. TOP EXAM CONTROL BAR -->
+<div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+<!-- Red Alert Live Header Strip -->
+<div class="bg-gradient-to-r from-red-600 via-rose-600 to-red-700 text-white px-6 py-2.5 flex items-center justify-between">
+<div class="flex items-center gap-3">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 text-white text-xs font-black uppercase tracking-wider backdrop-blur-sm animate-pulse">
+<span class="w-2 h-2 rounded-full bg-white animate-ping"></span>
+          🔴 EN DIRECT • ÉPREUVE BAC BLANC OFFICIELLE EN COURS
+        </span>
+<span class="text-xs text-white/90 hidden md:inline font-arabic">الديوان الوطني للامتحانات والمسابقات (ONEC) — نظام المحاكاة الوطني</span>
+</div>
+<div class="flex items-center gap-3 text-xs font-semibold">
+<span class="inline-flex items-center gap-1 bg-black/20 px-2.5 py-1 rounded-lg">
+<span class="material-symbols-outlined text-[15px] text-emerald-300">security</span>
+          Mode Anti-Fraude &amp; OCR Verrouillé
+        </span>
+<span class="bg-white text-red-700 px-2 py-0.5 rounded text-[11px] font-bold">SESSION MAI 2025</span>
+</div>
+</div>
+<!-- Main Live Timer & Exam Credentials Header -->
+<div class="px-6 py-4 flex flex-wrap items-center justify-between gap-4 bg-slate-50/70 border-b border-slate-200">
+<!-- Center badge: Wilaya & High School & Track -->
+<div class="flex items-center gap-3.5">
+<div class="w-12 h-12 rounded-xl bg-brand-500 text-white flex flex-col items-center justify-center font-black shadow-md shadow-brand-500/25">
+<span class="text-xs uppercase leading-none text-blue-200">BAC</span>
+<span class="text-lg leading-tight font-mono">16</span>
+</div>
+<div>
+<div class="flex items-center gap-2 flex-wrap">
+<span class="px-2.5 py-0.5 rounded-md bg-brand-50 border border-brand-100 text-brand-500 font-bold text-xs">
+              Wilaya 16 (Alger) — Lycée des Mathématiques de Kouba
+            </span>
+<span class="px-2 py-0.5 rounded-md bg-slate-200 text-slate-700 text-xs font-semibold">
+              3AS Sciences Expérimentales
+            </span>
+<span class="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-xs font-bold">
+              Mathématiques (Coeff 7)
+            </span>
+</div>
+<p class="text-xs text-slate-500 mt-1 flex items-center gap-2">
+<span>Sujet Officiel : Kouba-Pilot-2025-M1</span>
+<span>•</span>
+<span class="font-arabic">ثانوية الرياضيات بالقبة</span>
+<span>•</span>
+<span class="text-emerald-600 font-medium font-mono">Barème ONEC au pas de 0.25 pt</span>
+</p>
+</div>
+</div>
+<!-- Big Digital Chronometer Timer & 30-min Choice Alert -->
+<div class="flex items-center gap-4">
+<!-- Big Digital Timer -->
+<div class="bg-slate-900 text-white px-5 py-2.5 rounded-xl shadow-lg border border-slate-800 flex items-center gap-4">
+<div class="text-right">
+<span class="block text-[10px] font-bold text-emerald-400 uppercase tracking-widest">Temps Restant Épreuve</span>
+<span class="font-mono text-3xl font-extrabold tracking-tight text-white leading-none">03:14:22</span>
+</div>
+<div class="flex flex-col gap-0.5 border-l border-slate-700 pl-3">
+<span class="text-[10px] bg-brand-500 text-white font-bold px-1.5 py-0.5 rounded text-center">TOTAL 04H00</span>
+<span class="text-[10px] text-slate-400 font-mono text-center">03h30 + 30m</span>
+</div>
+</div>
+<!-- Top Right Actions -->
+<div class="flex items-center gap-2">
+<button class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold shadow-sm transition flex items-center gap-1.5" title="Ouvrir le brouillon">
+<span class="material-symbols-outlined text-[18px] text-slate-500">draw</span>
+<span>Brouillon Numérique</span>
+</button>
+<button class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold shadow-sm transition flex items-center gap-1.5" title="Consulter la grille">
+<span class="material-symbols-outlined text-[18px] text-amber-500">grading</span>
+<span>Barème ONEC</span>
+</button>
+<button class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md shadow-emerald-600/20 transition flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[18px]">send</span>
+<span>Soumettre la Copie (Terminer)</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Official 30-min Choice Alert Strip -->
+<div class="bg-amber-50 border-t border-amber-200/80 px-6 py-2 flex items-center justify-between text-xs text-amber-900">
+<div class="flex items-center gap-2 font-medium">
+<span class="material-symbols-outlined text-amber-600 text-[18px]">timer</span>
+<span>
+<strong>PHASE DE CHOIX RÉGLEMENTAIRE (ONEC) :</strong>
+<span class="text-red-600 font-mono font-bold">14m 22s restantes</span> pour feuilleter et verrouiller définitivement votre choix entre <strong>Sujet 1</strong> et <strong>Sujet 2</strong>.
+        </span>
+</div>
+<div class="flex items-center gap-2">
+<span class="text-[11px] font-arabic text-amber-800">المرحلة القانونية لاختيار الموضوع: 30 دقيقة استطلاعية</span>
+</div>
+</div>
+</div>
+<!-- 2. MAIN BODY: DUAL-PANE EXAMINATION COCKPIT -->
+<div class="grid grid-cols-12 gap-5 w-full items-start">
+<!-- ======================================================== -->
+<!-- LEFT PANE (50% WIDTH): OFFICIAL SUJET 1 & 2 COMPARISON   -->
+<!-- ======================================================== -->
+<div class="col-span-12 lg:col-span-6 flex flex-col gap-4">
+<!-- Sujet Comparison / Single View Selector Tabs -->
+<div class="bg-white p-2 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
+<div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl w-full max-w-xl">
+<button class="flex-1 py-1.5 px-3 rounded-lg bg-white shadow-sm text-brand-500 font-bold text-xs text-center transition flex items-center justify-center gap-1.5 border border-slate-200/80">
+<span class="material-symbols-outlined text-[16px]">splitscreen</span>
+<span>Comparaison Côte-à-Côte (Sujet 1 vs 2)</span>
+</button>
+<button class="py-1.5 px-3 rounded-lg text-slate-600 hover:text-slate-900 font-semibold text-xs text-center transition flex items-center justify-center gap-1">
+<span>Sujet 1 (Analyse &amp; Suites)</span>
+</button>
+<button class="py-1.5 px-3 rounded-lg text-slate-600 hover:text-slate-900 font-semibold text-xs text-center transition flex items-center justify-center gap-1">
+<span>Sujet 2 (Complexes &amp; Espace)</span>
+</button>
+</div>
+<div class="flex items-center gap-1 pr-2">
+<button class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 transition" title="Télécharger Sujet PDF">
+<span class="material-symbols-outlined text-[18px]">picture_as_pdf</span>
+</button>
+<button class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 transition" title="Agrandir">
+<span class="material-symbols-outlined text-[18px]">zoom_in</span>
+</button>
+</div>
+</div>
+<!-- Fahamni AI Cognitive Advisory Recommendation -->
+<div class="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-xl p-3.5 flex items-start justify-between gap-3 shadow-xs">
+<div class="flex items-start gap-2.5">
+<div class="w-8 h-8 rounded-lg bg-brand-500 text-white flex items-center justify-center flex-shrink-0 mt-0.5">
+<span class="material-symbols-outlined text-[18px]">psychology</span>
+</div>
+<div>
+<div class="flex items-center gap-2">
+<span class="text-xs font-bold text-brand-navy">💡 Diagnostic IA Fahamni : Sujet 1 Recommandé</span>
+<span class="px-2 py-0.2 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">+1.25 pt estimé</span>
+</div>
+<p class="text-xs text-slate-600 mt-0.5 leading-relaxed">
+              Basé sur vos 8 dernières épreuves blanches, votre maîtrise de l'Analyse Exponentielle (92% de réussite) et des Probabilités Conditionnelles surpasse votre vitesse sur la Géométrie dans l'Espace du Sujet 2.
+            </p>
+</div>
+</div>
+<span class="text-[11px] font-arabic text-brand-700 flex-shrink-0 font-semibold">توصية الذكاء الاصطناعي</span>
+</div>
+<!-- Official Algerian BAC Exam Document Box (Paper Aesthetic) -->
+<div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 relative overflow-hidden">
+<!-- Official Algerian Ministry Exam Header -->
+<div class="text-center pb-4 mb-5 border-b border-slate-200 bg-slate-50/60 p-4 rounded-xl">
+<p class="font-arabic text-xs font-bold text-slate-700 tracking-wide">
+            الجمهورية الجزائرية الديمقراطية الشعبية — وزارة التربية الوطنية / الديوان الوطني للامتحانات والمسابقات
+          </p>
+<h2 class="text-base font-extrabold text-slate-900 mt-1 font-arabic">
+            امتحان بكالوريا التعليم الثانوي التجريبية • دورة: ماي 2025
+          </h2>
+<div class="flex items-center justify-center gap-4 text-xs font-semibold text-brand-navy mt-1">
+<span>الشعبة: علوم تجريبية</span>
+<span>•</span>
+<span>اختبار مادة: الرياضيات</span>
+<span>•</span>
+<span class="font-mono">المدة: 03 سا و30 د (+ 30د للاختيار)</span>
+</div>
+<p class="text-[11px] text-slate-500 italic mt-1 font-arabic">
+            (على المترشح أن يختار أحد الموضوعين التاليين: الموضوع الأول أو الموضوع الثاني)
+          </p>
+</div>
+<!-- SIDE-BY-SIDE SPLIT: SUJET 1 VS SUJET 2 COMPARISON -->
+<div class="grid grid-cols-2 gap-4">
+<!-- COLUMN 1: SUJET 1 (ANALYSE & SUITES - SELECTED / RECOMMENDED) -->
+<div class="border-2 border-brand-500 bg-blue-50/20 rounded-xl p-3.5 flex flex-col justify-between relative shadow-sm">
+<div class="absolute -top-3 left-3 bg-brand-500 text-white px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 shadow-xs">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-300"></span>
+              Sujet 1 (Choix Actuel)
+            </div>
+<div>
+<div class="flex items-center justify-between mt-2 mb-3 pb-2 border-b border-blue-200/70">
+<span class="text-xs font-bold text-brand-navy font-arabic">الموضوع الأول (20 نقطة)</span>
+<span class="text-[10px] font-bold text-brand-500 bg-brand-50 px-2 py-0.5 rounded border border-brand-200">Recommandé IA</span>
+</div>
+<!-- Sujet 1 Exercises List -->
+<div class="space-y-2.5 text-xs">
+<!-- Ex 1 -->
+<div class="p-2.5 rounded-lg bg-white border border-slate-200 hover:border-brand-300 transition">
+<div class="flex items-center justify-between font-bold text-slate-800">
+<span class="flex items-center gap-1.5">
+<span class="w-5 h-5 rounded bg-blue-100 text-brand-500 flex items-center justify-center font-mono text-[11px]">1</span>
+<span>Exercice 1 : Probabilités</span>
+</span>
+<span class="font-mono text-brand-500 font-bold">04.00 Pts</span>
+</div>
+<p class="text-[11px] text-slate-500 mt-1 font-arabic text-right leading-tight" dir="rtl">
+                    سحب كرات من صندوقين دون إرجاع • شجرة الاحتمالات والمتغير العشوائي $X$.
+                  </p>
+</div>
+<!-- Ex 2 -->
+<div class="p-2.5 rounded-lg bg-white border border-slate-200 hover:border-brand-300 transition">
+<div class="flex items-center justify-between font-bold text-slate-800">
+<span class="flex items-center gap-1.5">
+<span class="w-5 h-5 rounded bg-blue-100 text-brand-500 flex items-center justify-center font-mono text-[11px]">2</span>
+<span>Exercice 2 : Suites Numériques</span>
+</span>
+<span class="font-mono text-brand-500 font-bold">04.00 Pts</span>
+</div>
+<p class="text-[11px] text-slate-500 mt-1 font-arabic text-right leading-tight" dir="rtl">
+                    متتالية تراجعية $u_{n+1} = \frac{4u_n+2}{u_n+3}$ • برهان بالتراجع والتقارب.
+                  </p>
+</div>
+<!-- Ex 3 (Active focus) -->
+<div class="p-2.5 rounded-lg bg-brand-50/80 border-2 border-brand-500/80">
+<div class="flex items-center justify-between font-bold text-brand-navy">
+<span class="flex items-center gap-1.5">
+<span class="w-5 h-5 rounded bg-brand-500 text-white flex items-center justify-center font-mono text-[11px]">3</span>
+<span>Exercice 3 : Nombres Complexes</span>
+</span>
+<span class="font-mono text-brand-500 font-bold">05.00 Pts</span>
+</div>
+<p class="text-[11px] text-slate-700 mt-1 font-arabic text-right leading-tight font-medium" dir="rtl">
+                    الشكل الأسي والجبري • تعيين زاوية وقوة $z^{2025}$ وطبيعة المثلث $OAB$.
+                  </p>
+<span class="inline-block mt-1 text-[10px] text-brand-600 font-bold">⚡ Vous rédigez actuellement la Q2.b</span>
+</div>
+<!-- Ex 4 -->
+<div class="p-2.5 rounded-lg bg-white border border-slate-200 hover:border-brand-300 transition">
+<div class="flex items-center justify-between font-bold text-slate-800">
+<span class="flex items-center gap-1.5">
+<span class="w-5 h-5 rounded bg-blue-100 text-brand-500 flex items-center justify-center font-mono text-[11px]">4</span>
+<span>Exercice 4 : Analyse Exponentielle</span>
+</span>
+<span class="font-mono text-brand-500 font-bold">07.00 Pts</span>
+</div>
+<p class="text-[11px] text-slate-500 mt-1 font-arabic text-right leading-tight" dir="rtl">
+                    دالة مساعدة $g(x) = (x-1)e^x + 1$ ودالة كسرية أسية • مماس ومساحة الحيز.
+                  </p>
+</div>
+</div>
+</div>
+<!-- Lock Sujet 1 Button -->
+<button class="w-full mt-4 py-2 px-3 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-xs font-bold shadow-md shadow-brand-500/20 transition flex items-center justify-center gap-1.5">
+<span class="material-symbols-outlined text-[16px]">lock</span>
+<span>Verrouiller Sujet 1 (Choix Actuel)</span>
+</button>
+</div>
+<!-- COLUMN 2: SUJET 2 (COMPLEXES & ESPACE - ALTERNATIVE) -->
+<div class="border border-slate-200 bg-slate-50/50 rounded-xl p-3.5 flex flex-col justify-between relative opacity-85 hover:opacity-100 transition">
+<div>
+<div class="flex items-center justify-between mb-3 pb-2 border-b border-slate-200">
+<span class="text-xs font-bold text-slate-700 font-arabic">الموضوع الثاني (20 نقطة)</span>
+<span class="text-[10px] font-semibold text-slate-500 bg-white px-2 py-0.5 rounded border border-slate-200">Option Alternative</span>
+</div>
+<!-- Sujet 2 Exercises Breakdown Summary -->
+<div class="space-y-2.5 text-xs">
+<!-- Ex 1 -->
+<div class="p-2.5 rounded-lg bg-white border border-slate-200">
+<div class="flex items-center justify-between font-bold text-slate-700">
+<span class="flex items-center gap-1.5">
+<span class="w-5 h-5 rounded bg-slate-100 text-slate-600 flex items-center justify-center font-mono text-[11px]">1</span>
+<span>Exercice 1 : Géométrie dans l'Espace</span>
+</span>
+<span class="font-mono text-slate-600 font-bold">04.00 Pts</span>
+</div>
+<p class="text-[11px] text-slate-400 mt-1 font-arabic text-right leading-tight" dir="rtl">
+                    المعادلة الديكارتية لمستو • تقاطع مستقيم وسطح كرة $S$.
+                  </p>
+</div>
+<!-- Ex 2 -->
+<div class="p-2.5 rounded-lg bg-white border border-slate-200">
+<div class="flex items-center justify-between font-bold text-slate-700">
+<span class="flex items-center gap-1.5">
+<span class="w-5 h-5 rounded bg-slate-100 text-slate-600 flex items-center justify-center font-mono text-[11px]">2</span>
+<span>Exercice 2 : Arithmétique &amp; Divisibilité</span>
+</span>
+<span class="font-mono text-slate-600 font-bold">04.50 Pts</span>
+</div>
+<p class="text-[11px] text-slate-400 mt-1 font-arabic text-right leading-tight" dir="rtl">
+                    الموافقات بترديد 7 ودراسة بواقي القسمة الإقليدية لقوى العدد 3.
+                  </p>
+</div>
+<!-- Ex 3 -->
+<div class="p-2.5 rounded-lg bg-white border border-slate-200">
+<div class="flex items-center justify-between font-bold text-slate-700">
+<span class="flex items-center gap-1.5">
+<span class="w-5 h-5 rounded bg-slate-100 text-slate-600 flex items-center justify-center font-mono text-[11px]">3</span>
+<span>Exercice 3 : Complexes &amp; Transformations</span>
+</span>
+<span class="font-mono text-slate-600 font-bold">04.50 Pts</span>
+</div>
+<p class="text-[11px] text-slate-400 mt-1 font-arabic text-right leading-tight" dir="rtl">
+                    حل معادلة من الدرجة الثانية في $\mathbb{C}$ • دوران وزاوية.
+                  </p>
+</div>
+<!-- Ex 4 -->
+<div class="p-2.5 rounded-lg bg-white border border-slate-200">
+<div class="flex items-center justify-between font-bold text-slate-700">
+<span class="flex items-center gap-1.5">
+<span class="w-5 h-5 rounded bg-slate-100 text-slate-600 flex items-center justify-center font-mono text-[11px]">4</span>
+<span>Exercice 4 : Analyse Logarithmique (ln)</span>
+</span>
+<span class="font-mono text-slate-600 font-bold">07.00 Pts</span>
+</div>
+<p class="text-[11px] text-slate-400 mt-1 font-arabic text-right leading-tight" dir="rtl">
+                    دراسة دالة لوغاريتمية $f(x) = \ln(x^2 - 2x + 2)$ ونقط الانعطاف.
+                  </p>
+</div>
+</div>
+</div>
+<!-- Switch to Sujet 2 Button -->
+<button class="w-full mt-4 py-2 px-3 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold transition flex items-center justify-center gap-1.5">
+<span class="material-symbols-outlined text-[16px]">swap_horiz</span>
+<span>Basculer vers Sujet 2</span>
+</button>
+</div>
+</div>
+<!-- Exam Paper Footer Seal -->
+<div class="mt-5 pt-3 border-t border-slate-200 flex items-center justify-between text-[11px] text-slate-500">
+<span class="font-mono">Page 1 sur 2 • Épreuve Certifiée Kouba</span>
+<span class="font-arabic font-bold text-slate-700">بالتوفيق لجميع المترشحين</span>
+<span class="text-brand-500 font-semibold font-mono">ONEC CODE: DZ-16-MAT-KOUBA</span>
+</div>
+</div>
+</div>
+<!-- ======================================================== -->
+<!-- RIGHT PANE (50% WIDTH): STUDENT ACTIVE SOLVING WORKSPACE -->
+<!-- ======================================================== -->
+<div class="col-span-12 lg:col-span-6 flex flex-col gap-4">
+<!-- Exercise Navigation Pills & Live Progression Bar -->
+<div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-brand-500 text-[20px]">assignment_turned_in</span>
+<span class="text-xs font-bold text-brand-navy uppercase tracking-wider">Feuille de Réponse Candidat</span>
+</div>
+<!-- Mini Pace & Score Gauge -->
+<div class="flex items-center gap-2">
+<span class="px-2.5 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-brand-navy font-mono text-xs font-bold">
+              Points traités : 12.5 / 20 pts
+            </span>
+<span class="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold text-xs">
+              +15 min d'avance
+            </span>
+</div>
+</div>
+<!-- Exercise Nav Pills -->
+<div class="grid grid-cols-4 gap-2">
+<!-- Ex 1 Pill (Completed) -->
+<button class="py-2 px-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center justify-between hover:bg-emerald-100/70 transition">
+<div class="text-left">
+<span class="block text-[10px] text-emerald-600 font-bold uppercase">Ex 1 • Proba</span>
+<span class="font-mono text-xs font-bold">4.00 / 4</span>
+</div>
+<span class="material-symbols-outlined text-emerald-600 text-[18px]">check_circle</span>
+</button>
+<!-- Ex 2 Pill (Completed) -->
+<button class="py-2 px-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center justify-between hover:bg-emerald-100/70 transition">
+<div class="text-left">
+<span class="block text-[10px] text-emerald-600 font-bold uppercase">Ex 2 • Suites</span>
+<span class="font-mono text-xs font-bold">4.00 / 4</span>
+</div>
+<span class="material-symbols-outlined text-emerald-600 text-[18px]">check_circle</span>
+</button>
+<!-- Ex 3 Pill (Active - En cours) -->
+<button class="py-2 px-2.5 rounded-xl bg-brand-500 border border-brand-600 text-white text-xs font-bold flex items-center justify-between shadow-sm">
+<div class="text-left">
+<span class="block text-[10px] text-blue-200 uppercase font-semibold">Ex 3 • Cplx</span>
+<span class="font-mono text-xs font-bold text-white">4.5 / 5 (En cours)</span>
+</div>
+<span class="material-symbols-outlined text-emerald-300 text-[18px] animate-pulse">edit</span>
+</button>
+<!-- Ex 4 Pill (Pending) -->
+<button class="py-2 px-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-500 text-xs font-medium flex items-center justify-between hover:bg-slate-100 transition">
+<div class="text-left">
+<span class="block text-[10px] text-slate-400 font-bold uppercase">Ex 4 • Analyse</span>
+<span class="font-mono text-xs">0 / 7 Pts</span>
+</div>
+<span class="material-symbols-outlined text-slate-400 text-[18px]">radio_button_unchecked</span>
+</button>
+</div>
+</div>
+<!-- Active Solving Cockpit Canvas -->
+<div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+<!-- Active Question Heading Banner -->
+<div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 flex items-start justify-between gap-3">
+<div>
+<div class="flex items-center gap-2 mb-1">
+<span class="px-2 py-0.5 rounded bg-brand-500 text-white font-bold text-[10px]">EXERCICE 3</span>
+<span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 font-bold text-[10px]">QUESTION 2.b</span>
+<span class="text-xs text-slate-500">• Nombres Complexes</span>
+</div>
+<h3 class="text-sm font-bold text-slate-900">
+              Exercice 3 • Q2.b : Forme Exponentielle et Puissance $z_1^{2025}$
+            </h3>
+<p class="text-xs text-slate-600 font-arabic text-right mt-1" dir="rtl">
+              أكتب العدد المركب $z_1$ على الشكل الأسي، ثم استنتج قيمة العدد $(z_1)^{2025}$ وبيّن أنه عدد تخيلي صرف.
+            </p>
+</div>
+<div class="text-right flex-shrink-0 bg-white px-3 py-1.5 rounded-lg border border-slate-200 shadow-2xs">
+<span class="font-mono text-base font-extrabold text-brand-500 block leading-none">0.75</span>
+<span class="text-[9px] font-bold text-slate-400 uppercase">Pt Barème</span>
+</div>
+</div>
+<!-- LaTeX / Math Toolbar -->
+<div class="flex flex-wrap items-center gap-1.5 p-2 bg-slate-50 rounded-xl border border-slate-200">
+<button class="px-2.5 py-1 rounded-lg bg-white hover:bg-brand-50 text-slate-700 hover:text-brand-500 font-mono text-xs font-bold border border-slate-200 shadow-2xs transition">
+            $\sqrt{x}$
+          </button>
+<button class="px-2.5 py-1 rounded-lg bg-white hover:bg-brand-50 text-slate-700 hover:text-brand-500 font-mono text-xs font-bold border border-slate-200 shadow-2xs transition">
+            $\int$
+          </button>
+<button class="px-2.5 py-1 rounded-lg bg-white hover:bg-brand-50 text-slate-700 hover:text-brand-500 font-mono text-xs font-bold border border-slate-200 shadow-2xs transition">
+            $\lim$
+          </button>
+<button class="px-2.5 py-1 rounded-lg bg-white hover:bg-brand-50 text-slate-700 hover:text-brand-500 font-mono text-xs font-bold border border-slate-200 shadow-2xs transition">
+            $\sum$
+          </button>
+<button class="px-2.5 py-1 rounded-lg bg-white hover:bg-brand-50 text-slate-700 hover:text-brand-500 font-mono text-xs font-bold border border-slate-200 shadow-2xs transition">
+            $\frac{a}{b}$
+          </button>
+<button class="px-2.5 py-1 rounded-lg bg-white hover:bg-brand-50 text-slate-700 hover:text-brand-500 font-mono text-xs font-bold border border-slate-200 shadow-2xs transition">
+            $\bar{z}$
+          </button>
+<button class="px-2.5 py-1 rounded-lg bg-white hover:bg-brand-50 text-slate-700 hover:text-brand-500 font-mono text-xs font-bold border border-slate-200 shadow-2xs transition">
+            $\arg(z)$
+          </button>
+<button class="px-2.5 py-1 rounded-lg bg-white hover:bg-brand-50 text-slate-700 hover:text-brand-500 font-mono text-xs font-bold border border-slate-200 shadow-2xs transition">
+            $\pi$
+          </button>
+<button class="px-2.5 py-1 rounded-lg bg-white hover:bg-brand-50 text-slate-700 hover:text-brand-500 font-mono text-xs font-bold border border-slate-200 shadow-2xs transition">
+            $e^x$
+          </button>
+<button class="px-2.5 py-1 rounded-lg bg-white hover:bg-brand-50 text-slate-700 hover:text-brand-500 font-mono text-xs font-bold border border-slate-200 shadow-2xs transition">
+            $\ln(x)$
+          </button>
+<div class="ml-auto flex items-center gap-1">
+<button class="p-1 text-slate-400 hover:text-brand-500 transition" title="Brouillon au stylet">
+<span class="material-symbols-outlined text-[18px]">gesture</span>
+</button>
+<button class="p-1 text-slate-400 hover:text-brand-500 transition" title="Historique versions">
+<span class="material-symbols-outlined text-[18px]">history</span>
+</button>
+</div>
+</div>
+<!-- Student Response Editor Box Showing Real Math Formulation Steps -->
+<div class="bg-slate-900 rounded-xl p-4 text-slate-100 font-mono text-xs space-y-3.5 border border-slate-800 shadow-inner">
+<div class="flex items-center justify-between pb-2 border-b border-slate-800 text-[11px] text-slate-400">
+<span class="font-sans font-semibold text-slate-300">Démonstration Rédigée par le Candidat :</span>
+<span class="text-emerald-400 flex items-center gap-1">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+              Synchronisé en direct
+            </span>
+</div>
+<!-- Step 1: Module and Argument -->
+<div class="space-y-1">
+<span class="text-[10px] uppercase font-bold text-blue-400 font-sans">Étape 1 • Module et argument de $z_1$ :</span>
+<div class="p-2.5 rounded-lg bg-slate-800/80 border border-slate-700/80 leading-relaxed">
+              $|z_1| = \sqrt{(\sqrt{3})^2 + 1^2} = \sqrt{3 + 1} = 2$<br/>
+              $\cos(\theta) = \frac{\sqrt{3}}{2}$ et $\sin(\theta) = \frac{1}{2} \implies \theta \equiv \frac{\pi}{6} \; [2\pi]$<br/>
+<span class="text-emerald-300 font-bold">D'où l'écriture exponentielle : $z_1 = \sqrt{3} + i = 2 e^{i \frac{\pi}{6}}$</span>
+</div>
+</div>
+<!-- Step 2: Power z^(2025) and Moivre -->
+<div class="space-y-1">
+<span class="text-[10px] uppercase font-bold text-blue-400 font-sans">Étape 2 • Calcul de la puissance 2025 (Formule de Moivre) :</span>
+<div class="p-2.5 rounded-lg bg-slate-800/80 border border-slate-700/80 leading-relaxed space-y-1">
+<p>$z_1^{2025} = \left(2 e^{i \frac{\pi}{6}}\right)^{2025} = 2^{2025} e^{i \frac{2025\pi}{6}} = 2^{2025} e^{i \frac{675\pi}{2}}$</p>
+<p class="text-slate-300">Or : $\frac{675\pi}{2} = \frac{676\pi - \pi}{2} = 338\pi - \frac{\pi}{2} = 169(2\pi) - \frac{\pi}{2} \equiv -\frac{\pi}{2} \; [2\pi]$</p>
+<p class="text-emerald-300 font-bold">$z_1^{2025} = 2^{2025} e^{-i \frac{\pi}{2}} = 2^{2025} (-i) = - 2^{2025} \, i$</p>
+<p class="text-amber-300 text-[11px] font-sans">Conclusion : $z_1^{2025}$ est bien un nombre imaginaire pur (تخيلي صرف).</p>
+</div>
+</div>
+</div>
+<!-- Real-Time Fahamni Validation Badge -->
+<div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between">
+<div class="flex items-center gap-2.5">
+<div class="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center font-bold">
+<span class="material-symbols-outlined text-[18px]">verified</span>
+</div>
+<div>
+<span class="text-xs font-bold text-emerald-900 block">✓ Barème ONEC Respecté : 0.75 / 0.75 pt</span>
+<span class="text-[11px] text-emerald-700">Calcul du module (0.25 pt) + Argument $\pi/6$ (0.25 pt) + Simplification modulo $2\pi$ (0.25 pt).</span>
+</div>
+</div>
+<span class="px-2.5 py-1 rounded bg-emerald-600 text-white font-mono text-xs font-bold">CONFORME 100%</span>
+</div>
+<!-- Darija / French Methodological Didactic Alert -->
+<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-amber-900">
+<span class="material-symbols-outlined text-amber-600 text-[20px] mt-0.5">lightbulb</span>
+<div class="flex-1">
+<span class="text-xs font-bold block text-amber-900">تنبيه فهمني المنهجي (Conseil Méthodologique BAC) :</span>
+<p class="text-xs font-arabic text-right text-amber-800 leading-snug mt-0.5" dir="rtl">
+              تنبيه فهمني : تأكد من تبسيط الزاوية modulo 2π للحصول على العلامة الكاملة دون إهمال الخطوات، لأن المصحح الوزاري يشترط إبراز الترديد $338\pi - \frac{\pi}{2}$.
+            </p>
+</div>
+</div>
+<!-- Question Navigation & Action Footer -->
+<div class="flex items-center justify-between pt-1">
+<button class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px]">arrow_back</span>
+<span>Question Précédente (2.a)</span>
+</button>
+<div class="flex items-center gap-2">
+<button class="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-brand-500 text-xs font-semibold transition flex items-center gap-1">
+<span class="material-symbols-outlined text-[16px]">psychology</span>
+<span>Vérifier avec IA</span>
+</button>
+<button class="px-4 py-2 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-xs font-bold shadow-md shadow-brand-500/20 transition flex items-center gap-1.5">
+<span>Valider &amp; Passer à la Question Suivante</span>
+<span class="material-symbols-outlined text-[16px]">arrow_forward</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</main>
+</div>
+<!-- Interactive Chronometer Script -->
+<script>
+  (function initExamCountdown() {
+    let examSeconds = 3 * 3600 + 14 * 60 + 22; // 03h 14m 22s
+    let choiceSeconds = 14 * 60 + 22;          // 14m 22s
+
+    function fmtTime(sec) {
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      return [h, m, s].map(v => v.toString().padStart(2, '0')).join(':');
+    }
+
+    const timerEl = document.querySelector('.font-mono.text-3xl');
+    const choiceTimerEl = document.querySelector('.text-red-600.font-mono');
+
+    if (timerEl && choiceTimerEl) {
+      setInterval(() => {
+        if (examSeconds > 0) {
+          examSeconds--;
+          timerEl.textContent = fmtTime(examSeconds);
+        }
+        if (choiceSeconds > 0) {
+          choiceSeconds--;
+          const cm = Math.floor(choiceSeconds / 60);
+          const cs = choiceSeconds % 60;
+          choiceTimerEl.textContent = `${cm}m ${cs.toString().padStart(2, '0')}s restantes`;
+        }
+      }, 1000);
+    }
+  })();
+</script>
+</body></html>

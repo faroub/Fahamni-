@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config={darkMode:"class",theme:{extend:{"colors":{"on-surface":"#021943","inverse-surface":"#1b2f59","on-secondary-container":"#00725e","error-container":"#ffdad6","surface-tint":"#1e55cf","tertiary-container":"#885800","tertiary":"#684200","inverse-primary":"#b4c5ff","primary-fixed-dim":"#b4c5ff","on-secondary-fixed-variant":"#005142","on-secondary-fixed":"#002019","outline-variant":"#c3c6d6","on-error-container":"#93000a","on-error":"#ffffff","on-background":"#021943","on-primary-fixed-variant":"#003da9","inverse-on-surface":"#eef0ff","error":"#ba1a1a","on-tertiary-fixed":"#291800","surface-container-high":"#e1e7ff","on-surface-variant":"#434654","on-secondary":"#ffffff","surface-container-highest":"#d9e2ff","on-tertiary-container":"#ffd8a8","primary-fixed":"#dbe1ff","surface-variant":"#d9e2ff","surface-container-low":"#f2f3ff","surface-container":"#eaedff","on-primary-container":"#d6ddff","secondary-fixed-dim":"#4fdcbc","on-primary-fixed":"#00174b","on-primary":"#ffffff","surface-container-lowest":"#ffffff","tertiary-fixed-dim":"#ffb955","surface":"#faf8ff","secondary-fixed":"#70f9d8","on-tertiary-fixed-variant":"#633f00","on-tertiary":"#ffffff","tertiary-fixed":"#ffddb4","secondary-container":"#70f9d8","primary-container":"#2459d3","background":"#faf8ff","surface-bright":"#faf8ff","surface-dim":"#cdd9ff","secondary":"#006b58","outline":"#737685","primary":"#0041b1"},"borderRadius":{"DEFAULT":"0.25rem","lg":"0.5rem","xl":"0.75rem","full":"9999px"},"spacing":{"gutter":"1.5rem","space-sm":"0.5rem","margin-mobile":"1.25rem","space-xl":"2.5rem","margin":"3rem","space-md":"1rem","space-lg":"1.5rem","gutter-mobile":"1rem","space-xs":"0.25rem"},"fontFamily":{"code-formula":["Space Grotesk"],"label-sm":["Space Grotesk"],"headline-md":["Inter"],"body-sm":["Inter"],"label-md":["Space Grotesk"],"headline-sm":["Inter"],"display":["Inter"],"display-mobile":["Inter"],"body-md":["Inter"],"title-md":["Inter"],"headline-lg-mobile":["Inter"],"headline-lg":["Inter"],"body-lg":["Inter"]},"fontSize":{"code-formula":["0.875rem",{"lineHeight":"1.5rem","fontWeight":"500"}],"label-sm":["0.6875rem",{"lineHeight":"1rem","letterSpacing":"0.04em","fontWeight":"600"}],"headline-md":["1.5rem",{"lineHeight":"2rem","letterSpacing":"-0.015em","fontWeight":"600"}],"body-sm":["0.8125rem",{"lineHeight":"1.375rem","fontWeight":"400"}],"label-md":["0.8125rem",{"lineHeight":"1.25rem","letterSpacing":"0.02em","fontWeight":"600"}],"headline-sm":["1.25rem",{"lineHeight":"1.75rem","letterSpacing":"-0.01em","fontWeight":"600"}],"display":["3.25rem",{"lineHeight":"3.75rem","letterSpacing":"-0.03em","fontWeight":"800"}],"display-mobile":["2.25rem",{"lineHeight":"2.75rem","letterSpacing":"-0.025em","fontWeight":"800"}],"body-md":["0.9375rem",{"lineHeight":"1.625rem","fontWeight":"400"}],"title-md":["1rem",{"lineHeight":"1.5rem","letterSpacing":"-0.005em","fontWeight":"600"}],"headline-lg-mobile":["1.75rem",{"lineHeight":"2.25rem","letterSpacing":"-0.015em","fontWeight":"700"}],"headline-lg":["2.25rem",{"lineHeight":"2.75rem","letterSpacing":"-0.02em","fontWeight":"700"}],"body-lg":["1.125rem",{"lineHeight":"1.875rem","fontWeight":"400"}]}}}}</script></head><body class="bg-background font-body-md text-on-surface"><aside class="fixed left-0 top-0 h-full w-72 bg-surface-container-lowest z-50 flex flex-col justify-between shadow-[0_1px_8px_rgba(2,25,67,0.04)]"><div class="flex flex-col flex-1 overflow-y-auto px-4 pt-4"><div class="flex items-center gap-3 px-2 mb-6"><img alt="FAHAMNI Brand Logo" class="h-8 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/ALJJyrDeZgXI9460rpllWn_MyikRtNz5z-iMtKIOn1_hDyQ66xsJ4M4X931HzrpDBoLkxzDAw3xH-Mfsx0EENSdDIkM8VvGaUG7Cj9c6iyjwOT1LvXUS1IcaglruYUHt3ctj-qRkzt0Ruea1-27r1ojTE5gb5EeZP5CPqZkaF7RsQZ0q3B5G5MTDRUnznxEYlXhaCfrFpzvdoIa9uxjSLOQ1QjDB9VatJM5kLqY9sEJkeg2urg"/><div class="flex flex-col"><span class="font-label-md text-primary font-bold tracking-tight text-base leading-none">FAHAMNI</span><span class="font-label-sm text-on-surface-variant uppercase text-[10px] tracking-wider mt-0.5">فهمني • AI Academic Core</span></div></div><nav class="flex flex-col gap-1" data-active-classes="bg-primary-container text-on-primary font-semibold shadow-[0_2px_8px_rgba(36,89,211,0.28)]"><a aria-current="page" class="flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all bg-primary-container text-on-primary font-semibold shadow-[0_2px_8px_rgba(36,89,211,0.28)]" data-path="dashboard" href="#"><span class="material-symbols-outlined text-xl">dashboard</span><span class="truncate">Dashboard / الرئيسية</span></a><a class="flex items-center justify-between px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="ai-tutor" href="#"><div class="flex items-center gap-3 truncate"><span class="material-symbols-outlined text-xl">smart_toy</span><span class="truncate">AI Tutor / أستاذك الذكي</span></div><span class="font-label-sm text-[10px] px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container uppercase tracking-wide shrink-0 font-bold">24/7 AI</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="exam-archive" href="#"><span class="material-symbols-outlined text-xl">archive</span><span class="truncate">Exam Archive / أرشيف BAC &amp; BEM</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="practice-center" href="#"><span class="material-symbols-outlined text-xl">psychology</span><span class="truncate">Practice Center / مركز التمارين</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="my-learning" href="#"><span class="material-symbols-outlined text-xl">bookmark</span><span class="truncate">My Learning / مساراتي التعليمية</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="my-progress" href="#"><span class="material-symbols-outlined text-xl">trending_up</span><span class="truncate">My Progress / تقدمي وإحصائياتي</span></a><a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-sm font-medium" data-path="profile-settings" href="#"><span class="material-symbols-outlined text-xl">manage_accounts</span><span class="truncate">Profile / الملف الشخصي</span></a></nav></div><div class="p-4 border-t-0 flex flex-col gap-3 bg-surface-container-lowest"><div class="p-3.5 rounded-xl bg-surface-container-low shadow-[0_1px_3px_0_rgba(23,43,85,0.04)] flex flex-col gap-2.5"><div class="flex items-center justify-between"><span class="font-label-sm text-[11px] uppercase tracking-wider text-primary font-bold">PRO STUDENT</span><span class="font-label-sm text-[11px] text-tertiary-container font-semibold">3,500 DZD/yr</span></div><p class="font-body-sm text-[11px] text-on-surface-variant leading-relaxed">Unlimited Algerian BAC algorithmic solving &amp; neural revision matrices.</p><button class="w-full py-1.5 px-3 rounded-lg bg-primary-container text-on-primary font-label-md text-xs font-semibold hover:bg-primary transition-colors flex items-center justify-center gap-1.5 shadow-[0_2px_8px_rgba(36,89,211,0.2)]" type="button"><span class="material-symbols-outlined text-sm">bolt</span>Upgrade Plan</button></div><div class="px-1.5 py-1"><div class="flex justify-between items-center text-xs font-label-sm text-on-surface-variant mb-1.5"><span class="text-[11px]">Daily AI Synthesis Quota</span><span class="text-[11px] font-bold text-on-surface">84%</span></div><div class="w-full h-1.5 bg-surface-container-highest rounded-full overflow-hidden"><div class="h-full bg-secondary rounded-full w-[84%]"></div></div></div></div></aside><div class="pl-72"><header class="fixed top-0 left-72 right-0 h-16 bg-surface-container-lowest/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(2,25,67,0.04)] z-40"><div class="h-16 w-full px-6 flex items-center justify-between gap-4"><div class="flex items-center gap-3 flex-1 max-w-xl"><div class="relative w-full"><span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-lg">search</span><input class="w-full h-10 pl-9 pr-4 rounded-lg bg-surface-container-low text-on-surface font-body-md text-sm placeholder:text-on-surface-variant focus:outline-none focus:bg-surface-container-lowest transition-all" placeholder="Search exams, subjects, formulas, BAC topics..." type="search"/></div><div class="hidden xl:flex items-center shrink-0 px-3 py-1.5 rounded-full bg-surface-container text-on-surface font-label-sm text-xs font-semibold whitespace-nowrap"><span class="material-symbols-outlined text-sm text-primary mr-1">school</span>3AS - Sciences Expérimentales (BAC 2025)</div></div><div class="flex items-center gap-3 shrink-0"><div class="hidden lg:flex items-center px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-xs font-semibold gap-1.5"><span class="w-2 h-2 rounded-full bg-secondary animate-pulse"></span>AI Tutor Online</div><div class="flex items-center rounded-lg bg-surface-container-low p-0.5 text-xs font-label-sm text-on-surface-variant"><button class="px-2 py-1 rounded bg-surface-container-lowest text-on-surface font-bold shadow-sm" type="button">العربية</button><button class="px-2 py-1 rounded hover:text-on-surface transition-colors" type="button">FR</button><button class="px-2 py-1 rounded hover:text-on-surface transition-colors" type="button">EN</button></div><button class="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-primary-container text-on-primary font-label-md text-xs font-semibold hover:bg-primary transition-all shadow-[0_2px_8px_rgba(36,89,211,0.2)]" type="button"><span class="material-symbols-outlined text-sm">auto_awesome</span>Ask AI</button><div class="flex items-center gap-2 pl-2"><div class="flex flex-col items-end"><span class="font-label-sm text-xs font-bold text-on-surface leading-tight">Amine B.</span><span class="font-label-sm text-[10px] text-secondary font-semibold">1,250 DZD Credits</span></div><img alt="Profile" class="w-8 h-8 rounded-full object-cover ring-2 ring-surface-container" src="https://lh3.googleusercontent.com/aida-public/AB6AXuA-EvbeKO7UYZU_3HWXRCg6BdsfPEYuw5R77V8RCc_G53K4qpKox3p6j3RVUKKi01ZiknwnBMvojMh-hXe31RWIf2SZ8v72rY0Y6HO64xm0y13E4OgkY_fnj3pTl7Q9igpbTTQX9Nm5UwYS-F3ZzqLqkfW90tAitGofmUmIGBOWctJhp66BftnvFJUEn1u0zbZY9U1ZHn5sn1tb5bC-3rtmkTw5ywsuBTK9DF-N051B"/></div></div></div></header><main class="w-full pt-16 bg-background min-h-screen"><div class="flex flex-col w-full">
+<div class="px-6 lg:px-12 py-8 flex flex-col gap-8 max-w-[1520px] mx-auto w-full">
+<!-- TOP SECTION: Welcome Banner & Diagnostic Metrics -->
+<section class="relative overflow-hidden rounded-2xl bg-surface-container-lowest shadow-sm p-6 lg:p-8 flex flex-col gap-6">
+<div class="absolute -right-24 -top-24 w-96 h-96 rounded-full bg-surface-container-high/40 blur-3xl pointer-events-none"></div>
+<div class="absolute right-1/3 -bottom-20 w-72 h-72 rounded-full bg-secondary-container/30 blur-2xl pointer-events-none"></div>
+<!-- User Greeting & Curricular Anchor -->
+<div class="flex flex-col xl:flex-row xl:items-center justify-between gap-6 relative z-10">
+<div class="flex flex-col gap-2">
+<div class="flex flex-wrap items-center gap-2.5">
+<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary text-on-primary font-label-sm text-label-sm uppercase tracking-wider">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary-fixed"></span>
+              BAC 2025 SESSION
+            </span>
+<span class="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-surface-container-high text-on-surface font-label-sm text-label-sm">
+<span class="material-symbols-outlined text-sm text-primary">account_balance</span>
+              Sciences Expérimentales • Lycée Frantz Fanon, Alger
+            </span>
+<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-label-sm font-bold">
+              ID: ALG-3AS-8492
+            </span>
+</div>
+<h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight mt-1">
+<span class="font-bold text-primary">مرحباً أمين!</span> Bonjour Amine — Ready to conquer your BAC goals today?
+          </h1>
+<p class="font-body-md text-body-md text-on-surface-variant max-w-3xl">
+            Autonomous neural synthesis initialized. Your personalized revision trajectory for today prioritizes <strong class="text-on-surface font-semibold">Analyse Mathématique</strong> and <strong class="text-on-surface font-semibold">Génétique Moléculaire</strong>.
+          </p>
+</div>
+<!-- Live Countdown Pill -->
+<div class="flex items-center gap-4 shrink-0 bg-surface-container-low px-5 py-4 rounded-xl shadow-inner">
+<div class="flex items-center justify-center w-12 h-12 rounded-lg bg-primary-container text-on-primary">
+<span class="material-symbols-outlined text-2xl">hourglass_top</span>
+</div>
+<div class="flex flex-col">
+<span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">National Exam Clock</span>
+<div class="flex items-baseline gap-1.5">
+<span class="font-code-formula text-headline-sm font-bold text-primary">84</span>
+<span class="font-body-sm text-body-sm font-medium text-on-surface">Days Left</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">/ Juin 2025</span>
+</div>
+<span class="font-label-sm text-[11px] text-secondary font-semibold">Official ONEQ Schedule Sync active</span>
+</div>
+</div>
+</div>
+<!-- Quick Metrics Bar -->
+<div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 relative z-10">
+<!-- Streak Card -->
+<div class="flex items-center gap-4 p-4 rounded-xl bg-surface-container-low/70">
+<div class="flex items-center justify-center w-12 h-12 rounded-full bg-tertiary-fixed text-on-tertiary-fixed shadow-sm">
+<span class="material-symbols-outlined text-2xl" style="font-variation-settings: 'FILL' 1;">local_fire_department</span>
+</div>
+<div class="flex flex-col">
+<div class="flex items-center gap-2">
+<span class="font-title-md text-title-md font-bold text-on-surface">14 Days Streak!</span>
+<span class="px-2 py-0.5 rounded bg-tertiary/10 text-tertiary font-label-sm text-[10px] font-bold">TOP 5%</span>
+</div>
+<span class="font-body-sm text-body-sm text-on-surface-variant">High-frequency study pace in Wilaya d'Alger</span>
+</div>
+</div>
+<!-- Daily Goal Progress -->
+<div class="flex items-center justify-between p-4 rounded-xl bg-surface-container-low/70">
+<div class="flex items-center gap-3.5">
+<div class="relative w-12 h-12 flex items-center justify-center">
+<svg class="w-12 h-12 transform -rotate-90" viewbox="0 0 36 36">
+<path class="text-surface-container-highest" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="currentColor" stroke-width="3.5"></path>
+<path class="text-primary-container" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="currentColor" stroke-dasharray="75, 100" stroke-linecap="round" stroke-width="3.5"></path>
+</svg>
+<span class="absolute font-code-formula text-label-sm font-bold text-primary">75%</span>
+</div>
+<div class="flex flex-col">
+<span class="font-label-sm text-label-sm text-on-surface-variant uppercase">Daily Goal (AI Pacing)</span>
+<span class="font-title-md text-title-md font-bold text-on-surface">2h 15m <span class="font-body-sm text-body-sm text-on-surface-variant font-normal">/ 3h 00m</span></span>
+</div>
+</div>
+<span class="font-label-sm text-label-sm text-secondary font-semibold">45m to goal</span>
+</div>
+<!-- Diagnostic Accuracy Level -->
+<div class="flex items-center gap-4 p-4 rounded-xl bg-surface-container-low/70">
+<div class="flex items-center justify-center w-12 h-12 rounded-full bg-secondary-container text-on-secondary-container">
+<span class="material-symbols-outlined text-2xl">verified</span>
+</div>
+<div class="flex flex-col">
+<div class="flex items-center gap-1.5">
+<span class="font-title-md text-title-md font-bold text-on-surface">BAC Projected: 16.40</span>
+<span class="text-secondary font-label-sm text-xs font-bold">▲ +0.8</span>
+</div>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Mention Très Bien • Confidence 94.2%</span>
+</div>
+</div>
+</div>
+</section>
+<!-- 4 PILLARS OF FAHAMNI (High-Precision Action Cards) -->
+<section class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
+<!-- Pillar 1: AI Tutor -->
+<div class="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col justify-between group hover:shadow-md transition-all">
+<div class="flex flex-col gap-3">
+<div class="flex items-center justify-between">
+<span class="w-10 h-10 rounded-xl bg-primary-container text-on-primary flex items-center justify-center">
+<span class="material-symbols-outlined text-xl">smart_toy</span>
+</span>
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-[10px] font-bold">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse"></span> OCR &amp; Audio Ready
+            </span>
+</div>
+<div class="flex flex-col">
+<h2 class="font-headline-sm text-headline-sm text-on-surface">Ask AI Tutor</h2>
+<span class="font-label-md text-label-md text-primary font-bold">أستاذك الذكي 24/7</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">
+            Instant mathematical formula breakdown, complex physics calculations, and photo parsing of handwritten exercises.
+          </p>
+</div>
+<button class="mt-5 w-full py-2.5 px-4 rounded-lg bg-primary-container text-on-primary font-label-md text-label-md font-semibold hover:bg-primary transition-all flex items-center justify-center gap-2 shadow-[0_2px_8px_rgba(36,89,211,0.25)]" type="button">
+<span class="material-symbols-outlined text-sm">auto_awesome</span>
+<span>Launch AI Solver</span>
+</button>
+</div>
+<!-- Pillar 2: Exam Archive -->
+<div class="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col justify-between group hover:shadow-md transition-all">
+<div class="flex flex-col gap-3">
+<div class="flex items-center justify-between">
+<span class="w-10 h-10 rounded-xl bg-surface-container-high text-primary flex items-center justify-center">
+<span class="material-symbols-outlined text-xl">folder_managed</span>
+</span>
+<span class="font-label-sm text-label-sm px-2 py-0.5 rounded bg-surface-container text-on-surface-variant font-semibold">
+              2008 – 2024
+            </span>
+</div>
+<div class="flex flex-col">
+<h2 class="font-headline-sm text-headline-sm text-on-surface">BAC &amp; BEM Archive</h2>
+<span class="font-label-md text-label-md text-primary font-bold">بنك الامتحانات الرسمية</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">
+            Full ministerial repository with step-by-step algorithmic mark scheme analysis and question categorization.
+          </p>
+</div>
+<button class="mt-5 w-full py-2.5 px-4 rounded-lg bg-surface-container-low text-on-surface font-label-md text-label-md font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-2" type="button">
+<span class="material-symbols-outlined text-sm">search_check</span>
+<span>Browse 1,840+ Papers</span>
+</button>
+</div>
+<!-- Pillar 3: Practice Center -->
+<div class="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col justify-between group hover:shadow-md transition-all">
+<div class="flex flex-col gap-3">
+<div class="flex items-center justify-between">
+<span class="w-10 h-10 rounded-xl bg-secondary-container text-on-secondary-container flex items-center justify-center">
+<span class="material-symbols-outlined text-xl">psychology</span>
+</span>
+<span class="font-label-sm text-label-sm px-2 py-0.5 rounded bg-secondary-container/50 text-secondary font-bold">
+              Timed Modes
+            </span>
+</div>
+<div class="flex flex-col">
+<h2 class="font-headline-sm text-headline-sm text-on-surface">Interactive Center</h2>
+<span class="font-label-md text-label-md text-primary font-bold">مركز التدريب والتحديات</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">
+            Algorithmic quizzes tuned to Algerian exam weighting matrices with real-time error heatmaps and hints.
+          </p>
+</div>
+<button class="mt-5 w-full py-2.5 px-4 rounded-lg bg-surface-container-low text-on-surface font-label-md text-label-md font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-2" type="button">
+<span class="material-symbols-outlined text-sm">play_circle</span>
+<span>Start Timed Drill</span>
+</button>
+</div>
+<!-- Pillar 4: Learning Plan -->
+<div class="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col justify-between group hover:shadow-md transition-all">
+<div class="flex flex-col gap-3">
+<div class="flex items-center justify-between">
+<span class="w-10 h-10 rounded-xl bg-surface-container-high text-primary flex items-center justify-center">
+<span class="material-symbols-outlined text-xl">route</span>
+</span>
+<span class="font-label-sm text-label-sm px-2 py-0.5 rounded bg-surface-container text-on-surface-variant font-semibold">
+              Live Adaptive
+            </span>
+</div>
+<div class="flex flex-col">
+<h2 class="font-headline-sm text-headline-sm text-on-surface">Learning Roadmap</h2>
+<span class="font-label-md text-label-md text-primary font-bold">خطة المراجعة الذكية</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">
+            Dynamic calendar balancing Math coefficient 7, Sciences coefficient 6, and Physics coefficient 5 before June.
+          </p>
+</div>
+<button class="mt-5 w-full py-2.5 px-4 rounded-lg bg-surface-container-low text-on-surface font-label-md text-label-md font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-2" type="button">
+<span class="material-symbols-outlined text-sm">calendar_month</span>
+<span>View Study Plan</span>
+</button>
+</div>
+</section>
+<!-- MAIN TWO-COLUMN WORKSPACE -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+<!-- LEFT COLUMN: Learning Streams, Daily Challenge & Adaptive Recommendations (8 Columns) -->
+<div class="lg:col-span-8 flex flex-col gap-8">
+<!-- Continue Learning Stream -->
+<section class="flex flex-col gap-4">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2.5">
+<span class="w-2.5 h-6 rounded-full bg-primary-container"></span>
+<h2 class="font-headline-sm text-headline-sm text-on-surface tracking-tight">
+                Continue Learning <span class="text-on-surface-variant font-normal text-body-lg">/ واصل المراجعة</span>
+</h2>
+</div>
+<a class="font-label-md text-label-md text-primary hover:underline font-semibold flex items-center gap-1" href="#">
+              Curriculum Map <span class="material-symbols-outlined text-sm">chevron_right</span>
+</a>
+</div>
+<div class="flex flex-col gap-3.5">
+<!-- Active Card 1: Maths -->
+<div class="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col gap-5">
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+<div class="flex items-center gap-3">
+<div class="w-11 h-11 rounded-xl bg-surface-container-high flex items-center justify-center text-primary font-code-formula font-bold text-base">
+                    f(x)
+                  </div>
+<div class="flex flex-col">
+<div class="flex items-center gap-2">
+<span class="font-label-sm text-[10px] font-bold px-2 py-0.5 rounded bg-surface-container-highest text-primary uppercase">
+                        Mathématiques • Coeff 7
+                      </span>
+<span class="font-code-formula text-label-sm font-semibold text-secondary">78% Complete</span>
+</div>
+<h3 class="font-title-md text-title-md text-on-surface font-bold">Fonctions Numériques, Limites &amp; Continuité</h3>
+</div>
+</div>
+<button class="shrink-0 py-2 px-4 rounded-lg bg-primary-container text-on-primary font-label-md text-label-md font-semibold hover:bg-primary transition-all flex items-center justify-center gap-2 shadow-sm" type="button">
+<span class="material-symbols-outlined text-base">play_arrow</span>
+<span>Resume with AI</span>
+</button>
+</div>
+<!-- Lesson Step Indicator -->
+<div class="flex flex-col gap-2">
+<div class="w-full h-2 rounded-full bg-surface-container-high overflow-hidden">
+<div class="h-full bg-primary-container rounded-full w-[78%]"></div>
+</div>
+<div class="flex flex-col sm:flex-row sm:items-center justify-between text-body-sm font-body-sm text-on-surface-variant gap-1">
+<span>Current Module: <strong>Théorème des Valeurs Intermédiaires (T.V.I.)</strong></span>
+<span class="font-code-formula text-xs text-primary font-medium">Next: Dérivation &amp; Asymptotes Obliques</span>
+</div>
+</div>
+<!-- Quick Formula Anchor Micro-Box -->
+<div class="p-3 rounded-xl bg-surface-container-low flex items-center justify-between gap-3 font-code-formula text-xs">
+<div class="flex items-center gap-2 text-on-surface">
+<span class="material-symbols-outlined text-sm text-primary">functions</span>
+<span>f continuous on [a,b] with f(a)·f(b) &lt; 0 ⟹ ∃ c ∈ ]a,b[: f(c) = 0</span>
+</div>
+<span class="text-on-surface-variant text-[11px] font-semibold">TVI Reference Matrix</span>
+</div>
+</div>
+<!-- Active Card 2: Physics -->
+<div class="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col gap-5">
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+<div class="flex items-center gap-3">
+<div class="w-11 h-11 rounded-xl bg-secondary-container flex items-center justify-center text-on-secondary-container font-code-formula font-bold text-base">
+                    ⚛
+                  </div>
+<div class="flex flex-col">
+<div class="flex items-center gap-2">
+<span class="font-label-sm text-[10px] font-bold px-2 py-0.5 rounded bg-surface-container-highest text-secondary uppercase">
+                        Physique-Chimie • Coeff 5
+                      </span>
+<span class="font-code-formula text-label-sm font-semibold text-secondary">45% Complete</span>
+</div>
+<h3 class="font-title-md text-title-md text-on-surface font-bold">Réactions d'Oxydoréduction &amp; Décroissance Radioactive</h3>
+</div>
+</div>
+<button class="shrink-0 py-2 px-4 rounded-lg bg-surface-container-low text-on-surface font-label-md text-label-md font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-2" type="button">
+<span class="material-symbols-outlined text-base">play_arrow</span>
+<span>Continue</span>
+</button>
+</div>
+<div class="flex flex-col gap-2">
+<div class="w-full h-2 rounded-full bg-surface-container-high overflow-hidden">
+<div class="h-full bg-secondary rounded-full w-[45%]"></div>
+</div>
+<div class="flex flex-col sm:flex-row sm:items-center justify-between text-body-sm font-body-sm text-on-surface-variant gap-1">
+<span>Current Module: <strong>Lois de Soddy &amp; Temps de demi-vie (t₁/₂)</strong></span>
+<span class="font-code-formula text-xs text-on-surface-variant">Step 4 of 9</span>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- Daily AI Challenge Section -->
+<section class="rounded-2xl bg-gradient-to-br from-primary-container to-primary text-on-primary p-6 sm:p-7 shadow-md relative overflow-hidden flex flex-col gap-5">
+<div class="absolute -right-16 -bottom-16 w-64 h-64 rounded-full bg-surface-container-lowest/10 blur-xl pointer-events-none"></div>
+<div class="flex flex-wrap items-center justify-between gap-3 relative z-10">
+<div class="flex items-center gap-2">
+<span class="px-2.5 py-1 rounded-md bg-secondary text-on-secondary font-label-sm text-label-sm uppercase font-bold tracking-wider">
+                Daily Algorithmic Duel
+              </span>
+<span class="font-label-sm text-xs text-on-primary-container">تحدي اليوم المحاكي للبكالوريا</span>
+</div>
+<div class="flex items-center gap-2 px-3 py-1 rounded-full bg-inverse-surface/40 font-code-formula text-label-sm font-bold">
+<span class="material-symbols-outlined text-sm text-secondary-fixed">timer</span>
+<span>18:42 Remaining</span>
+</div>
+</div>
+<div class="flex flex-col gap-2 relative z-10">
+<span class="font-label-sm text-xs text-primary-fixed uppercase tracking-wider font-semibold">BAC Blanc National 2023 • Session Normale</span>
+<h3 class="font-headline-sm text-headline-sm font-bold text-on-primary leading-snug">
+              Exercice 3: Nombres Complexes, Transformations Géométriques &amp; Lieux de Points
+            </h3>
+<p class="font-body-sm text-body-sm text-on-primary-container max-w-2xl">
+              Solve the 4-part synthesis problem on the complex plane. Automated AI scoring evaluates algebraic rigor, geometric interpretation, and final argument derivation according to Algerian inspectorate grids.
+            </p>
+</div>
+<div class="flex flex-wrap items-center justify-between gap-4 pt-2 relative z-10">
+<div class="flex items-center gap-4">
+<div class="flex items-center gap-1.5 font-label-md text-label-md font-bold text-secondary-fixed">
+<span class="material-symbols-outlined text-base">military_tech</span>
+<span>+50 XP Mastery Score</span>
+</div>
+<span class="text-on-primary-container text-xs">•</span>
+<span class="font-label-sm text-xs text-on-primary-container font-medium">Estimated time: 25 mins</span>
+</div>
+<div class="flex items-center gap-3">
+<button class="py-2.5 px-5 rounded-lg bg-surface-container-lowest text-primary font-label-md text-label-md font-bold hover:bg-surface-container-low transition-all shadow-sm flex items-center gap-2" type="button">
+<span class="material-symbols-outlined text-base">terminal</span>
+<span>Start Challenge Now</span>
+</button>
+</div>
+</div>
+</section>
+<!-- Recommended AI-Generated Lessons (Weak Points Targeting) -->
+<section class="flex flex-col gap-4">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2.5">
+<span class="w-2.5 h-6 rounded-full bg-secondary"></span>
+<h2 class="font-headline-sm text-headline-sm text-on-surface tracking-tight">
+                Targeted AI Remediation <span class="text-on-surface-variant font-normal text-body-lg">/ دروس مخصصة لنقاط الضعف</span>
+</h2>
+</div>
+<span class="font-label-sm text-xs text-on-surface-variant">Continuous Diagnostic Loop</span>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+<!-- Weak point 1: Natural Sciences -->
+<div class="rounded-2xl p-5 bg-surface-container-lowest shadow-sm flex flex-col justify-between gap-4">
+<div class="flex flex-col gap-2.5">
+<div class="flex items-center justify-between">
+<span class="px-2 py-0.5 rounded bg-tertiary-container/15 text-tertiary font-label-sm text-[10px] font-bold">
+                    Sciences Naturelles
+                  </span>
+<span class="font-label-sm text-[11px] text-error font-semibold flex items-center gap-1">
+<span class="material-symbols-outlined text-xs">warning</span> 3 Errors in Quiz #4
+                  </span>
+</div>
+<h3 class="font-title-md text-title-md text-on-surface font-bold">
+                  Brassage Inter &amp; Intra-chromosomique (Méiose)
+                </h3>
+<p class="font-body-sm text-body-sm text-on-surface-variant">
+                  Algorithmic engine noticed confusion between crossing-over mechanisms during Prophase I and independent assortment during Anaphase I.
+                </p>
+</div>
+<button class="w-full py-2 px-3 rounded-lg bg-surface-container-low text-primary font-label-md text-label-md font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-2" type="button">
+<span class="material-symbols-outlined text-sm">auto_fix_high</span>
+<span>AI Conceptual Repair (12 min)</span>
+</button>
+</div>
+<!-- Weak point 2: Math - Logarithms -->
+<div class="rounded-2xl p-5 bg-surface-container-lowest shadow-sm flex flex-col justify-between gap-4">
+<div class="flex flex-col gap-2.5">
+<div class="flex items-center justify-between">
+<span class="px-2 py-0.5 rounded bg-primary-container/15 text-primary font-label-sm text-[10px] font-bold">
+                    Mathématiques
+                  </span>
+<span class="font-label-sm text-[11px] text-tertiary font-semibold flex items-center gap-1">
+<span class="material-symbols-outlined text-xs">speed</span> Speed Deficiency
+                  </span>
+</div>
+<h3 class="font-title-md text-title-md text-on-surface font-bold">
+                  Fonction Logarithme Néperien (ln x) : Croissance Comparée
+                </h3>
+<p class="font-body-sm text-body-sm text-on-surface-variant">
+                  Average solution time for indeterminate forms [0/0 and ∞/∞] was 4.2 mins (Standard BAC benchmark: 2.1 mins).
+                </p>
+</div>
+<button class="w-full py-2 px-3 rounded-lg bg-surface-container-low text-primary font-label-md text-label-md font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-2" type="button">
+<span class="material-symbols-outlined text-sm">bolt</span>
+<span>Speed Drill &amp; Shortcuts</span>
+</button>
+</div>
+</div>
+</section>
+</div>
+<!-- RIGHT COLUMN: Subject Mastery, Papers Accessed & AI Quota Card (4 Columns) -->
+<div class="lg:col-span-4 flex flex-col gap-8">
+<!-- Subject Mastery Matrix -->
+<section class="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col gap-5">
+<div class="flex items-center justify-between">
+<div class="flex flex-col">
+<h2 class="font-title-md text-title-md text-on-surface font-bold">Curricular Mastery Index</h2>
+<span class="font-label-sm text-xs text-on-surface-variant">BAC Sciences Expérimentales Matrix</span>
+</div>
+<span class="font-code-formula text-label-md text-primary font-bold">81.8% Avg</span>
+</div>
+<div class="flex flex-col gap-4">
+<!-- Math -->
+<div class="flex flex-col gap-1.5">
+<div class="flex items-center justify-between font-label-md text-label-md">
+<span class="text-on-surface font-medium">Mathématiques (Coeff 7)</span>
+<span class="font-code-formula font-bold text-primary">86%</span>
+</div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden">
+<div class="h-full bg-primary-container rounded-full w-[86%]"></div>
+</div>
+</div>
+<!-- Natural Sciences -->
+<div class="flex flex-col gap-1.5">
+<div class="flex items-center justify-between font-label-md text-label-md">
+<span class="text-on-surface font-medium">Sciences Naturelles (Coeff 6)</span>
+<span class="font-code-formula font-bold text-secondary">82%</span>
+</div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden">
+<div class="h-full bg-secondary rounded-full w-[82%]"></div>
+</div>
+</div>
+<!-- Physics-Chemistry -->
+<div class="flex flex-col gap-1.5">
+<div class="flex items-center justify-between font-label-md text-label-md">
+<span class="text-on-surface font-medium">Physique-Chimie (Coeff 5)</span>
+<span class="font-code-formula font-bold text-tertiary">74%</span>
+</div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden">
+<div class="h-full bg-tertiary-fixed-dim rounded-full w-[74%]"></div>
+</div>
+</div>
+<!-- Arabic Literature -->
+<div class="flex flex-col gap-1.5">
+<div class="flex items-center justify-between font-label-md text-label-md">
+<span class="text-on-surface font-medium">اللغة العربية وآدابها (Coeff 3)</span>
+<span class="font-code-formula font-bold text-primary">91%</span>
+</div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden">
+<div class="h-full bg-primary-container rounded-full w-[91%]"></div>
+</div>
+</div>
+<!-- Foreign Languages -->
+<div class="flex flex-col gap-1.5">
+<div class="flex items-center justify-between font-label-md text-label-md">
+<span class="text-on-surface font-medium">Français &amp; Anglais (Coeff 4)</span>
+<span class="font-code-formula font-bold text-secondary">88%</span>
+</div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden">
+<div class="h-full bg-secondary rounded-full w-[88%]"></div>
+</div>
+</div>
+<!-- Philosophy -->
+<div class="flex flex-col gap-1.5">
+<div class="flex items-center justify-between font-label-md text-label-md">
+<span class="text-on-surface font-medium">الفلسفة (Coeff 2)</span>
+<span class="font-code-formula font-bold text-on-surface-variant">68%</span>
+</div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden">
+<div class="h-full bg-outline rounded-full w-[68%]"></div>
+</div>
+</div>
+</div>
+<div class="pt-2">
+<button class="w-full py-2 px-3 rounded-lg bg-surface-container-low text-on-surface font-label-sm text-xs font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-base">analytics</span>
+<span>Download Detailed Coefficient Report</span>
+</button>
+</div>
+</section>
+<!-- Recent Exam Papers Accessed -->
+<section class="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col gap-4">
+<div class="flex items-center justify-between">
+<h2 class="font-title-md text-title-md text-on-surface font-bold">Recent Exam Archive</h2>
+<a class="font-label-sm text-xs text-primary font-semibold hover:underline" href="#">View History</a>
+</div>
+<div class="flex flex-col gap-3">
+<!-- Paper 1 -->
+<div class="p-3.5 rounded-xl bg-surface-container-low flex flex-col gap-3">
+<div class="flex items-start justify-between gap-2">
+<div class="flex flex-col">
+<span class="font-label-md text-label-md font-bold text-on-surface leading-snug">
+                    BAC 2024 Math Sujet 1
+                  </span>
+<span class="font-label-sm text-[11px] text-on-surface-variant">Série Sciences Expérimentales</span>
+</div>
+<span class="px-2 py-0.5 rounded bg-primary-fixed text-on-primary-fixed font-code-formula text-[10px] font-bold">
+                  Solved 92%
+                </span>
+</div>
+<div class="flex items-center gap-2 pt-1">
+<button class="flex-1 py-1.5 px-2.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-xs font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-1" type="button">
+<span class="material-symbols-outlined text-sm">picture_as_pdf</span>
+<span>PDF</span>
+</button>
+<button class="flex-1 py-1.5 px-2.5 rounded bg-primary-container text-on-primary font-label-sm text-xs font-semibold hover:bg-primary transition-all flex items-center justify-center gap-1 shadow-sm" type="button">
+<span class="material-symbols-outlined text-sm">visibility</span>
+<span>AI Breakdown</span>
+</button>
+</div>
+</div>
+<!-- Paper 2 -->
+<div class="p-3.5 rounded-xl bg-surface-container-low flex flex-col gap-3">
+<div class="flex items-start justify-between gap-2">
+<div class="flex flex-col">
+<span class="font-label-md text-label-md font-bold text-on-surface leading-snug">
+                    BAC 2023 Physique Sujet 2
+                  </span>
+<span class="font-label-sm text-[11px] text-on-surface-variant">Série Math &amp; Sc. Expérimentales</span>
+</div>
+<span class="px-2 py-0.5 rounded bg-surface-container-highest text-on-surface font-code-formula text-[10px] font-bold">
+                  In Progress
+                </span>
+</div>
+<div class="flex items-center gap-2 pt-1">
+<button class="flex-1 py-1.5 px-2.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-xs font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-1" type="button">
+<span class="material-symbols-outlined text-sm">picture_as_pdf</span>
+<span>PDF</span>
+</button>
+<button class="flex-1 py-1.5 px-2.5 rounded bg-primary-container text-on-primary font-label-sm text-xs font-semibold hover:bg-primary transition-all flex items-center justify-center gap-1 shadow-sm" type="button">
+<span class="material-symbols-outlined text-sm">visibility</span>
+<span>AI Breakdown</span>
+</button>
+</div>
+</div>
+<!-- Paper 3 -->
+<div class="p-3.5 rounded-xl bg-surface-container-low flex flex-col gap-3">
+<div class="flex items-start justify-between gap-2">
+<div class="flex flex-col">
+<span class="font-label-md text-label-md font-bold text-on-surface leading-snug">
+                    BAC Blanc 2024 Wilaya Alger
+                  </span>
+<span class="font-label-sm text-[11px] text-on-surface-variant">Sciences Naturelles (Sujet Unifié)</span>
+</div>
+<span class="px-2 py-0.5 rounded bg-surface-container-highest text-on-surface font-code-formula text-[10px] font-bold">
+                  Archived
+                </span>
+</div>
+<div class="flex items-center gap-2 pt-1">
+<button class="flex-1 py-1.5 px-2.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-xs font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-1" type="button">
+<span class="material-symbols-outlined text-sm">picture_as_pdf</span>
+<span>PDF</span>
+</button>
+<button class="flex-1 py-1.5 px-2.5 rounded bg-primary-container text-on-primary font-label-sm text-xs font-semibold hover:bg-primary transition-all flex items-center justify-center gap-1 shadow-sm" type="button">
+<span class="material-symbols-outlined text-sm">visibility</span>
+<span>AI Breakdown</span>
+</button>
+</div>
+</div>
+</div>
+</section>
+<!-- AI Assistant Pro Quota Card -->
+<section class="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col gap-4">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-xl">bolt</span>
+<h2 class="font-title-md text-title-md text-on-surface font-bold">AI Pro Solver Quota</h2>
+</div>
+<span class="font-label-sm text-xs px-2 py-0.5 rounded bg-secondary-container text-on-secondary-container font-bold">PRO TIER</span>
+</div>
+<div class="flex flex-col gap-2">
+<div class="flex items-baseline justify-between">
+<span class="font-code-formula text-headline-sm font-bold text-on-surface">48 <span class="font-body-sm text-body-sm text-on-surface-variant font-normal">/ 60 queries</span></span>
+<span class="font-label-sm text-xs text-secondary font-semibold">12 Remaining</span>
+</div>
+<div class="w-full h-2 rounded-full bg-surface-container-high overflow-hidden">
+<div class="h-full bg-primary-container rounded-full w-[80%]"></div>
+</div>
+<div class="flex items-center justify-between font-label-sm text-[11px] text-on-surface-variant pt-1">
+<span>Automatic quota reset in 6h 18m</span>
+<span class="text-primary font-semibold hover:underline cursor-pointer">Recharge Credits</span>
+</div>
+</div>
+<div class="p-3 rounded-xl bg-surface-container-low flex items-start gap-2.5">
+<span class="material-symbols-outlined text-base text-secondary shrink-0 mt-0.5">tips_and_updates</span>
+<p class="font-body-sm text-[11px] text-on-surface-variant leading-relaxed">
+              Batch your photo exercises with multiple sub-questions: FAHAMNI's vision engine deciphers complete BAC problem sheets in a single query.
+            </p>
+</div>
+</section>
+</div>
+</div>
+</div>
+</div></main></div></body></html>

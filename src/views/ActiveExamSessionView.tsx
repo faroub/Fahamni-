@@ -1,0 +1,691 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  Camera,
+  CheckCircle2,
+  Columns,
+  FileCheck2,
+  Hourglass,
+  Loader2,
+  Lock,
+  Radio,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  Upload,
+  X,
+} from 'lucide-react';
+import { SimulationConfig } from '../types';
+import { MathText } from '../components/MathText';
+
+interface ActiveExamSessionViewProps {
+  config: SimulationConfig;
+  onExitSession: () => void;
+}
+
+interface GradedResult {
+  score: number;
+  maxScore: number;
+  criteria: { label: string; awarded: number; max: number; comment: string }[];
+  feedbackDarijaFr: string;
+  missingSteps: string[];
+}
+
+const SUJET_EXERCISES = {
+  1: [
+    {
+      id: 'ex1',
+      title: 'التمرين الأول — الاحتمالات والمتغيرات العشوائية',
+      pts: 4,
+      prompt:
+        'يحتوي كيس على 5 كرات بيضاء و 3 كرات حمراء. نسحب عشوائياً 3 كرات في آن واحد. احسب احتمال الحصول على كرة حمراء على الأقل، ثم عين قانون احتمال المتغير العشوائي $X$.',
+      defaultAnswer: 'Card(Ω) = C(8,3) = 56. P(au moins 1 rouge) = 1 - C(5,3)/56 = 1 - 10/56 = 23/28.',
+    },
+    {
+      id: 'ex2',
+      title: 'التمرين الثاني — الأعداد المركبة والتحويلات',
+      pts: 4,
+      prompt:
+        'المستوي المركب منسوب إلى معلم متعامد ومتجانس. حل المعادلة $z^2 - 4z + 8 = 0$ ثم اكتب الحلين على الشكل الأسي.',
+      defaultAnswer: 'Δ = 16 - 32 = -16 = (4i)². z₁ = 2 + 2i = 2√2 e^{iπ/4}, z₂ = 2 - 2i = 2√2 e^{-iπ/4}.',
+    },
+    {
+      id: 'ex3',
+      title: 'التمرين الثالث — المتتاليات العددية',
+      pts: 5,
+      prompt:
+        'نعتبر المتتالية $(u_n)$ المعرفة بـ $u_0 = 2$ و $u_{n+1} = \\frac{1}{3}u_n + 2$. برهن بالتراجع أن $u_n < 3$ ثم استنتج اتجاه التغير.',
+      defaultAnswer: '',
+    },
+    {
+      id: 'ex4',
+      title: 'التمرين الرابع — دراسة دالة أسية وحساب المساحة',
+      pts: 7,
+      prompt:
+        'لتكن الدالة $f(x) = (x+1)e^{-x} + x$ على $\\mathbb{R}$. احسب النهايات وادرس تغيرات $f$ ثم بين وجود مقارب مائل $(D): y = x$.',
+      defaultAnswer: '',
+    },
+  ],
+  2: [
+    {
+      id: 's2-ex1',
+      title: 'التمرين الأول — القواسم والموافقات / الاحتمالات الشرطية',
+      pts: 4,
+      prompt:
+        'في تجربة عشوائية لدينا $P(A) = 0.4$ و $P_A(B) = 0.75$. احسب $P(A \\cap B)$ واستنتج احتمال $B$ إذا كان $P_{\\bar{A}}(B) = 0.2$.',
+      defaultAnswer: '',
+    },
+    {
+      id: 's2-ex2',
+      title: 'التمرين الثاني — الهندسة في الفضاء',
+      pts: 5,
+      prompt:
+        'نعتبر النقط $A(1;0;2)$, $B(2;1;0)$, $C(0;2;1)$. عين معادلة المستوي $(ABC)$ والمسافة بين $O$ والمستوي.',
+      defaultAnswer: '',
+    },
+    {
+      id: 's2-ex3',
+      title: 'التمرين الثالث — المتتاليات والتكامل',
+      pts: 4,
+      prompt:
+        'نضع $I_n = \\int_0^1 x^n e^x\\,dx$. احسب $I_0$ ثم أثبت علاقة التراجع $I_{n+1} = e - (n+1)I_n$.',
+      defaultAnswer: '',
+    },
+    {
+      id: 's2-ex4',
+      title: 'التمرين الرابع — الدوال اللوغاريتمية',
+      pts: 7,
+      prompt:
+        'لتكن $f(x) = x - 1 + \\frac{\\ln x}{x}$ على $]0,+\\infty[$. ادرس النهايات والمقاربات ثم عين معادلة المماس عند $x_0 = 1$.',
+      defaultAnswer: '',
+    },
+  ],
+};
+
+const MATH_KEYS = ['∀', '∃', '∈', '⇒', '⇔', '√', '∫', '∑', 'π', '∞', 'Δ', '≤', '≥', '≠'];
+
+export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
+  config,
+  onExitSession,
+}) => {
+  const [choiceSeconds, setChoiceSeconds] = useState(14 * 60 + 22);
+  const [examSeconds, setExamSeconds] = useState(3 * 3600 + 14 * 60 + 22);
+  const [sujetTab, setSujetTab] = useState<1 | 2 | 'compare'>(1);
+  const [lockedSujet, setLockedSujet] = useState<1 | 2 | null>(null);
+  const [activeExerciseIdx, setActiveExerciseIdx] = useState(0);
+  const [inputMode, setInputMode] = useState<'latex' | 'ocr'>(config.inputMethod);
+  const [answers, setAnswers] = useState<Record<string, string>>({
+    ex1: SUJET_EXERCISES[1][0].defaultAnswer,
+    ex2: SUJET_EXERCISES[1][1].defaultAnswer,
+  });
+  const [ocrImages, setOcrImages] = useState<Record<string, { dataUrl: string; mimeType: string; name: string }>>({});
+  const [gradingResults, setGradingResults] = useState<Record<string, GradedResult>>({
+    ex1: {
+      score: 4.0,
+      maxScore: 4.0,
+      criteria: [
+        { label: 'Dénombrement Card(Ω)', awarded: 1.0, max: 1.0, comment: 'Combinaison exacte' },
+        { label: 'Événement contraire', awarded: 1.5, max: 1.5, comment: 'Rédaction rigoureuse' },
+        { label: 'Loi de probabilité', awarded: 1.5, max: 1.5, comment: 'Formule complète' },
+      ],
+      feedbackDarijaFr: 'ممتاز أمين! العلامة الكاملة على التمرين الأول حسب سلم التنقيط الرسمي.',
+      missingSteps: [],
+    },
+  });
+  const [gradingLoading, setGradingLoading] = useState(false);
+  const [gradingError, setGradingError] = useState<string | null>(null);
+  const [showSubmitModal, setShowSubmitModal] = useState(false);
+  const ocrInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setChoiceSeconds((s) => (s > 0 ? s - 1 : 0));
+      setExamSeconds((s) => (s > 0 ? s - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const formatHMS = (sec: number) => {
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
+  const formatMS = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+  };
+
+  const activeSujetNum: 1 | 2 = lockedSujet ?? (sujetTab === 2 ? 2 : 1);
+  const exercises = SUJET_EXERCISES[activeSujetNum];
+  const activeEx = exercises[activeExerciseIdx] ?? exercises[0];
+
+  const totalEarnedScore = Object.values(gradingResults).reduce((acc, g) => acc + g.score, 0);
+  const completedCount = exercises.filter(
+    (ex) => (answers[ex.id] && answers[ex.id].trim().length > 10) || ocrImages[ex.id]
+  ).length;
+
+  const handleInsertSymbol = (sym: string) => {
+    setAnswers((prev) => ({
+      ...prev,
+      [activeEx.id]: `${prev[activeEx.id] ?? ''}${sym}`,
+    }));
+  };
+
+  const handleUploadOcr = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setOcrImages((prev) => ({
+          ...prev,
+          [activeEx.id]: {
+            dataUrl: reader.result as string,
+            mimeType: file.type || 'image/jpeg',
+            name: file.name,
+          },
+        }));
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handleGradeWithAi = async () => {
+    setGradingLoading(true);
+    setGradingError(null);
+
+    try {
+      const res = await fetch('/api/exam/grade', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          exerciseTitle: activeEx.title,
+          questionPrompt: activeEx.prompt,
+          baremePts: activeEx.pts,
+          studentAnswer: answers[activeEx.id] ?? '',
+          imageBase64: ocrImages[activeEx.id]?.dataUrl,
+          imageMimeType: ocrImages[activeEx.id]?.mimeType,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || `Server error (${res.status})`);
+      }
+      setGradingResults((prev) => ({ ...prev, [activeEx.id]: data as GradedResult }));
+    } catch (err) {
+      setGradingError(err instanceof Error ? err.message : 'Erreur lors de la correction ONEC.');
+    } finally {
+      setGradingLoading(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col w-full p-4 lg:p-6 max-w-[1680px] mx-auto gap-6">
+      {/* OFFICIAL ONEC LIVE BANNER & DUAL CHRONO HUD */}
+      <div className="w-full bg-surface-container-lowest shadow-md rounded-2xl overflow-hidden">
+        <div className="bg-primary text-on-primary px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-surface-container-lowest text-primary text-xs font-bold font-code-formula shrink-0">
+              DZ
+            </span>
+            <div className="flex flex-col">
+              <p className="text-[11px] tracking-wide text-primary-fixed font-semibold font-arabic">
+                الجمهورية الجزائرية الديمقراطية الشعبية — وزارة التربية الوطنية / الديوان الوطني للامتحانات والمسابقات (ONEC)
+              </p>
+              <span className="text-xs text-surface-container-lowest opacity-90">
+                Session BAC Blanc Officielle en Direct — {config.wilaya.name} / {config.wilaya.lycee}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 flex-wrap">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-error text-on-error text-[11px] font-bold uppercase tracking-wider animate-pulse">
+              <Radio className="w-3.5 h-3.5" />
+              Mode Verrouillé ONEC Actif
+            </span>
+            <div className="flex items-center gap-1.5 text-secondary-fixed text-xs font-semibold">
+              <ShieldCheck className="w-4 h-4" />
+              <span>Surveillance Fahamni AI Active</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Live Telemetry & Dual Timer Deck */}
+        <div className="px-6 py-4 flex flex-wrap items-center justify-between gap-4 bg-surface-container-low">
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="w-12 h-12 rounded-xl bg-primary-container text-on-primary flex items-center justify-center font-bold text-lg shadow-sm shrink-0">
+              3AS
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-base sm:text-lg text-on-surface font-extrabold tracking-tight">
+                  {config.subject} • 3AS Sciences Expérimentales
+                </h1>
+                <span className="px-2 py-0.5 rounded-full bg-surface-container-high text-primary text-xs font-bold">
+                  Coeff {config.coeff}
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-xs font-bold">
+                  Session Mai 2025
+                </span>
+              </div>
+              <p className="text-xs text-on-surface-variant flex flex-wrap items-center gap-2 mt-0.5">
+                <span className="font-code-formula">Code Sujet: {config.wilaya.sujetCode}</span>
+                <span>•</span>
+                <span>{config.wilaya.lycee}</span>
+                <span>•</span>
+                <span className="text-secondary font-semibold">Notation Officielle au 0.25 pt</span>
+              </p>
+            </div>
+          </div>
+
+          {/* Dual Timers */}
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="bg-surface-container-lowest px-4 py-2 rounded-xl shadow-xs flex items-center gap-3">
+              <div className="p-2 rounded-lg bg-tertiary-fixed text-on-tertiary-fixed">
+                <Hourglass className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[10px] uppercase text-on-surface-variant tracking-wider font-bold">
+                    Choix Réglementaire Sujet
+                  </span>
+                  <span className="text-error font-code-formula text-xs font-bold">
+                    {lockedSujet ? 'Verrouillé' : formatMS(choiceSeconds)}
+                  </span>
+                </div>
+                <div className="w-36 bg-surface-container h-1.5 rounded-full mt-1 overflow-hidden">
+                  <div
+                    className="bg-tertiary-container h-full rounded-full transition-all"
+                    style={{ width: `${Math.round((choiceSeconds / 1800) * 100)}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-inverse-surface text-inverse-on-surface px-5 py-2.5 rounded-xl shadow-lg flex items-center gap-4">
+              <div className="text-right">
+                <span className="block text-[10px] text-secondary-fixed uppercase tracking-wider font-semibold">
+                  Temps Restant ONEC
+                </span>
+                <span className="font-code-formula text-2xl sm:text-3xl font-bold tracking-tight text-surface-container-lowest leading-none">
+                  {formatHMS(examSeconds)}
+                </span>
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[10px] font-bold bg-secondary text-on-secondary px-1.5 py-0.5 rounded text-center">
+                  4H TOTAL
+                </span>
+                <span className="text-[10px] text-outline-variant font-code-formula text-center">
+                  {config.durationLabel.split('(')[0].trim()}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onExitSession}
+              className="px-3.5 py-2.5 rounded-xl bg-surface-container-highest hover:bg-surface-container-high text-on-surface text-xs font-semibold cursor-pointer"
+            >
+              Quitter
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSubmitModal(true)}
+              className="px-4 py-2.5 rounded-xl bg-secondary text-on-secondary hover:bg-secondary/90 text-xs font-bold flex items-center gap-2 shadow-sm cursor-pointer"
+            >
+              <Send className="w-4 h-4" />
+              <span>Soumettre l&apos;Épreuve</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* SPLIT EXAM WORKSPACE */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* LEFT: SUJET 1 / SUJET 2 / COMPARATEUR */}
+        <section className="lg:col-span-6 bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col gap-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-container pb-4">
+            <div className="inline-flex bg-surface-container-low p-1 rounded-xl gap-1">
+              {[
+                { id: 1 as const, label: 'الموضوع الأول (Sujet 1)' },
+                { id: 2 as const, label: 'الموضوع الثاني (Sujet 2)' },
+                { id: 'compare' as const, label: 'Comparateur IA' },
+              ].map((t) => (
+                <button
+                  key={String(t.id)}
+                  type="button"
+                  disabled={lockedSujet !== null && t.id !== lockedSujet && t.id !== 'compare'}
+                  onClick={() => setSujetTab(t.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs transition-all cursor-pointer disabled:opacity-45 ${
+                    sujetTab === t.id
+                      ? 'bg-surface-container-lowest text-primary font-bold shadow-xs'
+                      : 'text-on-surface-variant hover:text-on-surface font-medium'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {lockedSujet ? (
+              <span className="px-3 py-1.5 rounded-lg bg-secondary-container text-on-secondary-container text-xs font-bold flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5" />
+                Sujet {lockedSujet} Verrouillé Officiellement
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  const chosen = sujetTab === 2 ? 2 : 1;
+                  setLockedSujet(chosen);
+                  setSujetTab(chosen);
+                  setActiveExerciseIdx(0);
+                }}
+                className="px-3.5 py-1.5 rounded-lg bg-primary-container text-on-primary text-xs font-bold hover:bg-primary flex items-center gap-1.5 cursor-pointer"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                Verrouiller Sujet {sujetTab === 2 ? '2' : '1'}
+              </button>
+            )}
+          </div>
+
+          {sujetTab === 'compare' ? (
+            <div className="flex flex-col gap-4">
+              <div className="p-4 rounded-xl bg-primary-fixed/30 text-xs text-on-surface flex items-start gap-2.5">
+                <Sparkles className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                <div>
+                  <strong className="block mb-1">Recommandation Stratégique Fahamni AI :</strong>
+                  Basé sur votre profil (86% en Suites et Probabilités), le <strong>Sujet 1</strong> maximise vos chances d&apos;atteindre ≥ 16.5/20 avec un temps estimé inférieur de 18 minutes.
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="p-4 rounded-xl bg-surface-container-low flex flex-col gap-2">
+                  <span className="text-xs font-bold text-primary">Sujet 1 — Affinité 92%</span>
+                  <ul className="text-xs text-on-surface-variant space-y-1">
+                    <li>• Ex 1: Probabilités simples (4 pts)</li>
+                    <li>• Ex 2: Nombres complexes classiques (4 pts)</li>
+                    <li>• Ex 3: Suites récurrentes (5 pts)</li>
+                    <li>• Ex 4: Fonction exponentielle (7 pts)</li>
+                  </ul>
+                </div>
+                <div className="p-4 rounded-xl bg-surface-container-low flex flex-col gap-2">
+                  <span className="text-xs font-bold text-tertiary">Sujet 2 — Affinité 78%</span>
+                  <ul className="text-xs text-on-surface-variant space-y-1">
+                    <li>• Ex 1: Probabilités conditionnelles (4 pts)</li>
+                    <li>• Ex 2: Géométrie dans l&apos;espace (5 pts)</li>
+                    <li>• Ex 3: Intégration par récurrence (4 pts)</li>
+                    <li>• Ex 4: Fonction ln(x)/x (7 pts)</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-4">
+              {exercises.map((ex, idx) => {
+                const selected = idx === activeExerciseIdx;
+                const graded = gradingResults[ex.id];
+                return (
+                  <button
+                    key={ex.id}
+                    type="button"
+                    onClick={() => setActiveExerciseIdx(idx)}
+                    className={`p-4 rounded-2xl text-left transition-all cursor-pointer ${
+                      selected
+                        ? 'bg-surface-container-high/70 ring-2 ring-primary shadow-xs'
+                        : 'bg-surface-container-low hover:bg-surface-container'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                      <span className="text-xs font-bold text-primary font-arabic">{ex.title}</span>
+                      <div className="flex items-center gap-2">
+                        {graded && (
+                          <span className="px-2 py-0.5 rounded bg-secondary-container text-on-secondary-container font-code-formula text-[11px] font-bold">
+                            {graded.score}/{graded.maxScore} pts
+                          </span>
+                        )}
+                        <span className="px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-code-formula text-[11px] font-bold">
+                          {ex.pts} pts
+                        </span>
+                      </div>
+                    </div>
+                    <p className="text-xs sm:text-sm text-on-surface font-arabic leading-relaxed text-right" dir="rtl">
+                      <MathText text={ex.prompt} />
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* RIGHT: STUDENT COPY & LIVE ONEC AI GRADING */}
+        <section className="lg:col-span-6 bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col gap-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <span className="text-[11px] uppercase tracking-wider text-on-surface-variant font-bold">
+                Avancement de la Copie • Sujet {activeSujetNum}
+              </span>
+              <div className="flex items-baseline gap-3 mt-0.5">
+                <span className="font-code-formula text-2xl font-extrabold text-primary">
+                  {totalEarnedScore.toFixed(2)} <span className="text-sm text-on-surface-variant font-normal">/ 20.00 pts</span>
+                </span>
+                <span className="text-xs text-secondary font-semibold">
+                  {completedCount}/{exercises.length} exercices rédigés
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center bg-surface-container-low p-1 rounded-xl gap-1">
+              <button
+                type="button"
+                onClick={() => setInputMode('latex')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                  inputMode === 'latex'
+                    ? 'bg-surface-container-lowest text-primary shadow-xs font-bold'
+                    : 'text-on-surface-variant'
+                }`}
+              >
+                Brouillon LaTeX / Math
+              </button>
+              <button
+                type="button"
+                onClick={() => setInputMode('ocr')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer flex items-center gap-1 ${
+                  inputMode === 'ocr'
+                    ? 'bg-surface-container-lowest text-primary shadow-xs font-bold'
+                    : 'text-on-surface-variant'
+                }`}
+              >
+                <Camera className="w-3.5 h-3.5" />
+                Scanner Copie (OCR)
+              </button>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-xl bg-surface-container-low flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-on-surface font-arabic">{activeEx.title}</span>
+              <span className="font-code-formula text-xs font-bold text-primary">Barème: {activeEx.pts}.00 pts</span>
+            </div>
+
+            {inputMode === 'latex' ? (
+              <>
+                <div className="flex items-center gap-1 flex-wrap">
+                  {MATH_KEYS.map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => handleInsertSymbol(k)}
+                      className="px-2 py-1 rounded bg-surface-container-lowest hover:bg-primary-fixed text-xs font-code-formula font-bold text-on-surface cursor-pointer"
+                    >
+                      {k}
+                    </button>
+                  ))}
+                </div>
+                <textarea
+                  rows={6}
+                  value={answers[activeEx.id] ?? ''}
+                  onChange={(e) =>
+                    setAnswers((prev) => ({ ...prev, [activeEx.id]: e.target.value }))
+                  }
+                  placeholder="Rédigez votre démonstration étape par étape pour obtenir tous les 0.25 pt du barème ONEC..."
+                  className="w-full p-3.5 rounded-xl bg-surface-container-lowest font-code-formula text-xs sm:text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/20"
+                />
+              </>
+            ) : (
+              <div className="flex flex-col items-center justify-center p-6 rounded-xl bg-surface-container-lowest border-2 border-dashed border-outline-variant gap-3">
+                <input
+                  ref={ocrInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleUploadOcr}
+                  className="hidden"
+                />
+                {ocrImages[activeEx.id] ? (
+                  <div className="w-full flex flex-col items-center gap-2">
+                    <img
+                      src={ocrImages[activeEx.id].dataUrl}
+                      alt="Handwritten sheet"
+                      className="max-h-48 rounded-lg object-contain"
+                    />
+                    <span className="text-xs font-semibold text-secondary">
+                      {ocrImages[activeEx.id].name} prêt pour évaluation ONEC
+                    </span>
+                  </div>
+                ) : (
+                  <p className="text-xs text-on-surface-variant text-center">
+                    Importez une photo de votre feuille double manuscrite pour correction automatique par Gemini Vision.
+                  </p>
+                )}
+                <button
+                  type="button"
+                  onClick={() => ocrInputRef.current?.click()}
+                  className="px-4 py-2 rounded-lg bg-primary-fixed text-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Upload className="w-4 h-4" />
+                  <span>{ocrImages[activeEx.id] ? 'Remplacer la photo' : 'Importer photo copie'}</span>
+                </button>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-3 pt-1">
+              <span className="text-[11px] text-on-surface-variant">
+                Correction stricte au 0.25 pt par Gemini 4 Hydrogen
+              </span>
+              <button
+                type="button"
+                disabled={gradingLoading}
+                onClick={handleGradeWithAi}
+                className="px-4 py-2 rounded-xl bg-primary-container text-on-primary text-xs font-bold hover:bg-primary disabled:opacity-50 flex items-center gap-2 cursor-pointer"
+              >
+                {gradingLoading ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Sparkles className="w-4 h-4" />
+                )}
+                <span>Vérifier avec IA (Barème ONEC)</span>
+              </button>
+            </div>
+          </div>
+
+          {gradingError && (
+            <div className="p-3.5 rounded-xl bg-error-container text-on-error-container text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{gradingError}</span>
+            </div>
+          )}
+
+          {gradingResults[activeEx.id] && (
+            <div className="p-4 rounded-xl bg-secondary-container/30 border border-secondary/30 flex flex-col gap-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-secondary flex items-center gap-1.5">
+                  <FileCheck2 className="w-4 h-4" />
+                  Grille d&apos;Évaluation ONEC — {activeEx.title.split('—')[0]}
+                </span>
+                <span className="font-code-formula text-sm font-extrabold text-primary">
+                  {gradingResults[activeEx.id].score.toFixed(2)} / {gradingResults[activeEx.id].maxScore.toFixed(2)} pts
+                </span>
+              </div>
+              <p className="text-xs text-on-surface leading-relaxed">
+                <MathText text={gradingResults[activeEx.id].feedbackDarijaFr} />
+              </p>
+              <div className="flex flex-col gap-1.5">
+                {gradingResults[activeEx.id].criteria.map((c, idx) => (
+                  <div
+                    key={idx}
+                    className="p-2.5 rounded-lg bg-surface-container-lowest flex items-center justify-between text-xs gap-2"
+                  >
+                    <div>
+                      <span className="font-bold text-on-surface">{c.label}</span>
+                      <span className="text-on-surface-variant block text-[11px]">{c.comment}</span>
+                    </div>
+                    <span className="font-code-formula font-bold text-secondary shrink-0">
+                      +{c.awarded}/{c.max}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* FINAL SUBMISSION MODAL */}
+      {showSubmitModal && (
+        <div className="fixed inset-0 bg-on-surface/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-surface-container-lowest rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl flex flex-col gap-5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <CheckCircle2 className="w-6 h-6 text-secondary" />
+                <h2 className="text-lg font-bold text-on-surface">Procès-Verbal BAC Blanc ONEC</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSubmitModal(false)}
+                className="p-1.5 rounded-lg hover:bg-surface-container cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 rounded-2xl bg-surface-container-low flex items-center justify-between">
+              <div>
+                <span className="text-xs text-on-surface-variant block">Note Provisoire Validée</span>
+                <span className="font-code-formula text-3xl font-extrabold text-primary">
+                  {totalEarnedScore.toFixed(2)} / 20.00
+                </span>
+              </div>
+              <span className="px-3 py-1 rounded-full bg-secondary-container text-on-secondary-container text-xs font-bold">
+                {config.wilaya.code}
+              </span>
+            </div>
+            <p className="text-xs text-on-surface-variant leading-relaxed">
+              Vos copies corrigées par Fahamni AI ont été archivées dans votre dossier <strong>My Progress Analytics</strong>. Vous pouvez continuer la révision ou retourner au Centre d&apos;Entraînement.
+            </p>
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setShowSubmitModal(false)}
+                className="px-4 py-2 rounded-xl bg-surface-container-low text-xs font-semibold cursor-pointer"
+              >
+                Continuer l&apos;épreuve
+              </button>
+              <button
+                type="button"
+                onClick={onExitSession}
+                className="px-5 py-2 rounded-xl bg-primary-container text-on-primary text-xs font-bold cursor-pointer"
+              >
+                Terminer &amp; Enregistrer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
