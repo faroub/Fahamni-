@@ -33,6 +33,7 @@ const VALID_PAGES = new Set<PageId>([
   'active-exam',
   'my-learning',
   'my-progress',
+  'achievements',
   'profile-settings',
   'admin-dashboard',
 ]);

@@ -7,6 +7,7 @@ import {
   LogOut,
   ShieldCheck,
   TrendingUp,
+  Trophy,
   UserCog,
   Zap,
   Bot,
@@ -62,6 +63,11 @@ const NAV_ITEMS: {
     id: 'my-progress',
     labels: { ar: 'تقدمي وإحصائياتي', fr: 'Ma Progression', en: 'My Progress' },
     icon: TrendingUp,
+  },
+  {
+    id: 'achievements',
+    labels: { ar: 'الإنجازات والأوسمة', fr: 'Succès & Badges', en: 'Achievements' },
+    icon: Trophy,
   },
   {
     id: 'profile-settings',

@@ -402,6 +402,251 @@ export async function getDailyStudyGoalSnapshot(
   }
 }
 
+export interface DailyStudyGoalTrendPoint {
+  dateKey: string;
+  shortLabel: string;
+  minutesLogged: number;
+  exercisesCompleted: number;
+  completionRate: number;
+  rawCompletionRate: number;
+  goalReached: boolean;
+}
+
+export interface DailyStudyGoalTrendsPayload {
+  goalType: DailyStudyGoalType;
+  dailyGoalMinutes: number;
+  dailyGoalExercises: number;
+  daysCount: number;
+  points: DailyStudyGoalTrendPoint[];
+  summary: {
+    averageCompletionRate: number;
+    daysGoalMet: number;
+    activeDaysCount: number;
+    bestStreakInPeriod: number;
+    totalMinutesLogged: number;
+    totalExercisesCompleted: number;
+    recent7AvgRate: number;
+    previous7AvgRate: number;
+    trendDeltaPercent: number;
+  };
+  generatedAt: string;
+}
+
+function formatUtcShortDate(date: Date): string {
+  return date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+export async function getDailyStudyGoalTrends(
+  uid: string,
+  days = 30
+): Promise<DailyStudyGoalTrendsPayload> {
+  try {
+    const safeDays = Math.max(7, Math.min(90, Math.round(days)));
+    const startOfToday = getStartOfTodayUtc();
+    const windowStart = new Date(startOfToday.getTime() - (safeDays - 1) * 24 * 60 * 60 * 1000);
+    const startDateKey = windowStart.toISOString().slice(0, 10);
+
+    const [profileRows, goalConfigRows, periodAttempts, periodProgress, periodTasks] =
+      await Promise.all([
+        db
+          .select({
+            dailyGoalMinutes: studentProfiles.dailyGoalMinutes,
+          })
+          .from(studentProfiles)
+          .where(eq(studentProfiles.profileUid, uid))
+          .limit(1),
+        db
+          .select({
+            dailyGoalType: studentProgress.dailyGoalType,
+            dailyGoalTargetMinutes: studentProgress.dailyGoalTargetMinutes,
+            dailyGoalTargetExercises: studentProgress.dailyGoalTargetExercises,
+          })
+          .from(studentProgress)
+          .where(
+            and(
+              eq(studentProgress.profileUid, uid),
+              eq(studentProgress.weakTopicTag, DAILY_GOAL_CONFIG_TAG)
+            )
+          )
+          .limit(1),
+        db
+          .select({
+            durationSeconds: quizAttempts.durationSeconds,
+            completedAt: quizAttempts.completedAt,
+          })
+          .from(quizAttempts)
+          .where(and(eq(quizAttempts.profileUid, uid), gte(quizAttempts.completedAt, windowStart))),
+        db
+          .select({
+            studyMinutes: studentProgress.studyMinutes,
+            weakTopicTag: studentProgress.weakTopicTag,
+            lessonId: studentProgress.lessonId,
+            examId: studentProgress.examId,
+            updatedAt: studentProgress.updatedAt,
+          })
+          .from(studentProgress)
+          .where(and(eq(studentProgress.profileUid, uid), gte(studentProgress.updatedAt, windowStart))),
+        db
+          .select({
+            taskDate: dailyStudyTasks.taskDate,
+            category: dailyStudyTasks.category,
+            estimatedMinutes: dailyStudyTasks.estimatedMinutes,
+            isCompleted: dailyStudyTasks.isCompleted,
+          })
+          .from(dailyStudyTasks)
+          .where(
+            and(
+              eq(dailyStudyTasks.profileUid, uid),
+              gte(dailyStudyTasks.taskDate, startDateKey),
+              eq(dailyStudyTasks.isCompleted, true)
+            )
+          ),
+      ]);
+
+    const goalConfig = goalConfigRows[0];
+    const goalType: DailyStudyGoalType =
+      goalConfig?.dailyGoalType === 'EXERCISES' ? 'EXERCISES' : 'TIME';
+    const dailyGoalMinutes = Math.max(
+      15,
+      goalConfig?.dailyGoalTargetMinutes ?? profileRows[0]?.dailyGoalMinutes ?? 90
+    );
+    const dailyGoalExercises = Math.max(1, goalConfig?.dailyGoalTargetExercises ?? 5);
+
+    const buckets = new Map<string, { minutes: number; exercises: number }>();
+    const orderedDates: { dateKey: string; shortLabel: string }[] = [];
+
+    for (let i = 0; i < safeDays; i++) {
+      const dt = new Date(windowStart.getTime() + i * 24 * 60 * 60 * 1000);
+      const dateKey = dt.toISOString().slice(0, 10);
+      buckets.set(dateKey, { minutes: 0, exercises: 0 });
+      orderedDates.push({ dateKey, shortLabel: formatUtcShortDate(dt) });
+    }
+
+    for (const att of periodAttempts) {
+      const dateKey = att.completedAt.toISOString().slice(0, 10);
+      const bucket = buckets.get(dateKey);
+      if (!bucket) continue;
+      bucket.minutes += Math.max(1, Math.round((att.durationSeconds || 60) / 60));
+      bucket.exercises += 1;
+    }
+
+    for (const row of periodProgress) {
+      if (row.weakTopicTag === DAILY_GOAL_CONFIG_TAG) continue;
+      const mins = Math.max(0, row.studyMinutes || 0);
+      if (mins <= 0) continue;
+      if (
+        row.lessonId === null &&
+        row.examId === null &&
+        !row.weakTopicTag.startsWith(STUDY_SESSION_PREFIX)
+      ) {
+        continue;
+      }
+      const dateKey = row.updatedAt.toISOString().slice(0, 10);
+      const bucket = buckets.get(dateKey);
+      if (!bucket) continue;
+      bucket.minutes += mins;
+    }
+
+    for (const task of periodTasks) {
+      if (!task.isCompleted) continue;
+      const bucket = buckets.get(task.taskDate);
+      if (!bucket) continue;
+      bucket.minutes += Math.max(1, task.estimatedMinutes || 15);
+      if (task.category === 'EXERCISE') {
+        bucket.exercises += 1;
+      }
+    }
+
+    let totalCompletionRate = 0;
+    let daysGoalMet = 0;
+    let activeDaysCount = 0;
+    let bestStreakInPeriod = 0;
+    let runningStreak = 0;
+    let totalMinutesLogged = 0;
+    let totalExercisesCompleted = 0;
+
+    const points: DailyStudyGoalTrendPoint[] = orderedDates.map(({ dateKey, shortLabel }) => {
+      const bucket = buckets.get(dateKey) ?? { minutes: 0, exercises: 0 };
+      const rawCompletionRate =
+        goalType === 'EXERCISES'
+          ? Math.round((bucket.exercises / dailyGoalExercises) * 100)
+          : Math.round((bucket.minutes / dailyGoalMinutes) * 100);
+      const completionRate = Math.min(100, rawCompletionRate);
+      const goalReached =
+        goalType === 'EXERCISES'
+          ? bucket.exercises >= dailyGoalExercises
+          : bucket.minutes >= dailyGoalMinutes;
+
+      totalCompletionRate += completionRate;
+      totalMinutesLogged += bucket.minutes;
+      totalExercisesCompleted += bucket.exercises;
+
+      if (bucket.minutes > 0 || bucket.exercises > 0) {
+        activeDaysCount += 1;
+      }
+
+      if (goalReached) {
+        daysGoalMet += 1;
+        runningStreak += 1;
+        if (runningStreak > bestStreakInPeriod) {
+          bestStreakInPeriod = runningStreak;
+        }
+      } else {
+        runningStreak = 0;
+      }
+
+      return {
+        dateKey,
+        shortLabel,
+        minutesLogged: bucket.minutes,
+        exercisesCompleted: bucket.exercises,
+        completionRate,
+        rawCompletionRate,
+        goalReached,
+      };
+    });
+
+    const recent7 = points.slice(-7);
+    const previous7 = points.slice(-14, -7);
+    const recent7AvgRate =
+      recent7.length > 0
+        ? Math.round(recent7.reduce((sum, p) => sum + p.completionRate, 0) / recent7.length)
+        : 0;
+    const previous7AvgRate =
+      previous7.length > 0
+        ? Math.round(previous7.reduce((sum, p) => sum + p.completionRate, 0) / previous7.length)
+        : 0;
+
+    return {
+      goalType,
+      dailyGoalMinutes,
+      dailyGoalExercises,
+      daysCount: safeDays,
+      points,
+      summary: {
+        averageCompletionRate:
+          points.length > 0 ? Math.round(totalCompletionRate / points.length) : 0,
+        daysGoalMet,
+        activeDaysCount,
+        bestStreakInPeriod,
+        totalMinutesLogged,
+        totalExercisesCompleted,
+        recent7AvgRate,
+        previous7AvgRate,
+        trendDeltaPercent: recent7AvgRate - previous7AvgRate,
+      },
+      generatedAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    console.error('Database error in getDailyStudyGoalTrends:', error);
+    throw new Error('Unable to load 30-day daily study goal trends.', { cause: error });
+  }
+}
+
 export async function logDailyStudySession(params: {
   uid: string;
   durationMinutes: number;

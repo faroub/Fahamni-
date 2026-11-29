@@ -3,6 +3,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  LineChart,
   ListChecks,
   Loader2,
   Pause,
@@ -22,6 +23,7 @@ import {
   toggleDashboardDailyTask,
 } from '../services/studyGoalClientService';
 import { DailyStudyGoalModal } from './DailyStudyGoalModal';
+import { DailyGoalTrendsModal } from './DailyGoalTrendsModal';
 
 export type DailyStudyGoalType = 'TIME' | 'EXERCISES';
 export type DailyStudyTaskCategory = 'EXERCISE' | 'LESSON' | 'STUDY_SESSION' | 'EXAM_REVIEW';
@@ -114,6 +116,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
   const [savingSession, setSavingSession] = useState(false);
 
   const [goalModalOpen, setGoalModalOpen] = useState(false);
+  const [trendsModalOpen, setTrendsModalOpen] = useState(false);
 
   const [showAddTask, setShowAddTask] = useState(false);
   const [newTaskTitle, setNewTaskTitle] = useState('');
@@ -438,6 +441,19 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Log Session</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowLogPanel(false);
+              setTrendsModalOpen(true);
+            }}
+            aria-haspopup="dialog"
+            className="py-2 px-3 rounded-lg bg-surface-container-lowest text-on-surface hover:bg-surface-container text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <LineChart className="w-3.5 h-3.5 text-primary" />
+            <span>View Trends</span>
           </button>
 
           <button
@@ -890,6 +906,12 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
           }
           void Promise.resolve(onGoalUpdated?.());
         }}
+      />
+
+      <DailyGoalTrendsModal
+        open={trendsModalOpen}
+        snapshot={snapshot}
+        onClose={() => setTrendsModalOpen(false)}
       />
     </div>
   );

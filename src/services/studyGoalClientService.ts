@@ -127,6 +127,48 @@ export async function fetchDailyStudyGoalSnapshot(): Promise<DailyStudyGoalSnaps
   return (json.dailyGoalProgress as DailyStudyGoalSnapshot) ?? null;
 }
 
+export interface DailyStudyGoalTrendPoint {
+  dateKey: string;
+  shortLabel: string;
+  minutesLogged: number;
+  exercisesCompleted: number;
+  completionRate: number;
+  rawCompletionRate: number;
+  goalReached: boolean;
+}
+
+export interface DailyStudyGoalTrendsResponse {
+  goalType: 'TIME' | 'EXERCISES';
+  dailyGoalMinutes: number;
+  dailyGoalExercises: number;
+  daysCount: number;
+  points: DailyStudyGoalTrendPoint[];
+  summary: {
+    averageCompletionRate: number;
+    daysGoalMet: number;
+    activeDaysCount: number;
+    bestStreakInPeriod: number;
+    totalMinutesLogged: number;
+    totalExercisesCompleted: number;
+    recent7AvgRate: number;
+    previous7AvgRate: number;
+    trendDeltaPercent: number;
+  };
+  generatedAt: string;
+}
+
+export async function fetchDailyStudyGoalTrends(
+  days = 30
+): Promise<DailyStudyGoalTrendsResponse> {
+  const safeDays = Math.max(7, Math.min(90, Math.round(days)));
+  const res = await apiFetch(`/api/dashboard/daily-goal/trends?days=${safeDays}`);
+  const json = await res.json();
+  if (!res.ok) {
+    throw new Error(json.error || 'Unable to load daily goal completion trends.');
+  }
+  return json as DailyStudyGoalTrendsResponse;
+}
+
 export async function saveDailyStudyGoalConfig(params: {
   goalType: 'TIME' | 'EXERCISES';
   targetMinutes: number;

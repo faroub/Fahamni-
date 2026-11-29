@@ -7,6 +7,7 @@ export type PageId =
   | 'active-exam'
   | 'my-learning'
   | 'my-progress'
+  | 'achievements'
   | 'profile-settings'
   | 'admin-dashboard';
 

@@ -15,6 +15,7 @@ import { WilayaSimulatorModal } from './views/WilayaSimulatorModal';
 import { ActiveExamSessionView } from './views/ActiveExamSessionView';
 import { LearningRoadmapView } from './views/LearningRoadmapView';
 import { ProgressAnalyticsView } from './views/ProgressAnalyticsView';
+import { AchievementsView } from './views/AchievementsView';
 import { ProfileSettingsView } from './views/ProfileSettingsView';
 import { AdminDashboardView } from './views/AdminDashboardView';
 import { EXAM_ARCHIVE_PAPERS } from './data/curriculumData';
@@ -257,6 +258,10 @@ function FahamniWorkspace() {
 
           {activePage === 'my-progress' && (
             <ProgressAnalyticsView onNavigateToPractice={() => handleNavigate('practice-center')} />
+          )}
+
+          {activePage === 'achievements' && (
+            <AchievementsView onNavigate={handleNavigate} />
           )}
 
           {activePage === 'profile-settings' && (

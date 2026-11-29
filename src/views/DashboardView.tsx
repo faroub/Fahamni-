@@ -38,6 +38,7 @@ import {
   DailyStudyGoalSnapshot,
 } from '../components/DailyStudyGoalBar';
 import { DailyGoalReminderToast } from '../components/DailyGoalReminderToast';
+import { DashboardBadgesWidget } from '../components/DashboardBadgesWidget';
 import { subscribeStudyProgressUpdated } from '../lib/studyProgressEvents';
 import {
   fetchDailyStudyGoalSnapshot,
@@ -745,6 +746,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* RIGHT COLUMN */}
         <div className="lg:col-span-4 flex flex-col gap-8">
+          {/* Badges Summary Widget */}
+          <DashboardBadgesWidget
+            onOpenAchievements={() => onNavigate('achievements')}
+            refreshSignal={activeDailyGoalSnapshot.updatedAt}
+          />
+
           {/* Upcoming Algerian Exams */}
           <section className="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col gap-4">
             <div className="flex items-center justify-between">

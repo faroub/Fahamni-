@@ -16,8 +16,10 @@ import {
 } from './src/db/exams.ts';
 import {
   getDailyStudyGoalSnapshot,
+  getDailyStudyGoalTrends,
   getStudentDashboardData,
 } from './src/db/dashboard.ts';
+import { getStudentAchievements } from './src/db/achievements.ts';
 import {
   broadcastDailyGoalUpdate,
   createDailyStudyTask,
@@ -437,6 +439,30 @@ async function startServer() {
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Failed to load daily study goal progress.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.get('/api/dashboard/daily-goal/trends', requireAuth, async (req: AuthRequest, res) => {
+    const parsedDays = z.coerce.number().int().min(7).max(90).default(30).safeParse(req.query.days);
+    const days = parsedDays.success ? parsedDays.data : 30;
+    try {
+      const trends = await getDailyStudyGoalTrends(req.account!.uid, days);
+      return res.json(trends);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Failed to load 30-day study goal trends.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.get('/api/achievements', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const achievements = await getStudentAchievements(req.account!.uid);
+      return res.json(achievements);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Failed to load student achievements.';
       return res.status(500).json({ error: message });
     }
   });
