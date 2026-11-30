@@ -52,6 +52,10 @@ function parsePositiveIntEnv(name: string, fallback: number, min: number, max: n
 export const AI_RATE_LIMIT_WINDOW_SECONDS = 60;
 export const AI_RATE_LIMIT_USER_PER_MIN = parsePositiveIntEnv('AI_RATE_LIMIT_USER_PER_MIN', 12, 1, 600);
 export const AI_RATE_LIMIT_IP_PER_MIN = parsePositiveIntEnv('AI_RATE_LIMIT_IP_PER_MIN', 30, 1, 2000);
+export const ADMIN_BOOTSTRAP_RATE_LIMIT_WINDOW_SECONDS = 300; // 5-minute window
+export const ADMIN_BOOTSTRAP_RATE_LIMIT_USER = parsePositiveIntEnv('ADMIN_BOOTSTRAP_RATE_LIMIT_USER', 5, 1, 50);
+export const ADMIN_BOOTSTRAP_RATE_LIMIT_IP = parsePositiveIntEnv('ADMIN_BOOTSTRAP_RATE_LIMIT_IP', 10, 1, 100);
+export const DEFAULT_API_JSON_BODY_LIMIT = '256kb';
 export const GEMINI_MAX_CONCURRENCY = parsePositiveIntEnv('GEMINI_MAX_CONCURRENCY', 20, 1, 200);
 export const GEMINI_MAX_USER_CONCURRENCY = parsePositiveIntEnv('GEMINI_MAX_USER_CONCURRENCY', 2, 1, 20);
 export const GEMINI_TIMEOUT_TEXT_MS = parsePositiveIntEnv('GEMINI_TIMEOUT_MS', 30_000, 1_000, 120_000);
@@ -1262,6 +1266,110 @@ export async function enforceAiRateLimits(params: {
       },
     });
     throw new AiRateLimitError({
+      scope: 'IP',
+      limit: ipCheck.limit,
+      retryAfterSeconds: ipCheck.retryAfterSeconds,
+      resetsAtIso: ipCheck.resetsAtIso,
+    });
+  }
+
+  return { user: userCheck, ip: ipCheck };
+}
+
+export class AdminBootstrapRateLimitError extends AiSecurityError {
+  scope: 'USER' | 'IP';
+  limit: number;
+  remaining: number;
+  resetsAtIso: string;
+
+  constructor(params: {
+    scope: 'USER' | 'IP';
+    limit: number;
+    retryAfterSeconds: number;
+    resetsAtIso: string;
+  }) {
+    super(
+      429,
+      'BOOTSTRAP_RATE_LIMIT_EXCEEDED',
+      `Too many administrator bootstrap attempts (${params.scope === 'USER' ? 'account' : 'network'} rate limit reached). Please wait ${params.retryAfterSeconds}s and try again.`,
+      {
+        retryAfterSeconds: params.retryAfterSeconds,
+        metadata: { scope: params.scope, limit: params.limit },
+      }
+    );
+    this.name = 'AdminBootstrapRateLimitError';
+    this.scope = params.scope;
+    this.limit = params.limit;
+    this.remaining = 0;
+    this.resetsAtIso = params.resetsAtIso;
+  }
+}
+
+export async function enforceAdminBootstrapRateLimits(params: {
+  uid: string;
+  ip: string;
+  userLimit?: number;
+  ipLimit?: number;
+  windowSeconds?: number;
+  now?: Date;
+}): Promise<{
+  user: RateLimitCheckResult;
+  ip: RateLimitCheckResult;
+}> {
+  const userLimit = params.userLimit ?? ADMIN_BOOTSTRAP_RATE_LIMIT_USER;
+  const ipLimit = params.ipLimit ?? ADMIN_BOOTSTRAP_RATE_LIMIT_IP;
+  const windowSeconds = params.windowSeconds ?? ADMIN_BOOTSTRAP_RATE_LIMIT_WINDOW_SECONDS;
+  const ipHash = hashIpForTelemetry(params.ip);
+
+  const userCheck = await consumeDistributedRateLimit({
+    bucketKey: `bootstrap:user:${params.uid}`,
+    limit: userLimit,
+    windowSeconds,
+    now: params.now,
+  });
+
+  if (!userCheck.allowed) {
+    await db.insert(auditLogs).values({
+      actorUid: params.uid,
+      action: 'ADMIN_BOOTSTRAP_RATE_LIMITED',
+      entityType: 'admin_bootstrap',
+      entityId: params.uid,
+      metadata: {
+        scope: 'USER',
+        hitCount: userCheck.hitCount,
+        limit: userCheck.limit,
+        ipHash,
+      },
+    });
+    throw new AdminBootstrapRateLimitError({
+      scope: 'USER',
+      limit: userCheck.limit,
+      retryAfterSeconds: userCheck.retryAfterSeconds,
+      resetsAtIso: userCheck.resetsAtIso,
+    });
+  }
+
+  const ipCheck = await consumeDistributedRateLimit({
+    bucketKey: `bootstrap:ip:${ipHash}`,
+    limit: ipLimit,
+    windowSeconds,
+    now: params.now,
+  });
+
+  if (!ipCheck.allowed) {
+    await db.insert(auditLogs).values({
+      actorUid: params.uid,
+      action: 'ADMIN_BOOTSTRAP_RATE_LIMITED',
+      entityType: 'admin_bootstrap',
+      entityId: params.uid,
+      metadata: {
+        scope: 'IP',
+        hitCount: ipCheck.hitCount,
+        limit: ipCheck.limit,
+        ipHash,
+      },
+    });
+    throw new AdminBootstrapRateLimitError({
       scope: 'IP',
       limit: ipCheck.limit,
       retryAfterSeconds: ipCheck.retryAfterSeconds,

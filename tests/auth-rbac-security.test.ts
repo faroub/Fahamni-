@@ -8,7 +8,8 @@ import express from 'express';
 import { DecodedIdToken } from 'firebase-admin/auth';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../src/db/index.ts';
-import { auditLogs, profiles, studentProfiles } from '../src/db/schema.ts';
+import { apiRateLimitBuckets, auditLogs, profiles, studentProfiles } from '../src/db/schema.ts';
+import { ADMIN_BOOTSTRAP_RATE_LIMIT_USER } from '../src/services/aiSecurityService.ts';
 import {
   bootstrapFirstAdministrator,
   completeStudentOnboarding,
@@ -255,6 +256,11 @@ async function cleanup() {
   if (createdUids.length > 0) {
     await db.delete(auditLogs).where(inArray(auditLogs.actorUid, createdUids));
     await db.delete(auditLogs).where(inArray(auditLogs.entityId, createdUids));
+    for (const uid of createdUids) {
+      await db
+        .delete(apiRateLimitBuckets)
+        .where(eq(apiRateLimitBuckets.bucketKey, `bootstrap:user:${uid}`));
+    }
     await db.delete(profiles).where(inArray(profiles.uid, createdUids));
   }
 }
@@ -788,6 +794,97 @@ async function main() {
       assert.equal(resFresh.status, 200);
 
       return 'Deactivated token rejected (403), pre-revocation token blocked post-reactivation (401), fresh token accepted (200)';
+    });
+
+    // 10. Distributed brute-force rate limiting on POST /api/admin/bootstrap & route-scoped 256 KB default JSON body limit
+    await runTest('10. Distributed brute-force rate limiting on POST /api/admin/bootstrap & route-scoped 256 KB JSON body limit', async () => {
+      const attacker = await createEphemeralUser({ role: 'STUDENT' });
+      const attackerToken = `tok-boot-rl-${crypto.randomUUID()}`;
+      const decodedAttacker = makeDecodedToken({ uid: attacker.uid, email: attacker.email });
+
+      process.env.ADMIN_BOOTSTRAP_EMAIL = attacker.email;
+      process.env.ADMIN_BOOTSTRAP_TOKEN = crypto.randomBytes(24).toString('hex');
+
+      const { app: realApp } = await createApp({
+        mountFrontend: false,
+        verifyIdToken: async (tok: string) => {
+          if (tok === attackerToken) return decodedAttacker;
+          throw Object.assign(new Error('Invalid token'), { code: 'auth/argument-error' });
+        },
+      });
+      const realServer = http.createServer(realApp);
+      await new Promise<void>((resolve) => realServer.listen(0, '127.0.0.1', () => resolve()));
+      const realAddr = realServer.address();
+      assert.ok(realAddr && typeof realAddr === 'object');
+      const realBaseUrl = `http://127.0.0.1:${realAddr.port}`;
+
+      try {
+        // 10a. First ADMIN_BOOTSTRAP_RATE_LIMIT_USER (5) wrong-token attempts return 403 INVALID_BOOTSTRAP_TOKEN
+        for (let i = 0; i < ADMIN_BOOTSTRAP_RATE_LIMIT_USER; i += 1) {
+          const resAttempt = await fetch(`${realBaseUrl}/api/admin/bootstrap`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${attackerToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              bootstrapToken: `wrong-bootstrap-guess-${i}-123456789012345`,
+            }),
+          });
+          assert.equal(
+            resAttempt.status,
+            403,
+            `Attempt ${i + 1} expected 403 INVALID_BOOTSTRAP_TOKEN (got ${resAttempt.status})`
+          );
+          assert.equal(resAttempt.headers.get('x-ratelimit-limit'), String(ADMIN_BOOTSTRAP_RATE_LIMIT_USER));
+        }
+
+        // 10b. Attempt #6 is rate-limited with 429 BOOTSTRAP_RATE_LIMIT_EXCEEDED + Retry-After + audit log
+        const resBlocked = await fetch(`${realBaseUrl}/api/admin/bootstrap`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${attackerToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            bootstrapToken: 'wrong-bootstrap-guess-overflow-123456789012345',
+          }),
+        });
+        assert.equal(resBlocked.status, 429);
+        assert.ok(Number(resBlocked.headers.get('retry-after')) > 0);
+        const blockedBody = await resBlocked.json();
+        assert.equal(blockedBody.code, 'BOOTSTRAP_RATE_LIMIT_EXCEEDED');
+        assert.equal(blockedBody.scope, 'USER');
+
+        const rlAudits = await db
+          .select()
+          .from(auditLogs)
+          .where(
+            and(
+              eq(auditLogs.actorUid, attacker.uid),
+              eq(auditLogs.action, 'ADMIN_BOOTSTRAP_RATE_LIMITED')
+            )
+          );
+        assert.equal(rlAudits.length, 1, 'Bootstrap rate-limit violation must be audited');
+
+        // 10c. Oversized JSON payload (> 256 KB) on non-multimodal route (/api/me/profile) rejected with 413 before handler
+        const oversized320Kb = 'A'.repeat(320 * 1024);
+        const resOversized = await fetch(`${realBaseUrl}/api/me/profile`, {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${attackerToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ fullName: oversized320Kb }),
+        });
+        assert.equal(resOversized.status, 413);
+        const oversizedBody = await resOversized.json();
+        assert.equal(oversizedBody.code, 'AI_PAYLOAD_TOO_LARGE');
+
+        return `Bootstrap brute-force blocked after ${ADMIN_BOOTSTRAP_RATE_LIMIT_USER} attempts (429 + audited) & 320 KB payload rejected (413) on default 256 KB routes`;
+      } finally {
+        await new Promise<void>((resolve) => realServer.close(() => resolve()));
+      }
     });
 
     console.log(`\nALL ${results.length}/${results.length} IDENTITY, AUTH & RBAC SECURITY TESTS PASSED.`);

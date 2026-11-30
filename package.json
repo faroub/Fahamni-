@@ -11,14 +11,15 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "verify:secrets": "tsx scripts/verify-bundle-secrets.ts",
-    "audit:deps": "bun audit",
+    "audit:deps": "tsx scripts/audit-dependencies.ts",
+    "audit:deps:raw": "bun audit",
     "test": "tsx scripts/run-qa-suite.ts",
     "test:unit": "tsx scripts/run-qa-suite.ts --suite=unit",
     "test:api": "tsx scripts/run-qa-suite.ts --suite=api",
     "test:e2e": "tsx scripts/run-qa-suite.ts --suite=e2e",
     "test:frontend": "tsx scripts/run-qa-suite.ts --suite=frontend",
     "test:coverage": "tsx scripts/run-qa-suite.ts --suite=all --coverage",
-    "ci": "npm run lint && npm run build && npm run verify:secrets && npm run test:coverage"
+    "ci": "npm run lint && npm run build && npm run verify:secrets && npm run audit:deps && npm run test:coverage"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",

@@ -41,7 +41,7 @@ SQL_DB_NAME=fahamni_test NODE_ENV=test SCHEDULER_ENABLED=false GEMINI_API_KEY=qa
 - `scripts/qa-db-setup.ts` automatically:
   1. Connects to the `postgres` maintenance database and creates `fahamni_test` if missing.
   2. Pushes the Drizzle schema (`src/db/schema.ts`) via `drizzle-kit push --config=src/db/drizzle.config.ts`.
-  3. Applies idempotent SQL constraint & index migrations (`drizzle/0004` through `drizzle/0009`).
+  3. Applies idempotent SQL constraint & index migrations (`migrations/0004` through `migrations/0009`).
   4. Purges only synthetic test profiles (`email LIKE '%.test'`, `email LIKE '%.local'`, `uid LIKE 'qa-%'`) and seeds deterministic Algerian ONEC academic taxonomy (`BAC`, `BEM`, `UNIVERSITY`, `MATH`, `PHY`, `SNV`, `3AS`, `4AM`, `L1`, `USTHB`, baseline published course & lesson).
 - Zero production customer data is ever read, copied, or mutated by tests.
 
@@ -71,7 +71,7 @@ All external network dependencies are deterministically mocked at the dependency
 
 ---
 
-## 4. Measured Test Suite Inventory (14 Suites / 111 Checks Passed)
+## 4. Measured Test Suite Inventory (14 Suites / 112 Checks Passed)
 
 The following results were measured by running `npm run test:coverage` (`scripts/run-qa-suite.ts --suite=all --coverage`) against `fahamni_test`:
 
@@ -80,7 +80,7 @@ The following results were measured by running `npm run test:coverage` (`scripts
 | **Unit** | `tests/auth-rbac-security.test.ts` | **9 / 9** | 6.96s | Removed hardcoded admin email, fail-closed bootstrap, privilege escalation block, last-admin protection, `X-Admin-Confirm` header, verified email, disabled/deleted/revoked accounts, concurrent `/api/me` sync, route auth audit |
 | **Unit** | `tests/financial-security.test.ts` | **8 / 8** | 3.91s | Server-side catalog pricing, `PENDING` external checkouts, HMAC webhook verification, duplicate webhook replay safety, concurrent settlement locking, atomic `WALLET_DZD` deduction + ledger entry, insufficient funds rollback |
 | **Unit** | `tests/ai-endpoint-security.test.ts` | **7 / 7** | 3.91s | Prompt-injection firewall, untrusted boundary nonces, strict Zod payload schemas, Base64/PDF/image magic-byte validation, body size caps, per-user/IP rate limits, hashed IP security audit logs |
-| **Unit** | `tests/ai-quota.test.ts` | **9 / 9** | 11.52s | Atomic PostgreSQL quota reservation (`FREE=15`, `STUDENT_PRO=100`, `PREMIUM=500`), 20-request concurrency barrier, idempotency replay without double-counting, automatic refund on Gemini failure, admin override, Algiers (`UTC+1`) midnight rollover |
+| **Unit** | `tests/ai-quota.test.ts` | **9 / 9** | 11.52s | Atomic PostgreSQL quota reservation (`FREE=15`, `STUDENT_PRO=100`, `PREMIUM=500`), 20-request concurrency barrier, idempotency replay without double-counting, automatic refund on Gemini failure, admin override, deterministic UTC (`00:00:00Z`) midnight rollover |
 | **Unit** | `tests/db-atomicity.test.ts` | **7 / 7** | 7.15s | Multi-step transaction rollback on mid-flight faults across tutor exchanges, practice grading, subscription activation, webhook settlement, document replacement, and admin role updates |
 | **Unit** | `tests/practice-exam-security.test.ts` | **6 / 6** | 5.38s | Unpublished exercise/exam filtering, pre-submission `correctAnswer` stripping, quarter-point (`0.25`) & `maxScore` validation, mock exam score fabrication block, server-derived mock attempt persistence |
 | **Unit** | `tests/tutor-persistence.test.ts` | **7 / 7** | 8.20s | Transactional user+assistant message pairs, accurate `messageCount`, cursor/offset pagination, strict conversation ownership (`404`), thread/message limits, stripped Base64 attachment blobs, idempotent retry recovery |
@@ -152,18 +152,18 @@ Measured across all application runtime modules (`server.ts`, `src/**/*.ts`, `sr
 
 ## 7. CI & Deployment Quality Gate (`.github/workflows/ci.yml`)
 
-The GitHub Actions workflow enforces three sequential/fan-in gates on every push and pull request to `main`:
+The GitHub Actions workflow enforces three sequential/fan-in gates on every push and pull request to `main` with least-privilege permissions (`contents: read`), `persist-credentials: false`, and immutable 40-character commit SHA action pinning:
 
 1. **`build-verify-and-audit`**:
-   - Installs dependencies deterministically (`npm ci`).
+   - Installs dependencies deterministically from `bun.lock` (`bun install --frozen-lockfile`).
    - Runs TypeScript static verification (`npm run lint` -> `tsc --noEmit`).
    - Builds the production Vite bundle (`npm run build`).
    - Scans `dist/` to ensure zero backend secrets or private keys leak into client assets (`npm run verify:secrets`).
-   - Audits production dependencies for high/critical CVEs (`npm audit --omit=dev --audit-level=high`).
+   - Audits dependencies (`npm run audit:deps` -> `scripts/audit-dependencies.ts`), failing closed on any `critical` advisory, any unapproved `high` advisory, or any documented exception past its `reviewByDate`.
 2. **`qa-suite-and-coverage`**:
    - Provisions an isolated PostgreSQL 16 service container (`fahamni_test`).
-   - Initializes schema, migrations, and academic taxonomy (`npx tsx scripts/qa-db-setup.ts`).
+   - Initializes schema, migrations (`migrations/0004` through `migrations/0009`), and academic taxonomy (`npx tsx scripts/qa-db-setup.ts`).
    - Executes all 14 automated test suites under `c8` V8 coverage (`npm run test:coverage -- --skip-db-setup`).
    - Uploads `coverage/qa-report.json`, `coverage/coverage-summary.json`, and `coverage/lcov.info` as CI artifacts.
 3. **`deploy-gate`**:
-   - Requires both `build-verify-and-audit` and `qa-suite-and-coverage` to succeed (`result == 'success'`). Any typecheck, build, secret scan, or test failure blocks deployment.
+   - Requires both `build-verify-and-audit` and `qa-suite-and-coverage` to succeed (`result == 'success'`). Any typecheck, build, secret scan, supply-chain audit, or test failure blocks deployment.

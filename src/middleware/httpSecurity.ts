@@ -75,12 +75,13 @@ export function createSecurityHeadersMiddleware(config: AppRuntimeConfig) {
     `frame-ancestors ${frameAncestorsDirective}`,
   ].join('; ');
 
+  const scriptSrcEvalDirective = config.isProduction ? '' : " 'unsafe-eval'";
   const documentCsp = [
     "default-src 'self'",
     "base-uri 'self'",
     "object-src 'none'",
     `frame-ancestors ${frameAncestorsDirective}`,
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com https://www.gstatic.com https://*.google.com https://*.firebaseapp.com https://cdn.jsdelivr.net",
+    `script-src 'self' 'unsafe-inline'${scriptSrcEvalDirective} https://apis.google.com https://www.gstatic.com https://*.google.com https://*.firebaseapp.com https://cdn.jsdelivr.net`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net",
     "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net",
     "img-src 'self' data: blob: https:",

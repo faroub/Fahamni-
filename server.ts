@@ -121,6 +121,7 @@ import {
   upsertAdminAiQuotaOverride,
 } from './src/services/aiQuotaService.ts';
 import {
+  AdminBootstrapRateLimitError,
   AI_EXAM_GRADE_BODY_LIMIT_BYTES,
   AI_TEXT_ONLY_BODY_LIMIT_BYTES,
   AI_TUTOR_SOLVE_BODY_LIMIT_BYTES,
@@ -138,7 +139,9 @@ import {
   createExamGradeOutputSchema,
   createPracticeGradeOutputSchema,
   createPromptBoundaryNonce,
+  DEFAULT_API_JSON_BODY_LIMIT,
   defaultGeminiConcurrencyLimiter,
+  enforceAdminBootstrapRateLimits,
   enforceAiBodySizeLimit,
   enforceAiRateLimits,
   examGradeRequestSchema,
@@ -734,22 +737,31 @@ export async function createApp(options: CreateAppOptions = {}): Promise<{
   app.use(createSecurityHeadersMiddleware(runtimeConfig));
   app.use(createCorsOriginMiddleware(runtimeConfig));
 
-  // Allow base64 overhead (~16.8 MB) solely on the admin PDF archive upload route
+  const captureRawBody = (req: express.Request, _res: express.Response, buf: Buffer) => {
+    (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
+  };
+
+  // Route-scoped JSON body size limits:
+  // 1) Admin official PDF archive upload: up to 17 MB (12 MB decoded PDF + Base64 overhead)
   app.use(
     '/api/admin/exams/:examId/upload-pdf',
-    express.json({
-      limit: '17mb',
-      verify: (req, _res, buf) => {
-        (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
-      },
-    })
+    express.json({ limit: '17mb', verify: captureRawBody })
   );
+  // 2) Multimodal AI Tutor solve (image up to 5 MB or PDF up to 8 MB + Base64 overhead)
+  app.use(
+    '/api/tutor/solve',
+    express.json({ limit: '14mb', verify: captureRawBody })
+  );
+  // 3) Multimodal AI Exam Grader (handwritten solution image up to 5 MB + Base64 overhead)
+  app.use(
+    '/api/exam/grade',
+    express.json({ limit: '9mb', verify: captureRawBody })
+  );
+  // 4) Strict default JSON body limit across all other API routes (256 KB)
   app.use(
     express.json({
-      limit: '14mb',
-      verify: (req, _res, buf) => {
-        (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
-      },
+      limit: DEFAULT_API_JSON_BODY_LIMIT,
+      verify: captureRawBody,
     })
   );
 
@@ -907,6 +919,29 @@ export async function createApp(options: CreateAppOptions = {}): Promise<{
   });
 
   app.post('/api/admin/bootstrap', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const rl = await enforceAdminBootstrapRateLimits({
+        uid: req.account!.uid,
+        ip: extractClientIp(req),
+      });
+      setAiRateLimitHeaders(res, rl);
+    } catch (error) {
+      if (error instanceof AdminBootstrapRateLimitError) {
+        res.setHeader('Retry-After', String(error.retryAfterSeconds ?? 300));
+        res.setHeader('X-RateLimit-Limit', String(error.limit));
+        res.setHeader('X-RateLimit-Remaining', '0');
+        res.setHeader('X-RateLimit-Reset', error.resetsAtIso);
+        return res.status(429).json({
+          error: error.message,
+          code: error.code,
+          scope: error.scope,
+          retryAfterSeconds: error.retryAfterSeconds ?? 300,
+          resetsAtIso: error.resetsAtIso,
+        });
+      }
+      throw error;
+    }
+
     const headerToken =
       typeof req.headers['x-admin-bootstrap-token'] === 'string'
         ? req.headers['x-admin-bootstrap-token'].trim()

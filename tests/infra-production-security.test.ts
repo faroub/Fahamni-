@@ -45,6 +45,12 @@ import {
   registerDailyGoalStream,
 } from '../src/services/studyGoalService.ts';
 import { scanDistDirectoryForSecrets } from '../scripts/verify-bundle-secrets.ts';
+import {
+  DOCUMENTED_AUDIT_EXCEPTIONS,
+  evaluateDependencyAuditReport,
+  runLiveBunAuditJson,
+  verifyLockfileIntegrity,
+} from '../scripts/audit-dependencies.ts';
 
 let passed = 0;
 
@@ -376,12 +382,15 @@ async function main() {
         assert.equal(assetOk.status, 200);
         assert(assetOk.headers.get('cache-control')?.includes('immutable'));
 
-        // SPA client route returns index.html with no-cache and AI Studio frame-ancestors
+        // SPA client route returns index.html with no-cache, AI Studio frame-ancestors, and no 'unsafe-eval' in production CSP
         const spaOk = await fetch(`${baseUrl}/practice-center`);
         assert.equal(spaOk.status, 200);
         assert(spaOk.headers.get('cache-control')?.includes('no-cache'));
+        const prodCsp = spaOk.headers.get('content-security-policy') || '';
+        assert(prodCsp.includes('https://aistudio.google.com'));
         assert(
-          spaOk.headers.get('content-security-policy')?.includes('https://aistudio.google.com')
+          !prodCsp.includes("'unsafe-eval'"),
+          `Production document Content-Security-Policy must not include 'unsafe-eval': ${prodCsp}`
         );
         const htmlText = await spaOk.text();
         assert(htmlText.includes('FAHAMNI_APP'));
@@ -552,6 +561,104 @@ async function main() {
       const serverSource = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
       assert(!/^\s*import\s+.*from\s+['"]vite['"]/m.test(serverSource));
       assert(serverSource.includes("await import('vite')"));
+    });
+
+    await runTest('9. CI/CD supply-chain hardening: SHA-pinned actions, least privilege, dependabot & dependency audit gate', () => {
+      const ciPath = path.resolve(process.cwd(), '.github/workflows/ci.yml');
+      const ciContent = fs.readFileSync(ciPath, 'utf8');
+
+      // 1. Every GitHub Action `uses:` line must be pinned to a full 40-char commit SHA with a version comment
+      const usesMatches = [...ciContent.matchAll(/^\s*uses:\s*(.+)$/gm)];
+      assert(usesMatches.length >= 7, 'Expected all GitHub Actions in ci.yml to be inspected');
+      for (const match of usesMatches) {
+        const line = match[1].trim();
+        assert(
+          /^[a-z0-9_.-]+\/[a-z0-9_.-]+@[a-f0-9]{40}\s+#\s*v\d+/i.test(line),
+          `GitHub Action must be pinned to 40-char SHA with version comment: "${line}"`
+        );
+      }
+
+      // 2. Least-privilege permissions, credential non-persistence, and deterministic lockfile install
+      assert(/permissions:\s*\n\s*contents:\s*read/m.test(ciContent));
+      assert(ciContent.includes('persist-credentials: false'));
+      assert(ciContent.includes('bun install --frozen-lockfile'));
+      assert(ciContent.includes('npm run audit:deps'));
+      assert(!ciContent.includes('pull_request_target'));
+
+      // 3. Dependabot configuration exists and covers both npm and github-actions
+      const dependabotPath = path.resolve(process.cwd(), '.github/dependabot.yml');
+      assert(fs.existsSync(dependabotPath), '.github/dependabot.yml must exist');
+      const dependabotContent = fs.readFileSync(dependabotPath, 'utf8');
+      assert(dependabotContent.includes('package-ecosystem: "npm"'));
+      assert(dependabotContent.includes('package-ecosystem: "github-actions"'));
+
+      // 4. Lockfile integrity check
+      const lockCheck = verifyLockfileIntegrity(process.cwd());
+      assert.equal(lockCheck.ok, true, lockCheck.errors.join('; '));
+
+      // 5. Dependency audit policy gate rejects critical, unapproved high, and expired exceptions
+      const criticalBlocked = evaluateDependencyAuditReport({
+        'malicious-pkg': [
+          {
+            id: 999999,
+            url: 'https://github.com/advisories/GHSA-1111-2222-3333',
+            title: 'Critical RCE',
+            severity: 'critical',
+            vulnerable_versions: '<2.0.0',
+          },
+        ],
+      });
+      assert.equal(criticalBlocked.ok, false);
+      assert.equal(criticalBlocked.blockedAdvisories.length, 1);
+
+      const unapprovedHighBlocked = evaluateDependencyAuditReport({
+        'unapproved-pkg': [
+          {
+            id: 888888,
+            url: 'https://github.com/advisories/GHSA-4444-5555-6666',
+            title: 'Unapproved High Advisory',
+            severity: 'high',
+            vulnerable_versions: '<1.5.0',
+          },
+        ],
+      });
+      assert.equal(unapprovedHighBlocked.ok, false);
+      assert.equal(unapprovedHighBlocked.blockedAdvisories[0]?.disposition, 'BLOCKED_UNAPPROVED');
+
+      const expiredExceptionBlocked = evaluateDependencyAuditReport(
+        {
+          '@grpc/grpc-js': [
+            {
+              id: 1240623,
+              url: 'https://github.com/advisories/GHSA-m9gg-hp2v-232j',
+              title: 'gRPC auth context issue',
+              severity: 'high',
+              vulnerable_versions: '<1.13.6',
+            },
+          ],
+        },
+        {
+          exceptions: DOCUMENTED_AUDIT_EXCEPTIONS,
+          now: new Date('2028-01-01T00:00:00.000Z'),
+        }
+      );
+      assert.equal(expiredExceptionBlocked.ok, false);
+      assert.equal(
+        expiredExceptionBlocked.blockedAdvisories[0]?.disposition,
+        'BLOCKED_EXPIRED_EXCEPTION'
+      );
+
+      // 6. Live repository dependency audit passes against valid non-expired documented exceptions
+      const liveAuditJson = runLiveBunAuditJson(process.cwd());
+      const liveEvaluation = evaluateDependencyAuditReport(liveAuditJson, {
+        exceptions: DOCUMENTED_AUDIT_EXCEPTIONS,
+        now: new Date('2026-11-30T12:00:00.000Z'),
+      });
+      assert.equal(
+        liveEvaluation.ok,
+        true,
+        `Unexpected blocked advisories: ${JSON.stringify(liveEvaluation.blockedAdvisories)}`
+      );
     });
 
     console.log(`\nAll ${passed} TASK 10 infrastructure & production security tests passed.\n`);

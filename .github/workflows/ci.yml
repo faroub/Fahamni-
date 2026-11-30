@@ -6,30 +6,40 @@ on:
   pull_request:
     branches: [main, master]
 
+# Principle of least privilege: read-only repository contents for all jobs by default.
+# No write tokens, deployment credentials, or production secrets are exposed to CI or pull requests.
+permissions:
+  contents: read
+
 concurrency:
-  group: fahamni-ci-${{ github.ref }}
+  group: fahamni-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build-verify-and-audit:
-    name: Typecheck, Build, Bundle Secret Scan & Dependency Audit
+    name: Typecheck, Build, Bundle Secret Scan & Supply-Chain Audit
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
           node-version: 22
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
         with:
-          bun-version: latest
+          bun-version: 1.2.4
 
-      - name: Install dependencies
-        run: npm ci || bun install --frozen-lockfile
+      - name: Install dependencies deterministically from bun.lock
+        run: bun install --frozen-lockfile
 
       - name: TypeScript typecheck
         run: npm run lint
@@ -40,12 +50,15 @@ jobs:
       - name: Verify no server secrets exposed in dist bundle
         run: npm run verify:secrets
 
-      - name: Audit dependencies (fail on critical runtime advisories)
-        run: bun audit --audit-level=critical
+      - name: Audit dependencies (fail on unapproved high/critical advisories or expired exceptions)
+        run: npm run audit:deps
 
   qa-suite-and-coverage:
     name: Unit, Integration, E2E & Frontend QA Suite
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
     services:
       postgres:
         image: postgres:16-alpine
@@ -75,20 +88,22 @@ jobs:
       GEMINI_API_KEY: test-gemini-key-placeholder-ci-only
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
           node-version: 22
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
         with:
-          bun-version: latest
+          bun-version: 1.2.4
 
-      - name: Install dependencies
-        run: npm ci || bun install --frozen-lockfile
+      - name: Install dependencies deterministically from bun.lock
+        run: bun install --frozen-lockfile
 
       - name: Initialize isolated QA PostgreSQL schema, migrations & taxonomy
         run: npx tsx scripts/qa-db-setup.ts
@@ -101,15 +116,19 @@ jobs:
 
       - name: Upload QA & Coverage Artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
         with:
           name: fahamni-qa-coverage
           path: coverage/
+          retention-days: 14
 
   deploy-gate:
     name: Production Deployment Gate
     needs: [build-verify-and-audit, qa-suite-and-coverage]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
       - name: Confirm all QA and security gates passed
-        run: echo "All typecheck, secret-scan, unit, integration, E2E, and frontend QA gates passed."
+        run: echo "All typecheck, secret-scan, supply-chain audit, unit, integration, E2E, and frontend QA gates passed."
