@@ -20,6 +20,7 @@ import {
 import {
   createCorsOriginMiddleware,
   createGlobalErrorHandler,
+  createInFlightRequestTracker,
   createSecurityHeadersMiddleware,
   registerHealthAndReadinessRoutes,
   registerUnmatchedApiAndProductionStaticRoutes,
@@ -37,7 +38,12 @@ import {
   schedulerLeases,
   studentProfiles,
 } from '../src/db/schema.ts';
-import { runWithDistributedSchedulerLock } from '../src/services/schedulerService.ts';
+import {
+  runWithDistributedSchedulerLock,
+  SchedulerJobTimeoutError,
+  SchedulerLeaseLostError,
+  waitForActiveSchedulerJobs,
+} from '../src/services/schedulerService.ts';
 import { evaluateAndTriggerPeakStudyReminder } from '../src/services/peakStudyReminderService.ts';
 import {
   closeAllDailyGoalStreams,
@@ -659,6 +665,159 @@ async function main() {
         true,
         `Unexpected blocked advisories: ${JSON.stringify(liveEvaluation.blockedAdvisories)}`
       );
+    });
+
+    await runTest('10. Scheduler lease heartbeat renewal, ownership loss guard, execution deadline & in-flight request draining', async () => {
+      const heartbeatJobName = `test_infra_heartbeat_${Date.now()}`;
+      const deadlineJobName = `test_infra_deadline_${Date.now()}`;
+      const stolenJobName = `test_infra_stolen_${Date.now()}`;
+
+      try {
+        // 10a. Lease heartbeat renewal keeps a longer-running job alive across multiple TTL intervals
+        // preventing a second replica from stealing the lease mid-flight
+        let secondReplicaAttemptOutcome: { executed: boolean; skippedReason?: string } | null = null;
+        const hbOutcome = await runWithDistributedSchedulerLock(
+          {
+            jobName: heartbeatJobName,
+            leaseTtlMs: 600,
+            heartbeatIntervalMs: 150,
+            cooldownMs: 5_000,
+            maxExecutionMs: 5_000,
+            instanceId: 'replica-hb-owner',
+          },
+          async (ctx) => {
+            await new Promise((r) => setTimeout(r, 750));
+            // At t=750ms (past initial 600ms TTL), heartbeat renewals must keep the lease locked by replica-hb-owner
+            secondReplicaAttemptOutcome = await runWithDistributedSchedulerLock(
+              {
+                jobName: heartbeatJobName,
+                leaseTtlMs: 600,
+                cooldownMs: 5_000,
+                instanceId: 'replica-hb-intruder',
+              },
+              async () => 'intruder-should-not-run'
+            );
+            ctx.assertLeaseOwned();
+            return ctx.getRenewCount();
+          }
+        );
+
+        assert.equal(hbOutcome.executed, true);
+        assert((hbOutcome.renewCount ?? 0) >= 2, `Expected >=2 heartbeat renewals, got ${hbOutcome.renewCount}`);
+        assert.ok(secondReplicaAttemptOutcome);
+        assert.equal(
+          (secondReplicaAttemptOutcome as { executed: boolean }).executed,
+          false,
+          'Second replica must not acquire a lease while owner is actively renewing via heartbeat'
+        );
+
+        // 10b. Hard execution deadline aborts hung scheduled tasks and records FAILED status
+        await assert.rejects(
+          () =>
+            runWithDistributedSchedulerLock(
+              {
+                jobName: deadlineJobName,
+                leaseTtlMs: 500,
+                heartbeatIntervalMs: 150,
+                cooldownMs: 5_000,
+                maxExecutionMs: 650,
+                instanceId: 'replica-hung',
+              },
+              async () => {
+                await new Promise((r) => setTimeout(r, 2_500));
+                return 'never-reaches';
+              }
+            ),
+          (err: unknown) => err instanceof SchedulerJobTimeoutError && err.jobName === deadlineJobName
+        );
+
+        const [deadlineRow] = await db
+          .select()
+          .from(schedulerLeases)
+          .where(eq(schedulerLeases.jobName, deadlineJobName));
+        assert.equal(deadlineRow?.lastStatus, 'FAILED');
+        assert(deadlineRow?.lastError?.includes('exceeded execution deadline'));
+
+        // 10c. Ownership verification detects if a lease row was externally reassigned mid-run
+        await assert.rejects(
+          () =>
+            runWithDistributedSchedulerLock(
+              {
+                jobName: stolenJobName,
+                leaseTtlMs: 2_000,
+                heartbeatIntervalMs: 120,
+                cooldownMs: 5_000,
+                instanceId: 'replica-original',
+              },
+              async (ctx) => {
+                // Simulate external takeover of the lease row
+                await db
+                  .update(schedulerLeases)
+                  .set({ lockedBy: 'replica-takeover' })
+                  .where(eq(schedulerLeases.jobName, stolenJobName));
+                await new Promise((r) => setTimeout(r, 260));
+                ctx.assertLeaseOwned();
+                return 'should-throw-lease-lost';
+              }
+            ),
+          (err: unknown) => err instanceof SchedulerLeaseLostError
+        );
+
+        const schedulerDrained = await waitForActiveSchedulerJobs(1_000);
+        assert.equal(schedulerDrained, true);
+
+        // 10d. In-flight HTTP request tracker awaits active requests and rejects new /api/* requests while draining
+        let isDraining = false;
+        const tracker = createInFlightRequestTracker({ isDraining: () => isDraining });
+        const app = express();
+        app.use(tracker.middleware);
+
+        let releaseSlowRequest!: () => void;
+        const slowRequestEntered = new Promise<void>((resolve) => {
+          app.get('/api/slow-operation', async (_req, res) => {
+            resolve();
+            await new Promise<void>((r) => {
+              releaseSlowRequest = r;
+            });
+            res.json({ ok: true, completedBeforeClose: true });
+          });
+        });
+
+        const { server, baseUrl } = await listenEphemeral(app);
+        try {
+          const slowFetchPromise = fetch(`${baseUrl}/api/slow-operation`);
+          await slowRequestEntered;
+          assert.equal(tracker.getActiveCount(), 1);
+
+          // Enter draining mode: new /api/* requests immediately receive 503 SERVER_DRAINING
+          isDraining = true;
+          const drainPromise = tracker.waitForDrain(3_000);
+
+          const rejectedDuringDrain = await fetch(`${baseUrl}/api/slow-operation`);
+          assert.equal(rejectedDuringDrain.status, 503);
+          const rejectedBody = (await rejectedDuringDrain.json()) as { code: string };
+          assert.equal(rejectedBody.code, 'SERVER_DRAINING');
+
+          // Complete the in-flight request and verify waitForDrain resolves cleanly
+          setTimeout(() => releaseSlowRequest(), 80);
+          const [slowRes, drainedOk] = await Promise.all([slowFetchPromise, drainPromise]);
+          assert.equal(slowRes.status, 200);
+          assert.equal(drainedOk, true);
+          assert.equal(tracker.getActiveCount(), 0);
+        } finally {
+          await closeHttpServer(server);
+        }
+      } finally {
+        await db
+          .delete(schedulerLeases)
+          .where(eq(schedulerLeases.jobName, heartbeatJobName));
+        await db
+          .delete(schedulerLeases)
+          .where(eq(schedulerLeases.jobName, deadlineJobName));
+        await db
+          .delete(schedulerLeases)
+          .where(eq(schedulerLeases.jobName, stolenJobName));
+      }
     });
 
     console.log(`\nAll ${passed} TASK 10 infrastructure & production security tests passed.\n`);

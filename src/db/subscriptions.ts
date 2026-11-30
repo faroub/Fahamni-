@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, lte, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   auditLogs,
@@ -1058,6 +1058,7 @@ export interface SettlementOutcome {
     | 'FAILED'
     | 'CANCELLED'
     | 'DUPLICATE_EVENT'
+    | 'CONFLICTING_EVENT_PAYLOAD'
     | 'ALREADY_SETTLED'
     | 'NOT_FOUND'
     | 'INVALID_TRANSITION'
@@ -1112,6 +1113,41 @@ export async function settleVerifiedPaymentEvent(
       .returning();
 
     if (insertedEvents.length === 0) {
+      const [existingEvent] = await tx
+        .select()
+        .from(paymentWebhookEvents)
+        .where(
+          and(
+            eq(paymentWebhookEvents.provider, event.provider),
+            eq(paymentWebhookEvents.eventId, event.eventId)
+          )
+        )
+        .limit(1);
+
+      if (existingEvent && existingEvent.payloadSha256 !== event.payloadSha256) {
+        await tx.insert(auditLogs).values({
+          actorUid: null,
+          action: 'WEBHOOK_EVENT_PAYLOAD_CONFLICT',
+          entityType: 'payment_webhook',
+          entityId: event.eventId,
+          metadata: {
+            provider: event.provider,
+            eventId: event.eventId,
+            existingReferenceCode: existingEvent.referenceCode,
+            incomingReferenceCode: event.referenceCode,
+            existingPayloadSha256: existingEvent.payloadSha256,
+            incomingPayloadSha256: event.payloadSha256,
+          },
+        });
+        return {
+          outcome: 'CONFLICTING_EVENT_PAYLOAD' as const,
+          replayed: true,
+          referenceCode: event.referenceCode,
+          reason:
+            'Duplicate webhook eventId received with a conflicting payload hash; rejected for integrity protection.',
+        };
+      }
+
       return {
         outcome: 'DUPLICATE_EVENT' as const,
         replayed: true,
@@ -1670,5 +1706,133 @@ export async function settleVerifiedPaymentEvent(
     referenceCode: result.referenceCode,
     creditsDzd: result.creditsDzd,
     planTier: result.planTier,
+  };
+}
+
+export const DEFAULT_STALE_PENDING_PAYMENT_MAX_AGE_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+/**
+ * Safely expires abandoned `PENDING` external payments and their linked `PENDING_PAYMENT`
+ * subscriptions older than `maxAgeMs`.
+ *
+ * - Never touches `COMPLETED`, `FAILED`, or `CANCELLED` payments.
+ * - Never modifies `ACTIVE` subscriptions or `student_profiles.credits_dzd` / `plan_tier`.
+ * - Locks rows per payment in the global lock order (`student_profiles` -> `payments` -> `subscriptions`)
+ *   so concurrent late webhook settlements never deadlock or corrupt state.
+ */
+export async function expireStalePendingPayments(options?: {
+  maxAgeMs?: number;
+  now?: Date;
+  batchLimit?: number;
+}): Promise<{
+  expiredPaymentCount: number;
+  expiredSubscriptionCount: number;
+  referenceCodes: string[];
+}> {
+  const now = options?.now ?? new Date();
+  const maxAgeMs = Math.max(60_000, options?.maxAgeMs ?? DEFAULT_STALE_PENDING_PAYMENT_MAX_AGE_MS);
+  const cutoff = new Date(now.getTime() - maxAgeMs);
+  const batchLimit = Math.max(1, Math.min(200, options?.batchLimit ?? 50));
+
+  const staleCandidates = await db
+    .select({
+      id: payments.id,
+      profileUid: payments.profileUid,
+      referenceCode: payments.referenceCode,
+    })
+    .from(payments)
+    .where(and(eq(payments.status, 'PENDING'), lte(payments.createdAt, cutoff)))
+    .limit(batchLimit);
+
+  let expiredPaymentCount = 0;
+  let expiredSubscriptionCount = 0;
+  const referenceCodes: string[] = [];
+
+  for (const candidate of staleCandidates) {
+    const expired = await db.transaction(async (tx) => {
+      // Global lock order: student_profiles -> payments -> subscriptions
+      await tx
+        .select({ profileUid: studentProfiles.profileUid })
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, candidate.profileUid))
+        .for('update');
+
+      const [lockedPayment] = await tx
+        .select()
+        .from(payments)
+        .where(
+          and(
+            eq(payments.id, candidate.id),
+            eq(payments.status, 'PENDING'),
+            lte(payments.createdAt, cutoff)
+          )
+        )
+        .for('update');
+
+      if (!lockedPayment) {
+        return { paymentExpired: false, subExpired: false };
+      }
+
+      assertValidPaymentTransition(lockedPayment.status, 'CANCELLED');
+
+      const [updatedPay] = await tx
+        .update(payments)
+        .set({
+          status: 'CANCELLED',
+          failureReason: `Expired automatically after remaining unsettled for more than ${Math.round(maxAgeMs / 60_000)} minutes.`,
+          updatedAt: now,
+        })
+        .where(and(eq(payments.id, lockedPayment.id), eq(payments.status, 'PENDING')))
+        .returning();
+
+      if (!updatedPay) {
+        return { paymentExpired: false, subExpired: false };
+      }
+
+      let subExpired = false;
+      if (lockedPayment.subscriptionId) {
+        const updatedSubs = await tx
+          .update(subscriptions)
+          .set({ status: 'EXPIRED', updatedAt: now })
+          .where(
+            and(
+              eq(subscriptions.id, lockedPayment.subscriptionId),
+              eq(subscriptions.status, 'PENDING_PAYMENT')
+            )
+          )
+          .returning({ id: subscriptions.id });
+        subExpired = updatedSubs.length > 0;
+      }
+
+      await tx.insert(auditLogs).values({
+        actorUid: lockedPayment.profileUid,
+        action: 'PAYMENT_STALE_PENDING_EXPIRED',
+        entityType: 'payment',
+        entityId: String(lockedPayment.id),
+        metadata: {
+          referenceCode: lockedPayment.referenceCode,
+          fromStatus: 'PENDING',
+          toStatus: 'CANCELLED',
+          subscriptionId: lockedPayment.subscriptionId,
+          subscriptionExpired: subExpired,
+        },
+      });
+
+      return { paymentExpired: true, subExpired, referenceCode: lockedPayment.referenceCode };
+    });
+
+    if (expired.paymentExpired && expired.referenceCode) {
+      expiredPaymentCount += 1;
+      referenceCodes.push(expired.referenceCode);
+      if (expired.subExpired) {
+        expiredSubscriptionCount += 1;
+      }
+    }
+  }
+
+  return {
+    expiredPaymentCount,
+    expiredSubscriptionCount,
+    referenceCodes,
   };
 }

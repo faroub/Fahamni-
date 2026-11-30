@@ -1,17 +1,8 @@
 import 'dotenv/config';
 import { execFileSync } from 'node:child_process';
-import fs from 'node:fs';
 import path from 'node:path';
 import { Pool } from 'pg';
-
-const MIGRATION_FILES = [
-  'migrations/0004_atomic_db_invariants.sql',
-  'migrations/0005_identity_rbac_hardening.sql',
-  'migrations/0006_practice_exam_grading_security.sql',
-  'migrations/0007_tutor_conversation_performance.sql',
-  'migrations/0008_learning_analytics_source_of_truth.sql',
-  'migrations/0009_infra_scheduler_leases.sql',
-];
+import { runDatabaseMigrations } from './migrate.ts';
 
 function resolveIsolatedTestDbName(): string {
   const fromEnv = (process.env.SQL_DB_NAME || '').trim();
@@ -118,29 +109,10 @@ function pushDrizzleSchema(testDbName: string): void {
 }
 
 async function applySqlMigrations(testDbName: string): Promise<void> {
-  const useAdmin = Boolean(process.env.SQL_ADMIN_USER);
-  const pool = createPgPool(testDbName, useAdmin);
-  try {
-    for (const relPath of MIGRATION_FILES) {
-      const fullPath = path.resolve(process.cwd(), relPath);
-      if (!fs.existsSync(fullPath)) {
-        throw new Error(`Missing migration file: ${relPath}`);
-      }
-      const sqlText = fs.readFileSync(fullPath, 'utf8');
-      await pool.query(sqlText);
-      console.log(`[qa-db-setup] Applied ${relPath} cleanly.`);
-    }
-
-    // Re-grant privileges on any newly created migration tables if adminUser != appUser
-    const appUser = (process.env.SQL_USER || '').trim();
-    const adminUser = (process.env.SQL_ADMIN_USER || appUser).trim();
-    if (appUser && /^[a-zA-Z0-9_]+$/.test(appUser) && adminUser !== appUser) {
-      await pool.query(`GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO "${appUser}"`);
-      await pool.query(`GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO "${appUser}"`);
-    }
-  } finally {
-    await pool.end();
-  }
+  await runDatabaseMigrations({
+    database: testDbName,
+    reapplyIdempotentSql: true,
+  });
 }
 
 async function seedDeterministicTaxonomy(testDbName: string): Promise<void> {

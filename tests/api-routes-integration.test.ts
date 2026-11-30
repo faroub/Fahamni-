@@ -1271,6 +1271,53 @@ async function main() {
       return 'Settled 2000 DZD webhook topup, activated STUDENT_PRO (500 DZD remaining), tested cancel & deactivation';
     });
 
+    // 9. Modular route registrars & centralized apiSchemas validation contract (PROMPT 7)
+    await runTest('API: Modular route registrars, centralized apiSchemas validation & structured 404 contracts', async () => {
+      const {
+        changeSubscriptionSchema,
+        detectPrivilegedProfileFields,
+        onboardingSchema,
+        profileUpdateSchema,
+      } = await import('../src/routes/apiSchemas.ts');
+
+      // 9a. Direct schema & privilege-escalation unit checks on extracted apiSchemas module
+      assert.deepEqual(
+        detectPrivilegedProfileFields({ fullName: 'Amine', role: 'ADMIN', creditsDzd: 99999 }),
+        ['role', 'creditsDzd']
+      );
+      assert.equal(onboardingSchema.safeParse({ fullName: 'A' }).success, false);
+      assert.equal(
+        profileUpdateSchema.safeParse({ fullName: 'Amine', unknownExtraField: true }).success,
+        false,
+        'profileUpdateSchema must enforce .strict() against unknown fields'
+      );
+      assert.equal(
+        changeSubscriptionSchema.safeParse({
+          planTier: 'PREMIUM',
+          billingCycle: 'MONTHLY',
+          paymentMethod: 'FREE_TIER',
+        }).success,
+        false,
+        'changeSubscriptionSchema must reject FREE_TIER payment method for paid plans'
+      );
+
+      // 9b. Unmatched /api/* routes return structured JSON 404 with API_ROUTE_NOT_FOUND & correlationId
+      const unknownRoute = await httpJson<{ error: string; code: string; correlationId?: string }>(
+        server!.baseUrl,
+        '/api/nonexistent/route-check',
+        { headers: studentHeaders }
+      );
+      assert.equal(unknownRoute.status, 404);
+      assert.equal(unknownRoute.data.code, 'API_ROUTE_NOT_FOUND');
+      assert.ok(
+        typeof unknownRoute.data.correlationId === 'string' &&
+          unknownRoute.data.correlationId.length > 0,
+        'Structured 404 must include correlationId'
+      );
+
+      return 'Verified extracted apiSchemas contracts and modular route 404 handling';
+    });
+
     console.log(`\nALL ${results.length} API INTEGRATION TESTS PASSED.`);
   } finally {
     if (server) {

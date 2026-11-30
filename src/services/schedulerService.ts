@@ -10,6 +10,53 @@ export const SCHEDULER_INSTANCE_ID = `fahamni-${os.hostname().slice(0, 32)}-${pr
   .toString('hex')}`;
 
 const activeInProcessJobs = new Set<string>();
+const activeInProcessPromises = new Set<Promise<unknown>>();
+
+export class SchedulerJobTimeoutError extends Error {
+  jobName: string;
+  maxExecutionMs: number;
+
+  constructor(jobName: string, maxExecutionMs: number) {
+    super(`Scheduled job "${jobName}" exceeded execution deadline (${maxExecutionMs}ms).`);
+    this.name = 'SchedulerJobTimeoutError';
+    this.jobName = jobName;
+    this.maxExecutionMs = maxExecutionMs;
+  }
+}
+
+export class SchedulerLeaseLostError extends Error {
+  jobName: string;
+  instanceId: string;
+
+  constructor(jobName: string, instanceId: string) {
+    super(`Scheduled job "${jobName}" lost distributed lease ownership for instance "${instanceId}".`);
+    this.name = 'SchedulerLeaseLostError';
+    this.jobName = jobName;
+    this.instanceId = instanceId;
+  }
+}
+
+export function getActiveSchedulerJobCount(): number {
+  return activeInProcessJobs.size;
+}
+
+export async function waitForActiveSchedulerJobs(timeoutMs = 5_000): Promise<boolean> {
+  if (activeInProcessPromises.size === 0) return true;
+  const pending = Array.from(activeInProcessPromises);
+  let timer: NodeJS.Timeout | null = null;
+  try {
+    const result = await Promise.race([
+      Promise.allSettled(pending).then(() => true),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), Math.max(50, timeoutMs));
+        timer.unref?.();
+      }),
+    ]);
+    return result;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 export async function tryAcquireDistributedLease(params: {
   jobName: string;
@@ -18,7 +65,7 @@ export async function tryAcquireDistributedLease(params: {
   now?: Date;
 }): Promise<boolean> {
   const now = params.now ?? new Date();
-  const leaseExpiresAt = new Date(now.getTime() + Math.max(5_000, params.leaseTtlMs));
+  const leaseExpiresAt = new Date(now.getTime() + Math.max(500, params.leaseTtlMs));
   const instanceId = params.instanceId ?? SCHEDULER_INSTANCE_ID;
 
   const acquiredRows = await db
@@ -49,6 +96,45 @@ export async function tryAcquireDistributedLease(params: {
   return acquiredRows.length > 0;
 }
 
+/**
+ * Extends an active distributed lease ONLY if `lockedBy` still matches `instanceId`.
+ * Returns `true` if the lease was renewed, or `false` if ownership was lost.
+ */
+export async function renewDistributedLease(params: {
+  jobName: string;
+  leaseTtlMs: number;
+  instanceId?: string;
+  now?: Date;
+}): Promise<boolean> {
+  const now = params.now ?? new Date();
+  const instanceId = params.instanceId ?? SCHEDULER_INSTANCE_ID;
+  const leaseExpiresAt = new Date(now.getTime() + Math.max(500, params.leaseTtlMs));
+
+  const renewedRows = await db
+    .update(schedulerLeases)
+    .set({
+      leaseExpiresAt,
+      updatedAt: now,
+    })
+    .where(and(eq(schedulerLeases.jobName, params.jobName), eq(schedulerLeases.lockedBy, instanceId)))
+    .returning({ jobName: schedulerLeases.jobName });
+
+  return renewedRows.length > 0;
+}
+
+export async function verifyDistributedLeaseOwnership(params: {
+  jobName: string;
+  instanceId?: string;
+}): Promise<boolean> {
+  const instanceId = params.instanceId ?? SCHEDULER_INSTANCE_ID;
+  const rows = await db
+    .select({ lockedBy: schedulerLeases.lockedBy })
+    .from(schedulerLeases)
+    .where(and(eq(schedulerLeases.jobName, params.jobName), eq(schedulerLeases.lockedBy, instanceId)))
+    .limit(1);
+  return rows.length > 0;
+}
+
 export async function finalizeDistributedLease(params: {
   jobName: string;
   instanceId?: string;
@@ -56,12 +142,12 @@ export async function finalizeDistributedLease(params: {
   status: 'SUCCEEDED' | 'FAILED';
   errorMessage?: string | null;
   now?: Date;
-}): Promise<void> {
+}): Promise<boolean> {
   const now = params.now ?? new Date();
   const instanceId = params.instanceId ?? SCHEDULER_INSTANCE_ID;
   const nextEligibleAt = new Date(now.getTime() + Math.max(0, params.cooldownMs));
 
-  await db
+  const updated = await db
     .update(schedulerLeases)
     .set({
       leaseExpiresAt: nextEligibleAt,
@@ -74,7 +160,16 @@ export async function finalizeDistributedLease(params: {
           : schedulerLeases.runCount,
       updatedAt: now,
     })
-    .where(and(eq(schedulerLeases.jobName, params.jobName), eq(schedulerLeases.lockedBy, instanceId)));
+    .where(and(eq(schedulerLeases.jobName, params.jobName), eq(schedulerLeases.lockedBy, instanceId)))
+    .returning({ jobName: schedulerLeases.jobName });
+
+  return updated.length > 0;
+}
+
+export interface SchedulerTaskContext {
+  signal: AbortSignal;
+  assertLeaseOwned: () => void;
+  getRenewCount: () => number;
 }
 
 /**
@@ -84,6 +179,10 @@ export async function finalizeDistributedLease(params: {
  * - In-process single-flight set guarantees local timer ticks never overlap.
  * - PostgreSQL atomic row lease (`scheduler_leases`) guarantees at most ONE
  *   replica executes the job during the lease/cooldown window.
+ * - Periodic lease heartbeat renewal prevents a longer-running job from having
+ *   its lease expire mid-flight while the worker is still healthy.
+ * - Hard execution deadline (`maxExecutionMs`) prevents hung jobs from holding
+ *   a lease indefinitely.
  */
 export async function runWithDistributedSchedulerLock<T>(
   options: {
@@ -91,9 +190,16 @@ export async function runWithDistributedSchedulerLock<T>(
     leaseTtlMs: number;
     cooldownMs: number;
     instanceId?: string;
+    heartbeatIntervalMs?: number;
+    maxExecutionMs?: number;
   },
-  taskFn: () => Promise<T>
-): Promise<{ executed: boolean; skippedReason?: 'IN_PROCESS_BUSY' | 'LEASE_HELD_BY_OTHER_REPLICA'; result?: T }> {
+  taskFn: (ctx: SchedulerTaskContext) => Promise<T>
+): Promise<{
+  executed: boolean;
+  skippedReason?: 'IN_PROCESS_BUSY' | 'LEASE_HELD_BY_OTHER_REPLICA';
+  renewCount?: number;
+  result?: T;
+}> {
   if (activeInProcessJobs.has(options.jobName)) {
     return { executed: false, skippedReason: 'IN_PROCESS_BUSY' };
   }
@@ -101,11 +207,20 @@ export async function runWithDistributedSchedulerLock<T>(
   activeInProcessJobs.add(options.jobName);
   const instanceId = options.instanceId ?? SCHEDULER_INSTANCE_ID;
   const startedAtMs = Date.now();
+  const effectiveLeaseTtlMs = Math.max(500, options.leaseTtlMs);
+  const heartbeatIntervalMs = Math.max(
+    100,
+    options.heartbeatIntervalMs ?? Math.floor(effectiveLeaseTtlMs / 3)
+  );
+  const maxExecutionMs = Math.max(
+    effectiveLeaseTtlMs,
+    options.maxExecutionMs ?? effectiveLeaseTtlMs * 4
+  );
 
-  try {
+  const executionPromise = (async () => {
     const acquired = await tryAcquireDistributedLease({
       jobName: options.jobName,
-      leaseTtlMs: options.leaseTtlMs,
+      leaseTtlMs: effectiveLeaseTtlMs,
       instanceId,
     });
 
@@ -115,23 +230,88 @@ export async function runWithDistributedSchedulerLock<T>(
         reason: 'LEASE_HELD_BY_OTHER_REPLICA',
         instanceId,
       });
-      return { executed: false, skippedReason: 'LEASE_HELD_BY_OTHER_REPLICA' };
+      return { executed: false as const, skippedReason: 'LEASE_HELD_BY_OTHER_REPLICA' as const };
     }
 
+    const abortController = new AbortController();
+    let leaseOwnershipLost = false;
+    let renewCount = 0;
+    let heartbeatInFlight = false;
+
+    const heartbeatTimer = setInterval(() => {
+      if (heartbeatInFlight || abortController.signal.aborted) return;
+      heartbeatInFlight = true;
+      void renewDistributedLease({
+        jobName: options.jobName,
+        leaseTtlMs: effectiveLeaseTtlMs,
+        instanceId,
+      })
+        .then((renewed) => {
+          if (renewed) {
+            renewCount += 1;
+          } else {
+            leaseOwnershipLost = true;
+            abortController.abort(new SchedulerLeaseLostError(options.jobName, instanceId));
+          }
+        })
+        .catch((err) => {
+          logger.warn('scheduler_lease_heartbeat_error', {
+            jobName: options.jobName,
+            instanceId,
+            error: err,
+          });
+        })
+        .finally(() => {
+          heartbeatInFlight = false;
+        });
+    }, heartbeatIntervalMs);
+    heartbeatTimer.unref?.();
+
+    let deadlineTimer: NodeJS.Timeout | null = null;
+    const deadlinePromise = new Promise<never>((_, reject) => {
+      deadlineTimer = setTimeout(() => {
+        const timeoutErr = new SchedulerJobTimeoutError(options.jobName, maxExecutionMs);
+        abortController.abort(timeoutErr);
+        reject(timeoutErr);
+      }, maxExecutionMs);
+      deadlineTimer.unref?.();
+    });
+
+    const ctx: SchedulerTaskContext = {
+      signal: abortController.signal,
+      assertLeaseOwned: () => {
+        if (leaseOwnershipLost) {
+          throw new SchedulerLeaseLostError(options.jobName, instanceId);
+        }
+      },
+      getRenewCount: () => renewCount,
+    };
+
     try {
-      const result = await taskFn();
-      await finalizeDistributedLease({
+      const result = await Promise.race([taskFn(ctx), deadlinePromise]);
+
+      if (leaseOwnershipLost) {
+        throw new SchedulerLeaseLostError(options.jobName, instanceId);
+      }
+
+      const finalized = await finalizeDistributedLease({
         jobName: options.jobName,
         instanceId,
         cooldownMs: options.cooldownMs,
         status: 'SUCCEEDED',
       });
+
+      if (!finalized) {
+        throw new SchedulerLeaseLostError(options.jobName, instanceId);
+      }
+
       logger.info('scheduler_job_completed', {
         jobName: options.jobName,
         instanceId,
         durationMs: Date.now() - startedAtMs,
+        renewCount,
       });
-      return { executed: true, result };
+      return { executed: true as const, renewCount, result };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       await finalizeDistributedLease({
@@ -145,11 +325,21 @@ export async function runWithDistributedSchedulerLock<T>(
         jobName: options.jobName,
         instanceId,
         durationMs: Date.now() - startedAtMs,
+        renewCount,
         error: err,
       });
       throw err;
+    } finally {
+      clearInterval(heartbeatTimer);
+      if (deadlineTimer) clearTimeout(deadlineTimer);
     }
+  })();
+
+  activeInProcessPromises.add(executionPromise);
+  try {
+    return await executionPromise;
   } finally {
+    activeInProcessPromises.delete(executionPromise);
     activeInProcessJobs.delete(options.jobName);
   }
 }

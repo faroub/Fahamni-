@@ -1111,6 +1111,209 @@ async function main() {
       return 'Goal rollback, 5x concurrent streak claim (+1 exact), idempotency, goal config sync, starter tasks & toggle rollback verified';
     });
 
+    // 8. Migration ledger (schema_migrations), checksum verification & domain CHECK constraints (PROMPT 6)
+    await runTest('8. Migration ledger idempotency, checksum tamper detection & domain CHECK constraints', async () => {
+      const {
+        MigrationChecksumMismatchError,
+        discoverMigrationFiles,
+        runDatabaseMigrations,
+      } = await import('../scripts/migrate.ts');
+      const { schemaMigrations, schedulerLeases } = await import('../src/db/schema.ts');
+
+      // 8a. Running runDatabaseMigrations twice is idempotent and records all discovered migrations in schema_migrations
+      const discovered = discoverMigrationFiles();
+      assert.ok(
+        discovered.length >= 7,
+        `Expected at least 7 SQL migrations (0004..0010), found ${discovered.length}`
+      );
+
+      const firstRun = await runDatabaseMigrations({ silent: true });
+      assert.equal(firstRun.totalDiscovered, discovered.length);
+
+      const secondRun = await runDatabaseMigrations({ silent: true });
+      assert.equal(secondRun.appliedCount, 0, 'Second run must apply 0 new migrations');
+      assert.equal(
+        secondRun.skippedCount,
+        discovered.length,
+        'Second run must skip all already-applied migrations after verifying SHA-256 checksums'
+      );
+
+      const ledgerRows = await db.select().from(schemaMigrations);
+      assert.equal(
+        ledgerRows.length,
+        discovered.length,
+        'schema_migrations ledger must contain one row per discovered migration'
+      );
+
+      // 8b. Simulated checksum mismatch in schema_migrations fails closed with MigrationChecksumMismatchError
+      const latestVersion = discovered[discovered.length - 1].version;
+      const originalChecksum = discovered[discovered.length - 1].checksumSha256;
+      await db
+        .update(schemaMigrations)
+        .set({ checksumSha256: '0'.repeat(64) })
+        .where(eq(schemaMigrations.version, latestVersion));
+
+      try {
+        await assert.rejects(
+          () => runDatabaseMigrations({ silent: true }),
+          (err: unknown) =>
+            err instanceof MigrationChecksumMismatchError && err.version === latestVersion,
+          'Tampered migration checksum must throw MigrationChecksumMismatchError'
+        );
+      } finally {
+        await db
+          .update(schemaMigrations)
+          .set({ checksumSha256: originalChecksum })
+          .where(eq(schemaMigrations.version, latestVersion));
+      }
+
+      // 8c. Verify PostgreSQL enforces all domain CHECK constraints added in 0010
+      const student = await createEphemeralUser();
+
+      const expectCheckConstraintViolation = async (
+        action: () => Promise<unknown>,
+        expectedConstraint: string
+      ) => {
+        await assert.rejects(
+          action,
+          (err: unknown) => {
+            const topMsg = err instanceof Error ? err.message : String(err);
+            const cause =
+              typeof err === 'object' && err !== null && 'cause' in err
+                ? (err as { cause?: { message?: string; constraint?: string; code?: string } }).cause
+                : undefined;
+            const combined = `${topMsg} ${cause?.message ?? ''} ${cause?.constraint ?? ''}`;
+            return (
+              cause?.constraint === expectedConstraint ||
+              new RegExp(expectedConstraint, 'i').test(combined)
+            );
+          },
+          `Expected PostgreSQL CHECK constraint "${expectedConstraint}" to reject invalid domain value`
+        );
+      };
+
+      // student_profiles_valid_plan_tier
+      await expectCheckConstraintViolation(
+        () =>
+          db
+            .update(studentProfiles)
+            .set({ planTier: 'GOLD_HACK' })
+            .where(eq(studentProfiles.profileUid, student.uid)),
+        'student_profiles_valid_plan_tier'
+      );
+
+      // documents_valid_visibility
+      await expectCheckConstraintViolation(
+        () =>
+          db.insert(documents).values({
+            storageKey: `invalid-vis-${crypto.randomUUID()}.pdf`,
+            originalFilename: 'invalid.pdf',
+            mimeType: 'application/pdf',
+            sizeBytes: 128,
+            sha256Checksum: 'a'.repeat(64),
+            uploadedByUid: student.uid,
+            visibility: 'WORLD_WRITABLE',
+          }),
+        'documents_valid_visibility'
+      );
+
+      // exams_valid_publication_status & exams_valid_verification_status
+      await expectCheckConstraintViolation(
+        () =>
+          db.insert(exams).values({
+            slug: `invalid-pub-${crypto.randomUUID()}`,
+            title: 'Invalid Pub Exam',
+            program: 'BAC',
+            year: 2026,
+            publicationStatus: 'UNLISTED',
+          }),
+        'exams_valid_publication_status'
+      );
+
+      await expectCheckConstraintViolation(
+        () =>
+          db.insert(exams).values({
+            slug: `invalid-ver-${crypto.randomUUID()}`,
+            title: 'Invalid Verification Exam',
+            program: 'BAC',
+            year: 2026,
+            verificationStatus: 'UNVERIFIED',
+          }),
+        'exams_valid_verification_status'
+      );
+
+      // subscriptions_valid_plan_tier & subscriptions_valid_billing_cycle
+      await expectCheckConstraintViolation(
+        () =>
+          db.insert(subscriptions).values({
+            profileUid: student.uid,
+            planTier: 'ENTERPRISE',
+            billingCycle: 'MONTHLY',
+            priceDzd: 1000,
+            status: 'PENDING_PAYMENT',
+          }),
+        'subscriptions_valid_plan_tier'
+      );
+
+      await expectCheckConstraintViolation(
+        () =>
+          db.insert(subscriptions).values({
+            profileUid: student.uid,
+            planTier: 'STUDENT_PRO',
+            billingCycle: 'WEEKLY',
+            priceDzd: 1000,
+            status: 'PENDING_PAYMENT',
+          }),
+        'subscriptions_valid_billing_cycle'
+      );
+
+      // payments_valid_currency
+      await expectCheckConstraintViolation(
+        () =>
+          db.insert(payments).values({
+            profileUid: student.uid,
+            paymentPurpose: 'WALLET_TOPUP',
+            amountDzd: 1000,
+            currency: 'USD',
+            provider: 'CIB',
+            externalProvider: 'CHARGILY_PAY',
+            referenceCode: `FAH-CURR-${crypto.randomUUID()}`,
+            status: 'PENDING',
+          }),
+        'payments_valid_currency'
+      );
+
+      // wallet_ledger_entries_valid_entry_type
+      await expectCheckConstraintViolation(
+        () =>
+          db.insert(walletLedgerEntries).values({
+            profileUid: student.uid,
+            entryType: 'FREE_MONEY',
+            deltaDzd: 500,
+            balanceBeforeDzd: 0,
+            balanceAfterDzd: 500,
+            currency: 'DZD',
+            referenceCode: `FAH-LEDGER-${crypto.randomUUID()}`,
+            idempotencyKey: `idem-ledger-${crypto.randomUUID()}`,
+          }),
+        'wallet_ledger_entries_valid_entry_type'
+      );
+
+      // scheduler_leases_valid_status
+      await expectCheckConstraintViolation(
+        () =>
+          db.insert(schedulerLeases).values({
+            jobName: `invalid-lease-${crypto.randomUUID()}`,
+            lockedBy: 'test-worker',
+            leaseExpiresAt: new Date(Date.now() + 60_000),
+            lastStatus: 'CRASHED_UNKNOWN',
+          }),
+        'scheduler_leases_valid_status'
+      );
+
+      return `Verified ${discovered.length} migrations in schema_migrations, SHA-256 tamper rejection, and 9 domain CHECK constraints`;
+    });
+
     console.log(`\nALL ${results.length}/${results.length} DATABASE ATOMICITY TESTS PASSED.`);
   } finally {
     await cleanupAllTestData();

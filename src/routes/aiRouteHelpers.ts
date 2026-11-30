@@ -1,0 +1,185 @@
+import type express from 'express';
+import { GoogleGenAI } from '@google/genai';
+import { isDatabaseTransientOrExhaustionError } from '../db/index.ts';
+import { TutorPersistenceError } from '../db/tutor.ts';
+import { getCorrelationId, logger } from '../lib/logger.ts';
+import type { AuthRequest } from '../middleware/auth.ts';
+import {
+  AiQuotaError,
+  AiQuotaExceededError,
+  AiRequestTimeoutError,
+} from '../services/aiQuotaService.ts';
+import {
+  AiAttachmentError,
+  AiConcurrencyError,
+  AiOutputValidationError,
+  AiPromptInjectionError,
+  AiRateLimitError,
+  extractClientIp,
+  recordAiSecurityEvent,
+  redactSensitiveErrorText,
+  toSafeAiErrorResponse,
+} from '../services/aiSecurityService.ts';
+import { AssessmentError } from '../services/gradingValidation.ts';
+
+export const MODEL_NAME = 'gemini-4-hydrogen';
+
+export interface GeminiModelsClient {
+  models: {
+    generateContent: (args: any) => Promise<{ text?: string }>;
+  };
+}
+
+export interface RouteDependencies {
+  requireAuth: express.RequestHandler;
+  optionalAuth: express.RequestHandler;
+  resolveAiClient: () => GeminiModelsClient;
+  aiClientOption?: GeminiModelsClient;
+}
+
+export function getAiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY is not configured in the server environment.');
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+export function extractAiIdempotencyKey(req: express.Request): string | undefined {
+  const headerVal = req.headers['idempotency-key'];
+  if (typeof headerVal === 'string' && headerVal.trim()) {
+    return headerVal.trim();
+  }
+  const bodyKey = (req.body as { idempotencyKey?: unknown } | undefined)?.idempotencyKey;
+  if (typeof bodyKey === 'string' && bodyKey.trim()) {
+    return bodyKey.trim();
+  }
+  return undefined;
+}
+
+export function setAiRateLimitHeaders(
+  res: express.Response,
+  rl: { user: { limit: number; remaining: number; resetsAtIso: string } }
+) {
+  res.setHeader('X-RateLimit-Limit', String(rl.user.limit));
+  res.setHeader('X-RateLimit-Remaining', String(rl.user.remaining));
+  res.setHeader('X-RateLimit-Reset', rl.user.resetsAtIso);
+}
+
+export function handleAiRouteError(
+  res: express.Response,
+  err: unknown,
+  _fallbackMessage: string,
+  context?: { req?: AuthRequest; endpoint?: string }
+) {
+  const endpoint = context?.endpoint ?? context?.req?.path ?? '/api/ai';
+  const uid = context?.req?.account?.uid ?? null;
+  const ip = context?.req ? extractClientIp(context.req) : undefined;
+
+  if (isDatabaseTransientOrExhaustionError(err)) {
+    const correlationId = getCorrelationId();
+    logger.error('ai_route_database_unavailable', {
+      endpoint,
+      uid,
+      error: err,
+    });
+    res.setHeader('Retry-After', '5');
+    return res.status(503).json({
+      error: 'Database service is temporarily busy. Please try again shortly.',
+      code: 'DATABASE_UNAVAILABLE',
+      ...(correlationId ? { correlationId } : {}),
+    });
+  }
+
+  if (err instanceof AssessmentError) {
+    return res.status(err.statusCode).json({
+      error: err.message,
+      code: err.code,
+    });
+  }
+
+  if (err instanceof TutorPersistenceError) {
+    return res.status(err.statusCode).json({
+      error: err.message,
+      code: err.code,
+    });
+  }
+
+  if (err instanceof AiPromptInjectionError) {
+    void recordAiSecurityEvent({
+      actorUid: uid,
+      action: 'AI_PROMPT_INJECTION_BLOCKED',
+      endpoint,
+      ip,
+      reason: 'Prompt injection pattern detected and blocked',
+      metadata: { matchedRules: err.matchedRules },
+    });
+  } else if (err instanceof AiAttachmentError) {
+    void recordAiSecurityEvent({
+      actorUid: uid,
+      action:
+        err.code === 'ATTACHMENT_MIME_MISMATCH'
+          ? 'AI_MIME_SPOOFING_BLOCKED'
+          : 'AI_ATTACHMENT_REJECTED',
+      endpoint,
+      ip,
+      reason: err.code,
+      metadata: err.metadata,
+    });
+  } else if (err instanceof AiConcurrencyError) {
+    void recordAiSecurityEvent({
+      actorUid: uid,
+      action: 'AI_CONCURRENCY_REJECTED',
+      endpoint,
+      ip,
+      reason: err.code,
+      metadata: err.metadata,
+    });
+  } else if (err instanceof AiOutputValidationError) {
+    void recordAiSecurityEvent({
+      actorUid: uid,
+      action: 'AI_INVALID_OUTPUT_DETECTED',
+      endpoint,
+      ip,
+      reason: 'AI response failed strict schema or numerical range validation',
+      metadata: err.metadata,
+    });
+  } else if (err instanceof AiRequestTimeoutError) {
+    void recordAiSecurityEvent({
+      actorUid: uid,
+      action: 'AI_PROVIDER_TIMEOUT',
+      endpoint,
+      ip,
+      reason: 'Gemini call exceeded server timeout',
+    });
+  } else if (
+    !(err instanceof AiQuotaExceededError) &&
+    !(err instanceof AiQuotaError) &&
+    !(err instanceof AiRateLimitError)
+  ) {
+    const safeInternalLog = redactSensitiveErrorText(
+      err instanceof Error ? err.message : String(err ?? 'Unknown AI error')
+    );
+    console.error(`[AI Route Error] ${endpoint}:`, safeInternalLog);
+    void recordAiSecurityEvent({
+      actorUid: uid,
+      action: 'AI_PROVIDER_ERROR',
+      endpoint,
+      ip,
+      reason: safeInternalLog.slice(0, 200),
+    });
+  }
+
+  const safeResponse = toSafeAiErrorResponse(err);
+  for (const [k, v] of Object.entries(safeResponse.headers)) {
+    res.setHeader(k, v);
+  }
+  return res.status(safeResponse.statusCode).json(safeResponse.body);
+}

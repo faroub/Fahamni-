@@ -682,7 +682,71 @@ async function main() {
       assert.ok(!auditJson.includes('198.51.100.77'), 'Raw IP should be hashed in audit metadata');
     });
 
-    console.log('\nALL 7 GEMINI ENDPOINT SECURITY HARDENING TESTS PASSED');
+    // TEST 8: Post-Gemini persistence failure inside executeWithAiQuota releases reservation without burning quota
+    await runTest('8. Post-Gemini database persistence failure releases AI quota reservation and allows clean retry', async () => {
+      const uid = await createTestUser();
+      const idemKey = `persist-fail-retry-${crypto.randomUUID()}`;
+
+      // 8a. First execution: Gemini succeeds, but the post-Gemini DB persistence step throws inside executeWithAiQuota.run
+      await assert.rejects(
+        () =>
+          executeWithAiQuota({
+            uid,
+            endpoint: '/api/tutor/solve',
+            idempotencyKey: idemKey,
+            requestPayloadForHash: { message: 'Solve derivative of x^2' },
+            run: async () => {
+              // Simulate Gemini success followed by DB persistence failure before return
+              const parsed = parseAndValidateAiJson(
+                JSON.stringify({
+                  intro: 'Calculons la dérivée de $f(x) = x^2$.',
+                  expressionLatex: "f'(x) = 2x",
+                  steps: [
+                    {
+                      title: 'Formule de dérivation',
+                      badge: '1.0 pt',
+                      explanation: 'On applique $(x^n)\\prime = n x^{n-1}$.',
+                      formulaLatex: "f'(x) = 2x",
+                    },
+                  ],
+                  geometricNote: 'Tangente de pente 2x.',
+                  trapWarning: 'Attention au signe.',
+                  followUpPrompt: 'Essayez avec $x^3$.',
+                }),
+                tutorSolveOutputSchema,
+                { endpoint: '/api/tutor/solve' }
+              );
+              if (parsed.intro) {
+                throw new Error('SIMULATED_POST_GEMINI_DB_PERSISTENCE_ERROR');
+              }
+              return { data: parsed, tokenEstimate: 42 };
+            },
+          }),
+        /SIMULATED_POST_GEMINI_DB_PERSISTENCE_ERROR/
+      );
+
+      // Verify zero quota was consumed and zero reservations remain stuck in flight
+      const usageAfterPersistFail = await getCentralizedDailyAiUsage(uid);
+      assert.equal(usageAfterPersistFail.consumedToday, 0, 'Persistence failure must not consume daily AI quota');
+      assert.equal(usageAfterPersistFail.reservedInFlight, 0, 'Persistence failure must release reserved slot');
+
+      // 8b. Retry with the exact same Idempotency-Key now succeeds and consumes exactly 1 quota unit
+      const retryRes = await executeWithAiQuota({
+        uid,
+        endpoint: '/api/tutor/solve',
+        idempotencyKey: idemKey,
+        requestPayloadForHash: { message: 'Solve derivative of x^2' },
+        run: async () => ({
+          data: { intro: 'Resolved cleanly on retry', persisted: { conversationId: 1 } },
+          tokenEstimate: 42,
+        }),
+      });
+      assert.equal(retryRes.idempotentReplay, false);
+      assert.equal(retryRes.usage.consumedToday, 1);
+      assert.equal(retryRes.usage.reservedInFlight, 0);
+    });
+
+    console.log('\nALL 8 GEMINI ENDPOINT SECURITY HARDENING TESTS PASSED');
   } finally {
     await cleanupTestArtifacts();
   }

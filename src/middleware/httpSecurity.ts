@@ -302,6 +302,98 @@ export function registerUnmatchedApiAndProductionStaticRoutes(
   });
 }
 
+export interface InFlightRequestTracker {
+  middleware: (req: Request, res: Response, next: NextFunction) => void;
+  getActiveCount: () => number;
+  waitForDrain: (timeoutMs?: number) => Promise<boolean>;
+}
+
+/**
+ * Tracks active in-flight HTTP requests (excluding long-lived SSE streams and health probes)
+ * so graceful shutdown can await in-flight database/AI requests before closing the DB pool.
+ */
+export function createInFlightRequestTracker(options?: {
+  isDraining?: () => boolean;
+}): InFlightRequestTracker {
+  let activeCount = 0;
+  const drainWaiters = new Set<() => void>();
+
+  const notifyIfDrained = () => {
+    if (activeCount <= 0) {
+      activeCount = 0;
+      for (const resolve of drainWaiters) {
+        resolve();
+      }
+      drainWaiters.clear();
+    }
+  };
+
+  const isExcludedPath = (reqPath: string): boolean =>
+    reqPath === '/api/health' ||
+    reqPath === '/healthz' ||
+    reqPath === '/api/ready' ||
+    reqPath === '/api/health/ready' ||
+    reqPath === '/readyz' ||
+    reqPath === '/api/dashboard/daily-goal/stream';
+
+  const middleware = (req: Request, res: Response, next: NextFunction): void => {
+    if (isExcludedPath(req.path)) {
+      return next();
+    }
+
+    if (options?.isDraining?.() && req.path.startsWith('/api/')) {
+      const correlationId = getCorrelationId();
+      res.setHeader('Retry-After', '5');
+      res.setHeader('Connection', 'close');
+      res.status(503).json({
+        error: 'Server is draining for maintenance. Please retry shortly.',
+        code: 'SERVER_DRAINING',
+        ...(correlationId ? { correlationId } : {}),
+      });
+      return;
+    }
+
+    activeCount += 1;
+    let settled = false;
+    const onComplete = () => {
+      if (settled) return;
+      settled = true;
+      res.removeListener('finish', onComplete);
+      res.removeListener('close', onComplete);
+      activeCount = Math.max(0, activeCount - 1);
+      notifyIfDrained();
+    };
+
+    res.on('finish', onComplete);
+    res.on('close', onComplete);
+    next();
+  };
+
+  const waitForDrain = async (timeoutMs = 8_000): Promise<boolean> => {
+    if (activeCount <= 0) return true;
+    return new Promise<boolean>((resolve) => {
+      let timer: NodeJS.Timeout | null = null;
+      const onDrained = () => {
+        if (timer) clearTimeout(timer);
+        drainWaiters.delete(onDrained);
+        resolve(true);
+      };
+      drainWaiters.add(onDrained);
+      timer = setTimeout(() => {
+        drainWaiters.delete(onDrained);
+        resolve(activeCount <= 0);
+      }, Math.max(50, timeoutMs));
+      timer.unref?.();
+    });
+  };
+
+  return {
+    middleware,
+    getActiveCount: () => activeCount,
+    waitForDrain,
+  };
+}
+
 export function createGlobalErrorHandler() {
   return function globalErrorHandler(
     err: unknown,

@@ -92,6 +92,10 @@ export const studentProfiles = pgTable(
     check('student_profiles_credits_non_negative', sql`${table.creditsDzd} >= 0`),
     check('student_profiles_streak_non_negative', sql`${table.studyStreakDays} >= 0`),
     check('student_profiles_daily_goal_positive', sql`${table.dailyGoalMinutes} > 0`),
+    check(
+      'student_profiles_valid_plan_tier',
+      sql`${table.planTier} IN ('FREE', 'STUDENT_PRO', 'PREMIUM')`
+    ),
   ]
 );
 
@@ -210,6 +214,10 @@ export const documents = pgTable(
       .on(table.uploadedByUid, table.idempotencyKey)
       .where(sql`${table.idempotencyKey} IS NOT NULL`),
     check('documents_size_positive', sql`${table.sizeBytes} > 0`),
+    check(
+      'documents_valid_visibility',
+      sql`${table.visibility} IN ('PUBLIC', 'AUTHENTICATED', 'PRIVATE')`
+    ),
   ]
 );
 
@@ -254,6 +262,14 @@ export const exams = pgTable(
     index('exams_branch_idx').on(table.branchId),
     index('exams_university_idx').on(table.universityId),
     index('exams_publication_idx').on(table.publicationStatus),
+    check(
+      'exams_valid_publication_status',
+      sql`${table.publicationStatus} IN ('PUBLISHED', 'DRAFT', 'ARCHIVED')`
+    ),
+    check(
+      'exams_valid_verification_status',
+      sql`${table.verificationStatus} IN ('VERIFIED', 'PENDING', 'AI_ASSISTED')`
+    ),
   ]
 );
 
@@ -761,6 +777,14 @@ export const subscriptions = pgTable(
       'subscriptions_valid_status',
       sql`${table.status} IN ('PENDING_PAYMENT', 'ACTIVE', 'CANCELLED', 'EXPIRED', 'FAILED')`
     ),
+    check(
+      'subscriptions_valid_plan_tier',
+      sql`${table.planTier} IN ('FREE', 'STUDENT_PRO', 'PREMIUM')`
+    ),
+    check(
+      'subscriptions_valid_billing_cycle',
+      sql`${table.billingCycle} IN ('MONTHLY', 'YEARLY')`
+    ),
   ]
 );
 
@@ -814,6 +838,7 @@ export const payments = pgTable(
       'payments_valid_purpose',
       sql`${table.paymentPurpose} IN ('SUBSCRIPTION', 'WALLET_TOPUP')`
     ),
+    check('payments_valid_currency', sql`${table.currency} = 'DZD'`),
   ]
 );
 
@@ -844,6 +869,10 @@ export const walletLedgerEntries = pgTable(
     check(
       'wallet_ledger_math_consistent',
       sql`${table.balanceBeforeDzd} + ${table.deltaDzd} = ${table.balanceAfterDzd}`
+    ),
+    check(
+      'wallet_ledger_entries_valid_entry_type',
+      sql`${table.entryType} IN ('TOPUP_CREDIT', 'SUBSCRIPTION_DEBIT', 'REFUND_CREDIT', 'ADJUSTMENT', 'ADMIN_ADJUSTMENT')`
     ),
   ]
 );
@@ -1022,7 +1051,28 @@ export const schedulerLeases = pgTable(
     runCount: integer('run_count').notNull().default(0),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index('scheduler_leases_expires_idx').on(table.leaseExpiresAt)]
+  (table) => [
+    index('scheduler_leases_expires_idx').on(table.leaseExpiresAt),
+    check(
+      'scheduler_leases_valid_status',
+      sql`${table.lastStatus} IN ('IDLE', 'RUNNING', 'SUCCEEDED', 'FAILED')`
+    ),
+  ]
+);
+
+export const schemaMigrations = pgTable(
+  'schema_migrations',
+  {
+    version: text('version').primaryKey(),
+    filename: text('filename').notNull().unique(),
+    checksumSha256: text('checksum_sha256').notNull(),
+    executionMs: integer('execution_ms').notNull().default(0),
+    appliedAt: timestamp('applied_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('schema_migrations_applied_at_idx').on(table.appliedAt.desc()),
+    check('schema_migrations_execution_ms_non_negative', sql`${table.executionMs} >= 0`),
+  ]
 );
 
 // ============================================================================

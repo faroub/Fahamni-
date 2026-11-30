@@ -128,12 +128,19 @@ export function getPaymentProviderStatus(): PaymentProviderStatus {
   };
 }
 
+export const EXTERNAL_CHECKOUT_TIMEOUT_MS = 10_000;
+
 /**
  * Initiates a hosted checkout session ONLY when genuine Chargily Pay credentials
  * are configured in process.env. Never simulates checkout approval or payment settlement.
+ * Enforces a hard outbound HTTP timeout so a stalled payment gateway never hangs requests.
  */
 export async function createExternalCheckoutSession(
-  input: ExternalCheckoutInput
+  input: ExternalCheckoutInput,
+  options?: {
+    timeoutMs?: number;
+    fetchImpl?: typeof fetch;
+  }
 ): Promise<ExternalCheckoutResult> {
   const status = getPaymentProviderStatus();
 
@@ -152,12 +159,20 @@ export async function createExternalCheckoutSession(
   const apiKey = process.env.CHARGILY_API_KEY!.trim();
   const appUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
   const endpoint = CHARGILY_ENDPOINTS[status.mode === 'test' ? 'test' : 'live'];
+  const timeoutMs = Math.max(50, Math.min(30_000, options?.timeoutMs ?? EXTERNAL_CHECKOUT_TIMEOUT_MS));
+  const fetchFn = options?.fetchImpl ?? fetch;
 
   const chargilyMethod = input.paymentMethod === 'CIB' ? 'cib' : 'edahabia';
+  const abortController = new AbortController();
+  const timeoutTimer = setTimeout(() => {
+    abortController.abort(new Error(`EXTERNAL_CHECKOUT_TIMEOUT_${timeoutMs}MS`));
+  }, timeoutMs);
+  timeoutTimer.unref?.();
 
   try {
-    const response = await fetch(endpoint, {
+    const response = await fetchFn(endpoint, {
       method: 'POST',
+      signal: abortController.signal,
       headers: {
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
@@ -204,13 +219,25 @@ export async function createExternalCheckoutSession(
       checkoutUrl,
     };
   } catch (err) {
+    const isAbortOrTimeout =
+      abortController.signal.aborted ||
+      (err instanceof Error &&
+        (err.name === 'AbortError' ||
+          err.name === 'TimeoutError' ||
+          err.message.includes('EXTERNAL_CHECKOUT_TIMEOUT')));
     return {
       configured: true,
       externalProvider: 'CHARGILY_PAY',
       checkoutId: null,
       checkoutUrl: null,
-      error: err instanceof Error ? err.message : 'Unable to reach external payment gateway.',
+      error: isAbortOrTimeout
+        ? `External payment gateway timed out after ${timeoutMs}ms. Payment remains pending.`
+        : err instanceof Error
+          ? err.message
+          : 'Unable to reach external payment gateway.',
     };
+  } finally {
+    clearTimeout(timeoutTimer);
   }
 }
 

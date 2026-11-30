@@ -14,6 +14,7 @@ import {
 } from '../src/db/schema.ts';
 import {
   cancelPendingPayment,
+  expireStalePendingPayments,
   FinancialError,
   initiateWalletTopUp,
   requestSubscriptionPlanChange,
@@ -22,6 +23,7 @@ import {
 import {
   computeChargilyWebhookSignature,
   computeTimestampedWebhookSignature,
+  createExternalCheckoutSession,
   verifyAndParsePaymentWebhook,
 } from '../src/services/paymentGateway.ts';
 
@@ -754,6 +756,179 @@ async function main() {
       assert.equal(profileAfterRetry.creditsDzd, 3000);
 
       return 'Simulated mid-tx DB failure rolled back payment/balance/ledger/webhook event 100%; clean provider retry then settled +2000 DZD (1000->3000)';
+    });
+
+    // ------------------------------------------------------------------
+    // 9. Outbound checkout timeout, conflicting duplicate webhook eventId & stale pending payment expiration
+    // ------------------------------------------------------------------
+    await runTest('9. Outbound checkout timeout, conflicting duplicate webhook eventId & stale pending payment expiration', async () => {
+      const uid = await createEphemeralStudent(1000);
+      createdUids.push(uid);
+
+      // 9a. Outbound Chargily checkout timeout aborts hung fetch within bounded timeout
+      process.env.CHARGILY_API_KEY = 'test_pk_chargily_key_value_123456';
+      process.env.CHARGILY_WEBHOOK_SECRET = 'test_wh_chargily_secret_value_123456';
+
+      const hungCheckoutRes = await createExternalCheckoutSession(
+        {
+          referenceCode: `FAH-TIMEOUT-${crypto.randomUUID()}`,
+          profileUid: uid,
+          paymentPurpose: 'WALLET_TOPUP',
+          amountDzd: 1000,
+          paymentMethod: 'EDAHABIA',
+          description: 'Timeout test checkout',
+        },
+        {
+          timeoutMs: 120,
+          fetchImpl: ((_url: unknown, init?: RequestInit) =>
+            new Promise<Response>((_resolve, reject) => {
+              init?.signal?.addEventListener('abort', () => {
+                reject(init.signal?.reason ?? new Error('Aborted'));
+              });
+            })) as typeof fetch,
+        }
+      );
+
+      assert.equal(hungCheckoutRes.configured, true);
+      assert.equal(hungCheckoutRes.checkoutId, null);
+      assert.equal(hungCheckoutRes.checkoutUrl, null);
+      assert.ok(
+        hungCheckoutRes.error?.includes('timed out after 120ms'),
+        `Expected timeout error message, got: ${hungCheckoutRes.error}`
+      );
+
+      delete process.env.CHARGILY_API_KEY;
+      const chargilySecret = process.env.CHARGILY_WEBHOOK_SECRET!;
+
+      // 9b. Conflicting webhook payload on duplicate (provider, eventId) is detected & audited
+      const topUp = await initiateWalletTopUp({
+        uid,
+        amountDzd: 1000,
+        paymentMethod: 'EDAHABIA',
+      });
+      const refCode = topUp.payment.referenceCode;
+      const sharedEventId = `chg-conflict-${crypto.randomUUID()}`;
+
+      const payloadOriginal = JSON.stringify({
+        id: sharedEventId,
+        type: 'checkout.paid',
+        data: {
+          id: `chk_orig_${crypto.randomBytes(6).toString('hex')}`,
+          amount: 1000,
+          currency: 'dzd',
+          status: 'paid',
+          metadata: {
+            referenceCode: refCode,
+            customerUid: uid,
+          },
+        },
+      });
+      const verifiedOrig = verifyAndParsePaymentWebhook({
+        rawBody: Buffer.from(payloadOriginal),
+        headers: {
+          signature: computeChargilyWebhookSignature(payloadOriginal, chargilySecret),
+        },
+      });
+      assert.equal(verifiedOrig.ok, true);
+      if (!verifiedOrig.ok) throw new Error('Expected valid original webhook');
+
+      const settledOrig = await settleVerifiedPaymentEvent(verifiedOrig.event);
+      assert.equal(settledOrig.outcome, 'SETTLED');
+      assert.equal(settledOrig.creditsDzd, 2000);
+
+      // Re-send the exact same eventId with a DIFFERENT payload (different checkout id / failure reason)
+      const payloadMutated = JSON.stringify({
+        id: sharedEventId,
+        type: 'checkout.failed',
+        data: {
+          id: `chk_mutated_${crypto.randomBytes(6).toString('hex')}`,
+          amount: 1000,
+          currency: 'dzd',
+          status: 'failed',
+          failure_reason: 'Mutated conflicting payload on same eventId',
+          metadata: {
+            referenceCode: refCode,
+            customerUid: uid,
+          },
+        },
+      });
+      const verifiedMutated = verifyAndParsePaymentWebhook({
+        rawBody: Buffer.from(payloadMutated),
+        headers: {
+          signature: computeChargilyWebhookSignature(payloadMutated, chargilySecret),
+        },
+      });
+      assert.equal(verifiedMutated.ok, true);
+      if (!verifiedMutated.ok) throw new Error('Expected valid mutated webhook');
+
+      const conflictOutcome = await settleVerifiedPaymentEvent(verifiedMutated.event);
+      assert.equal(conflictOutcome.outcome, 'CONFLICTING_EVENT_PAYLOAD');
+      assert.equal(conflictOutcome.replayed, true);
+
+      const conflictAudits = await db
+        .select()
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.entityId, sharedEventId),
+            eq(auditLogs.action, 'WEBHOOK_EVENT_PAYLOAD_CONFLICT')
+          )
+        );
+      assert.equal(conflictAudits.length, 1, 'Conflicting webhook eventId payload must be audited');
+
+      // 9c. Stale pending payment expiration transitions abandoned PENDING payment -> CANCELLED and PENDING_PAYMENT sub -> EXPIRED
+      delete process.env.CHARGILY_WEBHOOK_SECRET;
+      const staleSubReq = await requestSubscriptionPlanChange({
+        uid,
+        planTier: 'PREMIUM',
+        billingCycle: 'MONTHLY',
+        paymentMethod: 'CIB',
+        idempotencyKey: `stale-sub-${crypto.randomUUID()}`,
+      });
+      const stalePayId = staleSubReq.payment!.id;
+      const staleSubId = staleSubReq.subscription!.id;
+      const staleRef = staleSubReq.payment!.referenceCode;
+
+      // Backdate createdAt by 48 hours so it qualifies as stale (> 24 hours)
+      const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
+      await db
+        .update(payments)
+        .set({ createdAt: twoDaysAgo })
+        .where(eq(payments.id, stalePayId));
+
+      const expirySweep = await expireStalePendingPayments({
+        maxAgeMs: 24 * 60 * 60 * 1000,
+      });
+      assert.ok(expirySweep.expiredPaymentCount >= 1);
+      assert.ok(expirySweep.referenceCodes.includes(staleRef));
+
+      const [expiredPayRow] = await db
+        .select()
+        .from(payments)
+        .where(eq(payments.id, stalePayId));
+      assert.equal(expiredPayRow.status, 'CANCELLED');
+
+      const [expiredSubRow] = await db
+        .select()
+        .from(subscriptions)
+        .where(eq(subscriptions.id, staleSubId));
+      assert.equal(expiredSubRow.status, 'EXPIRED');
+
+      // Verify already-settled payment and student's 2000 DZD wallet balance were untouched
+      const [settledPayRow] = await db
+        .select()
+        .from(payments)
+        .where(eq(payments.referenceCode, refCode));
+      assert.equal(settledPayRow.status, 'COMPLETED');
+
+      const [profileAfterSweep] = await db
+        .select()
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, uid));
+      assert.equal(profileAfterSweep.creditsDzd, 2000);
+      assert.equal(profileAfterSweep.planTier, 'FREE');
+
+      return 'Checkout fetch timeout (120ms), conflicting duplicate eventId payload (CONFLICTING_EVENT_PAYLOAD + audited) & stale PENDING payment expiration verified';
     });
 
     console.log(`\nALL ${results.length} FINANCIAL SECURITY TESTS PASSED.`);
