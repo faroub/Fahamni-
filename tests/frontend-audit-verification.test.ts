@@ -178,6 +178,23 @@ async function main() {
     }
   });
 
+  await runTest('App.tsx enforces React.lazy + Suspense route code splitting and vite.config.ts uses ESM rootDir', () => {
+    const appSrc = readSrc('src/App.tsx');
+    assert.ok(/lazy\(\(\)\s*=>\s*import\(/.test(appSrc), 'App.tsx must lazy-load secondary views via React.lazy');
+    assert.ok(appSrc.includes('<Suspense'), 'App.tsx must wrap lazy views in <Suspense>');
+    assert.ok(
+      appSrc.includes('role="status"') && appSrc.includes('aria-live="polite"'),
+      'Lazy view loading fallback must expose accessible status attributes'
+    );
+
+    const viteSrc = readSrc('vite.config.ts');
+    assert.equal(viteSrc.includes('__dirname'), false, 'vite.config.ts must not use CJS __dirname in ESM context');
+    assert.ok(
+      viteSrc.includes('import.meta.dirname') || viteSrc.includes('fileURLToPath(import.meta.url)'),
+      'vite.config.ts must use ESM import.meta.dirname / fileURLToPath(import.meta.url)'
+    );
+  });
+
   console.log(`\nAll ${passed} frontend audit verification tests passed.`);
 }
 

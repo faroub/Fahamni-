@@ -609,6 +609,111 @@ async function main() {
     return 'Verified ProfileSettingsView save error feedback & billing tab error state';
   });
 
+  await runComponentTest('UI 11 — ExamArchiveView catalog fetch, program filter & paper open callback', async () => {
+    const { ExamArchiveView } = await import('../src/views/ExamArchiveView.tsx');
+    let openedPaper: { slug: string; mode: string } | null = null;
+
+    await withMockFetch(
+      async (input) => {
+        const url = String(input);
+        if (url.startsWith('/api/taxonomy')) {
+          return new Response(
+            JSON.stringify({
+              educationLevels: [{ id: 1, code: 'BAC', name: 'Baccalauréat', arabicName: 'بكالوريا' }],
+              academicYears: [{ id: 1, levelId: 1, code: '3AS', label: '3AS' }],
+              branches: [
+                {
+                  id: 1,
+                  levelId: 1,
+                  code: 'SE',
+                  name: 'Sciences Expérimentales',
+                  arabicName: 'علوم تجريبية',
+                },
+              ],
+              subjects: [
+                {
+                  id: 1,
+                  code: 'MATH',
+                  name: 'Mathématiques',
+                  arabicName: 'الرياضيات',
+                  coefficient: 5,
+                },
+              ],
+              universities: [],
+              faculties: [],
+              departments: [],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (url.startsWith('/api/exams')) {
+          return new Response(
+            JSON.stringify({
+              exams: [
+                {
+                  id: 101,
+                  slug: 'bac-2024-math-se-test',
+                  title: 'BAC 2024 — Mathématiques (Sujet 1)',
+                  arabicTitle: 'بكالوريا 2024 — الرياضيات',
+                  program: 'BAC',
+                  year: 2024,
+                  sessionLabel: 'Session Juin 2024',
+                  subjectId: 1,
+                  subjectName: 'Mathématiques',
+                  subjectArabicName: 'الرياضيات',
+                  branchId: 1,
+                  branchName: 'Sciences Expérimentales',
+                  universityId: null,
+                  universityName: null,
+                  facultyId: null,
+                  facultyName: null,
+                  departmentId: null,
+                  departmentName: null,
+                  specialty: '',
+                  semester: '',
+                  coeff: 5,
+                  durationMinutes: 210,
+                  difficultyScore: 4,
+                  difficultyLabel: 'Élevé',
+                  topics: ['Suites', 'Intégrales'],
+                  source: 'ONEC',
+                  verificationStatus: 'VERIFIED',
+                  publicationStatus: 'PUBLISHED',
+                  viewCount: 120,
+                  downloadCount: 45,
+                  hasOfficialSolution: true,
+                  hasAiSolution: true,
+                  isFavorite: false,
+                  isBookmarked: false,
+                  isMastered: false,
+                },
+              ],
+              pagination: { total: 1, page: 1, pageSize: 20, totalPages: 1 },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      },
+      async () => {
+        render(
+          React.createElement(ExamArchiveView, {
+            masteredPaperIds: [],
+            onOpenExam: (slug, mode) => {
+              openedPaper = { slug, mode };
+            },
+          })
+        );
+
+        await screen.findByText('BAC 2024 — Mathématiques (Sujet 1)');
+        const splitBtn = screen.getByRole('button', { name: /Solve with AI/i });
+        fireEvent.click(splitBtn);
+        assert.deepEqual(openedPaper, { slug: 'bac-2024-math-se-test', mode: 'split' });
+      }
+    );
+    return 'Verified ExamArchiveView taxonomy & exam catalog render and Solve-with-AI open callback';
+  });
+
   console.log(`\nALL ${results.length} FRONTEND COMPONENT TESTS PASSED.`);
 }
 

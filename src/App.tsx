@@ -1,23 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Loader2 } from 'lucide-react';
 import { AuthProvider, accountToStudentProfile, useAuth } from './context/AuthContext';
 import { AuthGateView } from './components/AuthGateView';
 import { OnboardingView } from './components/OnboardingView';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
-import { SubscriptionModal } from './components/SubscriptionModal';
 import { DashboardView } from './views/DashboardView';
-import { AITutorView, PendingTutorRequest } from './views/AITutorView';
-import { ExamArchiveView } from './views/ExamArchiveView';
-import { SideBySideViewerView } from './views/SideBySideViewerView';
-import { PracticeCenterView } from './views/PracticeCenterView';
-import { WilayaSimulatorModal } from './views/WilayaSimulatorModal';
-import { ActiveExamSessionView } from './views/ActiveExamSessionView';
-import { LearningRoadmapView } from './views/LearningRoadmapView';
-import { ProgressAnalyticsView } from './views/ProgressAnalyticsView';
-import { AchievementsView } from './views/AchievementsView';
-import { ProfileSettingsView } from './views/ProfileSettingsView';
-import { AdminDashboardView } from './views/AdminDashboardView';
+import type { PendingTutorRequest } from './views/AITutorView';
 import { EXAM_ARCHIVE_PAPERS } from './data/curriculumData';
 import { apiFetch, parseApiJson } from './lib/api';
 import { subscribeStudyProgressUpdated } from './lib/studyProgressEvents';
@@ -27,6 +16,43 @@ import {
   StudentProfile,
   UiLang,
 } from './types';
+
+const AITutorView = lazy(() =>
+  import('./views/AITutorView').then((m) => ({ default: m.AITutorView }))
+);
+const ExamArchiveView = lazy(() =>
+  import('./views/ExamArchiveView').then((m) => ({ default: m.ExamArchiveView }))
+);
+const SideBySideViewerView = lazy(() =>
+  import('./views/SideBySideViewerView').then((m) => ({ default: m.SideBySideViewerView }))
+);
+const PracticeCenterView = lazy(() =>
+  import('./views/PracticeCenterView').then((m) => ({ default: m.PracticeCenterView }))
+);
+const WilayaSimulatorModal = lazy(() =>
+  import('./views/WilayaSimulatorModal').then((m) => ({ default: m.WilayaSimulatorModal }))
+);
+const ActiveExamSessionView = lazy(() =>
+  import('./views/ActiveExamSessionView').then((m) => ({ default: m.ActiveExamSessionView }))
+);
+const LearningRoadmapView = lazy(() =>
+  import('./views/LearningRoadmapView').then((m) => ({ default: m.LearningRoadmapView }))
+);
+const ProgressAnalyticsView = lazy(() =>
+  import('./views/ProgressAnalyticsView').then((m) => ({ default: m.ProgressAnalyticsView }))
+);
+const AchievementsView = lazy(() =>
+  import('./views/AchievementsView').then((m) => ({ default: m.AchievementsView }))
+);
+const ProfileSettingsView = lazy(() =>
+  import('./views/ProfileSettingsView').then((m) => ({ default: m.ProfileSettingsView }))
+);
+const AdminDashboardView = lazy(() =>
+  import('./views/AdminDashboardView').then((m) => ({ default: m.AdminDashboardView }))
+);
+const SubscriptionModal = lazy(() =>
+  import('./components/SubscriptionModal').then((m) => ({ default: m.SubscriptionModal }))
+);
 
 function FahamniWorkspace() {
   const {
@@ -262,140 +288,165 @@ function FahamniWorkspace() {
             />
           )}
 
-          {activePage === 'ai-tutor' && (
-            <AITutorView
-              profile={profile}
-              pendingRequest={pendingTutorRequest}
-              onConsumePendingRequest={() => setPendingTutorRequest(null)}
-              onOpenExamArchive={() => handleNavigate('exam-archive')}
-              onOpenUpgrade={() => setUpgradeModalOpen(true)}
-            />
-          )}
-
-          {activePage === 'exam-archive' && (
-            <ExamArchiveView
-              onOpenExam={handleOpenExam}
-              masteredPaperIds={masteredPaperIds}
-            />
-          )}
-
-          {activePage === 'pdf-viewer' && (
-            <SideBySideViewerView
-              paperId={selectedPaperId}
-              initialMode={viewerInitialMode}
-              isMastered={masteredPaperIds.includes(selectedPaperId)}
-              isAdmin={account.role === 'ADMIN'}
-              onToggleMastered={handleToggleMastered}
-              onBackToArchive={() => handleNavigate('exam-archive')}
-              onSelectRelatedExam={(slug) => handleOpenExam(slug, 'split')}
-              onOpenSimulatorForSubject={(subj) => {
-                setSimulatorInitialSubject(subj);
-                setSimulatorModalOpen(true);
-              }}
-            />
-          )}
-
-          {activePage === 'practice-center' && (
-            <PracticeCenterView
-              onLaunchSimulatorModal={() => {
-                setSimulatorInitialSubject('Mathématiques');
-                setSimulatorModalOpen(true);
-              }}
-              onAskTutorTopic={(prompt, subj) => handleCreateTutorSession(prompt, subj)}
-            />
-          )}
-
-          {activePage === 'active-exam' && (
-            activeSimConfig ? (
-              <ActiveExamSessionView
-                config={activeSimConfig}
-                profile={profile}
-                onExitSession={() => handleNavigate('practice-center')}
-              />
-            ) : (
-              <div className="p-8 max-w-xl mx-auto mt-10 bg-surface-container-lowest rounded-2xl border border-outline-variant/30 text-center space-y-4">
-                <h2 className="font-display-heading text-lg font-bold text-on-surface">
+          <Suspense
+            fallback={
+              <div
+                role="status"
+                aria-live="polite"
+                className="min-h-[60vh] flex flex-col items-center justify-center gap-3 text-on-surface-variant"
+              >
+                <Loader2 className="w-6 h-6 animate-spin text-primary" />
+                <p className="text-xs font-medium">
                   {uiLang === 'ar'
-                    ? 'لم يتم اختيار موضوع المحاكاة بعد'
+                    ? 'جاري تحميل القسم...'
                     : uiLang === 'fr'
-                      ? 'Aucune session d’examen active'
-                      : 'No active exam simulation selected'}
-                </h2>
-                <p className="text-xs text-on-surface-variant">
-                  {uiLang === 'ar'
-                    ? 'يرجى تهيئة جلسة محاكاة جديدة أو العودة إلى مركز التمارين.'
-                    : uiLang === 'fr'
-                      ? 'Configurez une nouvelle simulation Wilaya ou revenez au centre d’exercices.'
-                      : 'Configure a new Wilaya simulation or return to the practice center.'}
+                      ? 'Chargement du module...'
+                      : 'Loading view...'}
                 </p>
-                <div className="flex items-center justify-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setSimulatorModalOpen(true)}
-                    className="px-4 py-2 rounded-xl bg-primary-container text-on-primary text-xs font-bold cursor-pointer"
-                  >
-                    {uiLang === 'ar' ? 'إطلاق محاكاة' : uiLang === 'fr' ? 'Lancer le Simulateur' : 'Launch Simulator'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleNavigate('practice-center')}
-                    className="px-4 py-2 rounded-xl bg-surface-container text-on-surface text-xs font-bold cursor-pointer"
-                  >
-                    {uiLang === 'ar' ? 'مركز التمارين' : uiLang === 'fr' ? 'Centre d’exercices' : 'Practice Center'}
-                  </button>
-                </div>
               </div>
-            )
-          )}
+            }
+          >
+            {activePage === 'ai-tutor' && (
+              <AITutorView
+                profile={profile}
+                pendingRequest={pendingTutorRequest}
+                onConsumePendingRequest={() => setPendingTutorRequest(null)}
+                onOpenExamArchive={() => handleNavigate('exam-archive')}
+                onOpenUpgrade={() => setUpgradeModalOpen(true)}
+              />
+            )}
 
-          {activePage === 'my-learning' && (
-            <LearningRoadmapView
-              onAskTutorTopic={(prompt, subj) => handleCreateTutorSession(prompt, subj)}
-              onNavigate={handleNavigate}
-              onGoalsUpdated={refreshAccount}
-            />
-          )}
+            {activePage === 'exam-archive' && (
+              <ExamArchiveView
+                onOpenExam={handleOpenExam}
+                masteredPaperIds={masteredPaperIds}
+              />
+            )}
 
-          {activePage === 'my-progress' && (
-            <ProgressAnalyticsView onNavigateToPractice={() => handleNavigate('practice-center')} />
-          )}
+            {activePage === 'pdf-viewer' && (
+              <SideBySideViewerView
+                paperId={selectedPaperId}
+                initialMode={viewerInitialMode}
+                isMastered={masteredPaperIds.includes(selectedPaperId)}
+                isAdmin={account.role === 'ADMIN'}
+                onToggleMastered={handleToggleMastered}
+                onBackToArchive={() => handleNavigate('exam-archive')}
+                onSelectRelatedExam={(slug) => handleOpenExam(slug, 'split')}
+                onOpenSimulatorForSubject={(subj) => {
+                  setSimulatorInitialSubject(subj);
+                  setSimulatorModalOpen(true);
+                }}
+              />
+            )}
 
-          {activePage === 'achievements' && (
-            <AchievementsView onNavigate={handleNavigate} />
-          )}
+            {activePage === 'practice-center' && (
+              <PracticeCenterView
+                onLaunchSimulatorModal={() => {
+                  setSimulatorInitialSubject('Mathématiques');
+                  setSimulatorModalOpen(true);
+                }}
+                onAskTutorTopic={(prompt, subj) => handleCreateTutorSession(prompt, subj)}
+              />
+            )}
 
-          {activePage === 'profile-settings' && (
-            <ProfileSettingsView
-              profile={profile}
-              onSaveProfile={handleSaveProfileToDb}
-              onOpenRechargeModal={() => setUpgradeModalOpen(true)}
-              onLogout={logout}
-            />
-          )}
+            {activePage === 'active-exam' && (
+              activeSimConfig ? (
+                <ActiveExamSessionView
+                  config={activeSimConfig}
+                  profile={profile}
+                  onExitSession={() => handleNavigate('practice-center')}
+                />
+              ) : (
+                <div className="p-8 max-w-xl mx-auto mt-10 bg-surface-container-lowest rounded-2xl border border-outline-variant/30 text-center space-y-4">
+                  <h2 className="font-display-heading text-lg font-bold text-on-surface">
+                    {uiLang === 'ar'
+                      ? 'لم يتم اختيار موضوع المحاكاة بعد'
+                      : uiLang === 'fr'
+                        ? 'Aucune session d’examen active'
+                        : 'No active exam simulation selected'}
+                  </h2>
+                  <p className="text-xs text-on-surface-variant">
+                    {uiLang === 'ar'
+                      ? 'يرجى تهيئة جلسة محاكاة جديدة أو العودة إلى مركز التمارين.'
+                      : uiLang === 'fr'
+                        ? 'Configurez une nouvelle simulation Wilaya ou revenez au centre d’exercices.'
+                        : 'Configure a new Wilaya simulation or return to the practice center.'}
+                  </p>
+                  <div className="flex items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setSimulatorModalOpen(true)}
+                      className="px-4 py-2 rounded-xl bg-primary-container text-on-primary text-xs font-bold cursor-pointer"
+                    >
+                      {uiLang === 'ar' ? 'إطلاق محاكاة' : uiLang === 'fr' ? 'Lancer le Simulateur' : 'Launch Simulator'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleNavigate('practice-center')}
+                      className="px-4 py-2 rounded-xl bg-surface-container text-on-surface text-xs font-bold cursor-pointer"
+                    >
+                      {uiLang === 'ar' ? 'مركز التمارين' : uiLang === 'fr' ? 'Centre d’exercices' : 'Practice Center'}
+                    </button>
+                  </div>
+                </div>
+              )
+            )}
 
-          {activePage === 'admin-dashboard' && account.role === 'ADMIN' && (
-            <AdminDashboardView />
-          )}
+            {activePage === 'my-learning' && (
+              <LearningRoadmapView
+                onAskTutorTopic={(prompt, subj) => handleCreateTutorSession(prompt, subj)}
+                onNavigate={handleNavigate}
+                onGoalsUpdated={refreshAccount}
+              />
+            )}
+
+            {activePage === 'my-progress' && (
+              <ProgressAnalyticsView onNavigateToPractice={() => handleNavigate('practice-center')} />
+            )}
+
+            {activePage === 'achievements' && (
+              <AchievementsView onNavigate={handleNavigate} />
+            )}
+
+            {activePage === 'profile-settings' && (
+              <ProfileSettingsView
+                profile={profile}
+                onSaveProfile={handleSaveProfileToDb}
+                onOpenRechargeModal={() => setUpgradeModalOpen(true)}
+                onLogout={logout}
+              />
+            )}
+
+            {activePage === 'admin-dashboard' && account.role === 'ADMIN' && (
+              <AdminDashboardView />
+            )}
+          </Suspense>
         </main>
       </div>
 
-      <WilayaSimulatorModal
-        open={simulatorModalOpen}
-        initialSubject={simulatorInitialSubject}
-        onClose={() => setSimulatorModalOpen(false)}
-        onStartExam={(cfg) => {
-          setActiveSimConfig(cfg);
-          setSimulatorModalOpen(false);
-          setActivePage('active-exam');
-        }}
-      />
+      <Suspense fallback={null}>
+        {simulatorModalOpen && (
+          <WilayaSimulatorModal
+            open={simulatorModalOpen}
+            initialSubject={simulatorInitialSubject}
+            onClose={() => setSimulatorModalOpen(false)}
+            onStartExam={(cfg) => {
+              setActiveSimConfig(cfg);
+              setSimulatorModalOpen(false);
+              setActivePage('active-exam');
+            }}
+          />
+        )}
 
-      <SubscriptionModal
-        open={upgradeModalOpen}
-        uiLang={uiLang}
-        onClose={() => setUpgradeModalOpen(false)}
-        onSubscriptionUpdated={refreshAccount}
-      />
+        {upgradeModalOpen && (
+          <SubscriptionModal
+            open={upgradeModalOpen}
+            uiLang={uiLang}
+            onClose={() => setUpgradeModalOpen(false)}
+            onSubscriptionUpdated={refreshAccount}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }
