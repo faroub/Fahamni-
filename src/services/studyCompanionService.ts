@@ -14,6 +14,15 @@ import {
 } from '../db/schema.ts';
 import { DAILY_GOAL_CONFIG_TAG } from '../db/dashboard.ts';
 import { DailyAiUsage, executeWithAiQuota } from './aiQuotaService.ts';
+import {
+  buildHardenedSystemInstruction,
+  createPromptBoundaryNonce,
+  defaultGeminiConcurrencyLimiter,
+  GEMINI_TIMEOUT_TEXT_MS,
+  parseAndValidateAiJson,
+  studyCompanionOutputSchema,
+  wrapUntrustedContent,
+} from './aiSecurityService.ts';
 
 const COMPANION_MODEL = 'gemini-4-hydrogen';
 const CACHE_TTL_MS = 10 * 60 * 1000;
@@ -324,13 +333,20 @@ export async function generateStudyCompanionRecommendation(params: {
     idempotencyKey,
     requestPayloadForHash: { signature, forceRefresh },
     modelName: COMPANION_MODEL,
+    timeoutMs: GEMINI_TIMEOUT_TEXT_MS,
     metadata: { forceRefresh, trackedSubjectsCount: subjectMasterySummary.length },
-    run: async () => {
-      const ai = getGeminiClient();
-      const contents = `Analyze this Algerian student's real student_progress mastery data and past quiz performance, then recommend EXACTLY ONE specific, high-priority sub-topic to focus on next.
+    run: async () =>
+      defaultGeminiConcurrencyLimiter.run(uid, async () => {
+        const ai = getGeminiClient();
+        const nonce = createPromptBoundaryNonce();
+        const wrappedTelemetry = wrapUntrustedContent(
+          'STUDENT_TELEMETRY_JSON',
+          JSON.stringify(promptPayload, null, 2),
+          nonce
+        );
+        const contents = `Analyze this Algerian student's real student_progress mastery data and past quiz performance, then recommend EXACTLY ONE specific, high-priority sub-topic to focus on next.
 
-Student Telemetry JSON:
-${JSON.stringify(promptPayload, null, 2)}
+${wrappedTelemetry}
 
 Instructions:
 - Pick ONE very specific, actionable sub-topic (not just a broad subject name — pinpoint the exact theorem, chapter skill, reaction type, or method).
@@ -341,78 +357,60 @@ Instructions:
 - Provide a concise priorityBadgeLabel (e.g., "42% Mastery · Coeff 5" or "High-Yield Focus").
 - Provide a ready-to-run tutorPrompt in French/Arabic asking the AI tutor to teach this exact sub-topic with a mini BAC/BEM exercise.`;
 
-      const response = await ai.models.generateContent({
-        model: COMPANION_MODEL,
-        contents,
-        config: {
-          systemInstruction:
-            'You are FAHAMNI Study Companion, a diagnostic academic advisor for Algerian BAC, BEM, and University students. Output strictly valid JSON matching the schema.',
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              subjectName: { type: Type.STRING },
-              arabicSubject: { type: Type.STRING },
-              subTopicTitle: { type: Type.STRING },
-              arabicSubTopic: { type: Type.STRING },
-              priorityReason: { type: Type.STRING },
-              studyActionPlan: { type: Type.STRING },
-              keyFormulaOrConcept: { type: Type.STRING },
-              estimatedMinutes: { type: Type.INTEGER },
-              priorityBadgeLabel: { type: Type.STRING },
-              tutorPrompt: { type: Type.STRING },
+        const response = await ai.models.generateContent({
+          model: COMPANION_MODEL,
+          contents,
+          config: {
+            systemInstruction: buildHardenedSystemInstruction(
+              'You are FAHAMNI Study Companion, a diagnostic academic advisor for Algerian BAC, BEM, and University students. Output strictly valid JSON matching the schema.',
+              nonce
+            ),
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                subjectName: { type: Type.STRING },
+                arabicSubject: { type: Type.STRING },
+                subTopicTitle: { type: Type.STRING },
+                arabicSubTopic: { type: Type.STRING },
+                priorityReason: { type: Type.STRING },
+                studyActionPlan: { type: Type.STRING },
+                keyFormulaOrConcept: { type: Type.STRING },
+                estimatedMinutes: { type: Type.INTEGER },
+                priorityBadgeLabel: { type: Type.STRING },
+                tutorPrompt: { type: Type.STRING },
+              },
+              required: [
+                'subjectName',
+                'arabicSubject',
+                'subTopicTitle',
+                'arabicSubTopic',
+                'priorityReason',
+                'studyActionPlan',
+                'keyFormulaOrConcept',
+                'estimatedMinutes',
+                'priorityBadgeLabel',
+                'tutorPrompt',
+              ],
             },
-            required: [
-              'subjectName',
-              'arabicSubject',
-              'subTopicTitle',
-              'arabicSubTopic',
-              'priorityReason',
-              'studyActionPlan',
-              'keyFormulaOrConcept',
-              'estimatedMinutes',
-              'priorityBadgeLabel',
-              'tutorPrompt',
-            ],
           },
-        },
-      });
+        });
 
-      if (!response.text) {
-        throw new Error('Empty recommendation returned from Gemini API.');
-      }
+        const validated = parseAndValidateAiJson(response.text, studyCompanionOutputSchema, {
+          endpoint: '/api/dashboard/study-companion',
+        });
 
-      let parsedRaw: unknown;
-      try {
-        parsedRaw = JSON.parse(response.text);
-      } catch (parseErr) {
-        throw new Error('Gemini returned malformed JSON for Study Companion.', { cause: parseErr });
-      }
+        const recommendation: StudyCompanionRecommendation = {
+          ...validated,
+          estimatedMinutes: Math.max(10, Math.min(45, validated.estimatedMinutes)),
+        };
 
-      const obj = parsedRaw as Record<string, unknown>;
-      const recommendation: StudyCompanionRecommendation = {
-        subjectName: String(obj.subjectName || lowestSubjectEntry?.subjectName || 'Mathématiques').trim(),
-        arabicSubject: String(obj.arabicSubject || lowestSubjectEntry?.arabicName || 'الرياضيات').trim(),
-        subTopicTitle: String(obj.subTopicTitle || '').trim(),
-        arabicSubTopic: String(obj.arabicSubTopic || '').trim(),
-        priorityReason: String(obj.priorityReason || '').trim(),
-        studyActionPlan: String(obj.studyActionPlan || '').trim(),
-        keyFormulaOrConcept: String(obj.keyFormulaOrConcept || '').trim(),
-        estimatedMinutes: Math.max(10, Math.min(45, Math.round(Number(obj.estimatedMinutes) || 20))),
-        priorityBadgeLabel: String(obj.priorityBadgeLabel || 'High Priority').trim(),
-        tutorPrompt: String(obj.tutorPrompt || '').trim(),
-      };
-
-      if (!recommendation.subTopicTitle || !recommendation.priorityReason) {
-        throw new Error('Incomplete Study Companion recommendation from Gemini API.');
-      }
-
-      return {
-        data: recommendation,
-        tokenEstimate: Math.ceil((contents.length + response.text.length) / 4),
-      };
-    },
+        return {
+          data: recommendation,
+          tokenEstimate: Math.ceil((contents.length + (response.text?.length ?? 0)) / 4),
+        };
+      }),
   });
 
   const generatedAt = new Date().toISOString();

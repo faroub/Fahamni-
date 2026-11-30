@@ -157,13 +157,16 @@ export async function getAdminAnalyticsOverview() {
   }
 }
 
-export async function updateStudentAccountByAdmin(input: {
-  actorUid: string;
-  targetUid: string;
-  role?: 'STUDENT' | 'ADMIN';
-  isActive?: boolean;
-  planTier?: 'FREE' | 'STUDENT_PRO' | 'PREMIUM';
-}) {
+export async function updateStudentAccountByAdmin(
+  input: {
+    actorUid: string;
+    targetUid: string;
+    role?: 'STUDENT' | 'ADMIN';
+    isActive?: boolean;
+    planTier?: 'FREE' | 'STUDENT_PRO' | 'PREMIUM';
+  },
+  internalOptions?: { beforeCommitHook?: () => Promise<void> }
+) {
   try {
     if (input.actorUid === input.targetUid) {
       if (input.role && input.role !== 'ADMIN') {
@@ -181,6 +184,22 @@ export async function updateStudentAccountByAdmin(input: {
     }
 
     return await db.transaction(async (tx) => {
+      // Re-verify actor is still an active ADMIN inside the transaction (prevents demotion TOCTOU)
+      const [actor] = await tx
+        .select({ uid: profiles.uid, role: profiles.role, isActive: profiles.isActive })
+        .from(profiles)
+        .where(eq(profiles.uid, input.actorUid))
+        .limit(1);
+
+      if (!actor || actor.role !== 'ADMIN' || !actor.isActive) {
+        const err = new Error('Active administrator privileges are required.') as Error & {
+          statusCode?: number;
+        };
+        err.statusCode = 403;
+        throw err;
+      }
+
+      // Consistent global lock order: profiles -> student_profiles -> subscriptions
       const [existing] = await tx
         .select()
         .from(profiles)
@@ -192,6 +211,7 @@ export async function updateStudentAccountByAdmin(input: {
       }
 
       const now = new Date();
+      let previousPlanTier: string | null = null;
 
       if (input.role !== undefined || input.isActive !== undefined) {
         await tx
@@ -205,11 +225,21 @@ export async function updateStudentAccountByAdmin(input: {
       }
 
       if (input.planTier !== undefined) {
-        await tx
+        const [lockedStudent] = await tx
           .select()
           .from(studentProfiles)
           .where(eq(studentProfiles.profileUid, input.targetUid))
           .for('update');
+
+        if (!lockedStudent) {
+          const err = new Error('Student profile record not found for target user.') as Error & {
+            statusCode?: number;
+          };
+          err.statusCode = 404;
+          throw err;
+        }
+
+        previousPlanTier = lockedStudent.planTier;
 
         await tx
           .update(subscriptions)
@@ -249,11 +279,18 @@ export async function updateStudentAccountByAdmin(input: {
         entityType: 'profile',
         entityId: input.targetUid,
         metadata: {
-          role: input.role,
-          isActive: input.isActive,
-          planTier: input.planTier,
+          previousRole: existing.role,
+          role: input.role ?? existing.role,
+          previousIsActive: existing.isActive,
+          isActive: input.isActive ?? existing.isActive,
+          previousPlanTier,
+          planTier: input.planTier ?? previousPlanTier,
         },
       });
+
+      if (internalOptions?.beforeCommitHook) {
+        await internalOptions.beforeCommitHook();
+      }
 
       return { ok: true };
     });
@@ -340,22 +377,25 @@ export async function listAdminContentCatalog() {
   }
 }
 
-export async function createExamByAdmin(input: {
-  actorUid: string;
-  title: string;
-  arabicTitle?: string;
-  program: 'BAC' | 'BEM' | 'UNIVERSITY';
-  year: number;
-  sessionLabel: string;
-  subjectId: number;
-  branchId?: number | null;
-  universityId?: number | null;
-  coeff: number;
-  durationMinutes: number;
-  source: string;
-  verificationStatus: 'VERIFIED' | 'PENDING' | 'AI_ASSISTED';
-  publicationStatus: 'PUBLISHED' | 'DRAFT' | 'ARCHIVED';
-}) {
+export async function createExamByAdmin(
+  input: {
+    actorUid: string;
+    title: string;
+    arabicTitle?: string;
+    program: 'BAC' | 'BEM' | 'UNIVERSITY';
+    year: number;
+    sessionLabel: string;
+    subjectId: number;
+    branchId?: number | null;
+    universityId?: number | null;
+    coeff: number;
+    durationMinutes: number;
+    source: string;
+    verificationStatus: 'VERIFIED' | 'PENDING' | 'AI_ASSISTED';
+    publicationStatus: 'PUBLISHED' | 'DRAFT' | 'ARCHIVED';
+  },
+  internalOptions?: { beforeCommitHook?: () => Promise<void> }
+) {
   try {
     const baseSlug = `${input.program.toLowerCase()}-${input.year}-${input.title
       .toLowerCase()
@@ -363,46 +403,52 @@ export async function createExamByAdmin(input: {
       .replace(/^-|-$/g, '')
       .slice(0, 40)}-${Date.now().toString(36).slice(-4)}`;
 
-    const [created] = await db
-      .insert(exams)
-      .values({
-        slug: baseSlug,
-        title: input.title,
-        arabicTitle: input.arabicTitle ?? '',
-        program: input.program,
-        year: input.year,
-        sessionLabel: input.sessionLabel,
-        subjectId: input.subjectId,
-        branchId: input.branchId ?? null,
-        universityId: input.universityId ?? null,
-        coeff: input.coeff,
-        durationMinutes: input.durationMinutes,
-        source: input.source,
+    return await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(exams)
+        .values({
+          slug: baseSlug,
+          title: input.title,
+          arabicTitle: input.arabicTitle ?? '',
+          program: input.program,
+          year: input.year,
+          sessionLabel: input.sessionLabel,
+          subjectId: input.subjectId,
+          branchId: input.branchId ?? null,
+          universityId: input.universityId ?? null,
+          coeff: input.coeff,
+          durationMinutes: input.durationMinutes,
+          source: input.source,
+          verificationStatus: input.verificationStatus,
+          publicationStatus: input.publicationStatus,
+          topicsJson: [input.program, String(input.year)],
+        })
+        .returning();
+
+      // Atomically seed official solution placeholder row inside the same transaction
+      await tx.insert(examSolutions).values({
+        examId: created.id,
+        solutionType: 'OFFICIAL_MINISTRY',
+        isOfficial: true,
         verificationStatus: input.verificationStatus,
-        publicationStatus: input.publicationStatus,
-        topicsJson: [input.program, String(input.year)],
-      })
-      .returning();
+        summaryText: `Barème officiel pour ${created.title}.`,
+        createdByUid: input.actorUid,
+      });
 
-    // Seed an official solution placeholder row so admins can immediately attach PDFs
-    await db.insert(examSolutions).values({
-      examId: created.id,
-      solutionType: 'OFFICIAL_MINISTRY',
-      isOfficial: true,
-      verificationStatus: input.verificationStatus,
-      summaryText: `Barème officiel pour ${created.title}.`,
-      createdByUid: input.actorUid,
+      await tx.insert(auditLogs).values({
+        actorUid: input.actorUid,
+        action: 'ADMIN_EXAM_CREATED',
+        entityType: 'exam',
+        entityId: String(created.id),
+        metadata: { slug: created.slug, program: created.program, year: created.year },
+      });
+
+      if (internalOptions?.beforeCommitHook) {
+        await internalOptions.beforeCommitHook();
+      }
+
+      return created;
     });
-
-    await db.insert(auditLogs).values({
-      actorUid: input.actorUid,
-      action: 'ADMIN_EXAM_CREATED',
-      entityType: 'exam',
-      entityId: String(created.id),
-      metadata: { slug: created.slug, program: created.program, year: created.year },
-    });
-
-    return created;
   } catch (error) {
     console.error('Database error in createExamByAdmin:', error);
     throw new Error('Unable to create exam.', { cause: error });
@@ -416,30 +462,32 @@ export async function updateExamStatusByAdmin(input: {
   verificationStatus?: 'VERIFIED' | 'PENDING' | 'AI_ASSISTED';
 }) {
   try {
-    const [updated] = await db
-      .update(exams)
-      .set({
-        ...(input.publicationStatus ? { publicationStatus: input.publicationStatus } : {}),
-        ...(input.verificationStatus ? { verificationStatus: input.verificationStatus } : {}),
-        updatedAt: new Date(),
-      })
-      .where(eq(exams.id, input.examId))
-      .returning();
+    return await db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(exams)
+        .set({
+          ...(input.publicationStatus ? { publicationStatus: input.publicationStatus } : {}),
+          ...(input.verificationStatus ? { verificationStatus: input.verificationStatus } : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(exams.id, input.examId))
+        .returning();
 
-    if (!updated) return null;
+      if (!updated) return null;
 
-    await db.insert(auditLogs).values({
-      actorUid: input.actorUid,
-      action: 'ADMIN_EXAM_UPDATED',
-      entityType: 'exam',
-      entityId: String(input.examId),
-      metadata: {
-        publicationStatus: updated.publicationStatus,
-        verificationStatus: updated.verificationStatus,
-      },
+      await tx.insert(auditLogs).values({
+        actorUid: input.actorUid,
+        action: 'ADMIN_EXAM_UPDATED',
+        entityType: 'exam',
+        entityId: String(input.examId),
+        metadata: {
+          publicationStatus: updated.publicationStatus,
+          verificationStatus: updated.verificationStatus,
+        },
+      });
+
+      return updated;
     });
-
-    return updated;
   } catch (error) {
     console.error('Database error in updateExamStatusByAdmin:', error);
     throw new Error('Unable to update exam status.', { cause: error });
@@ -462,29 +510,31 @@ export async function createCourseByAdmin(input: {
       .replace(/^-|-$/g, '')
       .slice(0, 40)}-${Date.now().toString(36).slice(-4)}`;
 
-    const [created] = await db
-      .insert(courses)
-      .values({
-        slug,
-        title: input.title,
-        arabicTitle: input.arabicTitle ?? '',
-        description: input.description,
-        subjectId: input.subjectId,
-        levelId: input.levelId ?? null,
-        estimatedMinutes: input.estimatedMinutes,
-        isPublished: true,
-      })
-      .returning();
+    return await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(courses)
+        .values({
+          slug,
+          title: input.title,
+          arabicTitle: input.arabicTitle ?? '',
+          description: input.description,
+          subjectId: input.subjectId,
+          levelId: input.levelId ?? null,
+          estimatedMinutes: input.estimatedMinutes,
+          isPublished: true,
+        })
+        .returning();
 
-    await db.insert(auditLogs).values({
-      actorUid: input.actorUid,
-      action: 'ADMIN_COURSE_CREATED',
-      entityType: 'course',
-      entityId: String(created.id),
-      metadata: { title: created.title },
+      await tx.insert(auditLogs).values({
+        actorUid: input.actorUid,
+        action: 'ADMIN_COURSE_CREATED',
+        entityType: 'course',
+        entityId: String(created.id),
+        metadata: { title: created.title },
+      });
+
+      return created;
     });
-
-    return created;
   } catch (error) {
     console.error('Database error in createCourseByAdmin:', error);
     throw new Error('Unable to create course.', { cause: error });
@@ -501,28 +551,30 @@ export async function createLessonByAdmin(input: {
   estimatedMinutes: number;
 }) {
   try {
-    const [created] = await db
-      .insert(lessons)
-      .values({
-        courseId: input.courseId,
-        title: input.title,
-        arabicTitle: input.arabicTitle ?? '',
-        contentMarkdown: input.contentMarkdown,
-        keyFormulasJson: input.keyFormulas,
-        estimatedMinutes: input.estimatedMinutes,
-        isPublished: true,
-      })
-      .returning();
+    return await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(lessons)
+        .values({
+          courseId: input.courseId,
+          title: input.title,
+          arabicTitle: input.arabicTitle ?? '',
+          contentMarkdown: input.contentMarkdown,
+          keyFormulasJson: input.keyFormulas,
+          estimatedMinutes: input.estimatedMinutes,
+          isPublished: true,
+        })
+        .returning();
 
-    await db.insert(auditLogs).values({
-      actorUid: input.actorUid,
-      action: 'ADMIN_LESSON_CREATED',
-      entityType: 'lesson',
-      entityId: String(created.id),
-      metadata: { courseId: input.courseId, title: created.title },
+      await tx.insert(auditLogs).values({
+        actorUid: input.actorUid,
+        action: 'ADMIN_LESSON_CREATED',
+        entityType: 'lesson',
+        entityId: String(created.id),
+        metadata: { courseId: input.courseId, title: created.title },
+      });
+
+      return created;
     });
-
-    return created;
   } catch (error) {
     console.error('Database error in createLessonByAdmin:', error);
     throw new Error('Unable to create lesson.', { cause: error });
@@ -544,36 +596,38 @@ export async function createExerciseByAdmin(input: {
   points: number;
 }) {
   try {
-    const [created] = await db
-      .insert(exercises)
-      .values({
-        subjectId: input.subjectId,
-        exerciseType: input.exerciseType,
-        difficulty: input.difficulty,
-        sourceTag: input.sourceTag,
-        promptText: input.promptText,
-        formulaLatex: input.formulaLatex ?? '',
-        optionsJson: input.options,
-        correctAnswer: input.correctAnswer,
-        explanationJson: {
-          summary: input.explanationSummary,
-          steps: [],
-        },
-        trapTip: input.trapTip ?? '',
-        points: input.points,
-        isPublished: true,
-      })
-      .returning();
+    return await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(exercises)
+        .values({
+          subjectId: input.subjectId,
+          exerciseType: input.exerciseType,
+          difficulty: input.difficulty,
+          sourceTag: input.sourceTag,
+          promptText: input.promptText,
+          formulaLatex: input.formulaLatex ?? '',
+          optionsJson: input.options,
+          correctAnswer: input.correctAnswer,
+          explanationJson: {
+            summary: input.explanationSummary,
+            steps: [],
+          },
+          trapTip: input.trapTip ?? '',
+          points: input.points,
+          isPublished: true,
+        })
+        .returning();
 
-    await db.insert(auditLogs).values({
-      actorUid: input.actorUid,
-      action: 'ADMIN_EXERCISE_CREATED',
-      entityType: 'exercise',
-      entityId: String(created.id),
-      metadata: { type: created.exerciseType, sourceTag: created.sourceTag },
+      await tx.insert(auditLogs).values({
+        actorUid: input.actorUid,
+        action: 'ADMIN_EXERCISE_CREATED',
+        entityType: 'exercise',
+        entityId: String(created.id),
+        metadata: { type: created.exerciseType, sourceTag: created.sourceTag },
+      });
+
+      return created;
     });
-
-    return created;
   } catch (error) {
     console.error('Database error in createExerciseByAdmin:', error);
     throw new Error('Unable to create exercise.', { cause: error });
@@ -588,25 +642,27 @@ export async function createSubjectByAdmin(input: {
   coefficient: number;
 }) {
   try {
-    const [created] = await db
-      .insert(subjects)
-      .values({
-        code: input.code.toUpperCase().replace(/[^A-Z0-9_]/g, '_'),
-        name: input.name,
-        arabicName: input.arabicName,
-        coefficient: input.coefficient,
-      })
-      .returning();
+    return await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(subjects)
+        .values({
+          code: input.code.toUpperCase().replace(/[^A-Z0-9_]/g, '_'),
+          name: input.name,
+          arabicName: input.arabicName,
+          coefficient: input.coefficient,
+        })
+        .returning();
 
-    await db.insert(auditLogs).values({
-      actorUid: input.actorUid,
-      action: 'ADMIN_SUBJECT_CREATED',
-      entityType: 'subject',
-      entityId: String(created.id),
-      metadata: { code: created.code, name: created.name },
+      await tx.insert(auditLogs).values({
+        actorUid: input.actorUid,
+        action: 'ADMIN_SUBJECT_CREATED',
+        entityType: 'subject',
+        entityId: String(created.id),
+        metadata: { code: created.code, name: created.name },
+      });
+
+      return created;
     });
-
-    return created;
   } catch (error) {
     console.error('Database error in createSubjectByAdmin:', error);
     throw new Error('Unable to create subject (code may already exist).', { cause: error });
@@ -621,25 +677,27 @@ export async function createBranchByAdmin(input: {
   arabicName: string;
 }) {
   try {
-    const [created] = await db
-      .insert(branches)
-      .values({
-        levelId: input.levelId,
-        code: input.code.toUpperCase().replace(/[^A-Z0-9_]/g, '_'),
-        name: input.name,
-        arabicName: input.arabicName,
-      })
-      .returning();
+    return await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(branches)
+        .values({
+          levelId: input.levelId,
+          code: input.code.toUpperCase().replace(/[^A-Z0-9_]/g, '_'),
+          name: input.name,
+          arabicName: input.arabicName,
+        })
+        .returning();
 
-    await db.insert(auditLogs).values({
-      actorUid: input.actorUid,
-      action: 'ADMIN_BRANCH_CREATED',
-      entityType: 'branch',
-      entityId: String(created.id),
-      metadata: { code: created.code, name: created.name },
+      await tx.insert(auditLogs).values({
+        actorUid: input.actorUid,
+        action: 'ADMIN_BRANCH_CREATED',
+        entityType: 'branch',
+        entityId: String(created.id),
+        metadata: { code: created.code, name: created.name },
+      });
+
+      return created;
     });
-
-    return created;
   } catch (error) {
     console.error('Database error in createBranchByAdmin:', error);
     throw new Error('Unable to create branch (code may already exist).', { cause: error });
@@ -655,26 +713,28 @@ export async function createUniversityByAdmin(input: {
   city: string;
 }) {
   try {
-    const [created] = await db
-      .insert(universities)
-      .values({
-        code: input.code.toUpperCase().replace(/[^A-Z0-9_]/g, '_'),
-        name: input.name,
-        arabicName: input.arabicName,
-        wilaya: input.wilaya,
-        city: input.city,
-      })
-      .returning();
+    return await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(universities)
+        .values({
+          code: input.code.toUpperCase().replace(/[^A-Z0-9_]/g, '_'),
+          name: input.name,
+          arabicName: input.arabicName,
+          wilaya: input.wilaya,
+          city: input.city,
+        })
+        .returning();
 
-    await db.insert(auditLogs).values({
-      actorUid: input.actorUid,
-      action: 'ADMIN_UNIVERSITY_CREATED',
-      entityType: 'university',
-      entityId: String(created.id),
-      metadata: { code: created.code, name: created.name },
+      await tx.insert(auditLogs).values({
+        actorUid: input.actorUid,
+        action: 'ADMIN_UNIVERSITY_CREATED',
+        entityType: 'university',
+        entityId: String(created.id),
+        metadata: { code: created.code, name: created.name },
+      });
+
+      return created;
     });
-
-    return created;
   } catch (error) {
     console.error('Database error in createUniversityByAdmin:', error);
     throw new Error('Unable to create university (code may already exist).', { cause: error });

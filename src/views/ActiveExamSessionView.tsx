@@ -192,12 +192,14 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
       const res = await apiFetch('/api/exam/grade', {
         method: 'POST',
         body: JSON.stringify({
-          exerciseTitle: activeEx.title,
-          questionPrompt: activeEx.prompt,
-          baremePts: activeEx.pts,
+          exerciseId: activeEx.id,
           studentAnswer: answers[activeEx.id] ?? '',
-          imageBase64: ocrImages[activeEx.id]?.dataUrl,
-          imageMimeType: ocrImages[activeEx.id]?.mimeType,
+          ...(ocrImages[activeEx.id]
+            ? {
+                imageBase64: ocrImages[activeEx.id].dataUrl,
+                imageMimeType: ocrImages[activeEx.id].mimeType,
+              }
+            : {}),
         }),
       });
       const data = await res.json();

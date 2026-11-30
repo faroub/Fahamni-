@@ -19,6 +19,8 @@ import { HydratedUserAccount, recordAuditLog } from './users.ts';
 const STORAGE_ROOT = path.resolve(process.cwd(), 'storage', 'documents');
 const MAX_PDF_BYTES = 12 * 1024 * 1024; // 12 MB
 const SAFE_STORAGE_KEY_RE = /^[a-f0-9-]{16,64}\.pdf$/i;
+const SAFE_STAGING_KEY_RE = /^[a-f0-9-]{16,64}\.pdf\.tmp$/i;
+const PDF_ACTIVE_CONTENT_RE = /\/(JavaScript|JS|Launch|RichMedia|XFA|EmbeddedFiles)\b/i;
 
 export type PdfLinkTarget = 'ORIGINAL_EXAM' | 'OFFICIAL_SOLUTION' | 'AI_SOLUTION';
 export type DocumentVisibility = 'PUBLIC' | 'AUTHENTICATED' | 'PRIVATE';
@@ -27,6 +29,11 @@ function ensureStorageDir(): void {
   if (!fs.existsSync(STORAGE_ROOT)) {
     fs.mkdirSync(STORAGE_ROOT, { recursive: true });
   }
+}
+
+export function getDocumentStorageRoot(): string {
+  ensureStorageDir();
+  return STORAGE_ROOT;
 }
 
 function resolveConfinedPath(storageKey: string): string {
@@ -38,6 +45,27 @@ function resolveConfinedPath(storageKey: string): string {
     throw new Error('Document path escapes confined storage directory.');
   }
   return resolved;
+}
+
+function resolveConfinedStagingPath(stagingKey: string): string {
+  if (!SAFE_STAGING_KEY_RE.test(stagingKey)) {
+    throw new Error('Invalid document staging key.');
+  }
+  const resolved = path.resolve(STORAGE_ROOT, stagingKey);
+  if (!resolved.startsWith(STORAGE_ROOT + path.sep)) {
+    throw new Error('Document staging path escapes confined storage directory.');
+  }
+  return resolved;
+}
+
+async function safeUnlinkFile(filePath: string): Promise<void> {
+  try {
+    await fs.promises.unlink(filePath);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+      console.error('Failed to remove file from storage:', err);
+    }
+  }
 }
 
 export function sanitizePdfFilename(rawFilename: string): string {
@@ -52,23 +80,43 @@ export function sanitizePdfFilename(rawFilename: string): string {
   return `${withoutExt}.pdf`;
 }
 
-function stripBase64DataUrl(raw: string): string {
-  const idx = raw.indexOf(',');
-  return (idx !== -1 ? raw.slice(idx + 1) : raw).replace(/\s+/g, '');
-}
-
-export async function saveValidatedPdfDocument(params: {
-  fileBase64: string;
-  originalFilename: string;
-  uploadedByUid: string;
-  visibility?: DocumentVisibility;
-}) {
-  const cleanedBase64 = stripBase64DataUrl(params.fileBase64);
-  if (!cleanedBase64) {
+function decodeAndValidatePdfBase64(rawBase64: string): {
+  buffer: Buffer;
+  sha256Checksum: string;
+} {
+  const trimmed = String(rawBase64 || '').trim();
+  if (!trimmed) {
     throw new Error('Empty PDF payload.');
   }
 
-  const buffer = Buffer.from(cleanedBase64, 'base64');
+  let body = trimmed;
+  if (trimmed.startsWith('data:')) {
+    const match = /^data:application\/pdf(?:;[^,]*)?;base64,([\s\S]+)$/i.exec(trimmed);
+    if (!match) {
+      throw new Error('Invalid file format: only genuine PDF files (%PDF-) are accepted.');
+    }
+    body = match[1];
+  } else if (trimmed.includes(',')) {
+    throw new Error('Invalid file format: malformed Base64 payload.');
+  }
+
+  const stripped = body.replace(/[\r\n\t ]+/g, '');
+  const maxEncodedChars = Math.ceil((MAX_PDF_BYTES * 4) / 3) + 64;
+  if (stripped.length > maxEncodedChars) {
+    throw new Error('PDF exceeds the maximum allowed size of 12 MB.');
+  }
+  if (
+    stripped.length < 4 ||
+    stripped.length % 4 !== 0 ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(stripped)
+  ) {
+    throw new Error('Invalid file format: malformed Base64 PDF payload.');
+  }
+
+  const buffer = Buffer.from(stripped, 'base64');
+  if (buffer.toString('base64') !== stripped) {
+    throw new Error('Invalid file format: non-canonical Base64 PDF payload.');
+  }
   if (buffer.length < 32) {
     throw new Error('Uploaded file is too small to be a valid PDF document.');
   }
@@ -82,119 +130,396 @@ export async function saveValidatedPdfDocument(params: {
     throw new Error('Invalid file format: only genuine PDF files (%PDF-) are accepted.');
   }
 
-  const safeFilename = sanitizePdfFilename(params.originalFilename);
+  // Reject PDFs containing active script/launch/embedded exploit actions
+  const latin1Sample = buffer.toString('latin1');
+  if (PDF_ACTIVE_CONTENT_RE.test(latin1Sample)) {
+    throw new Error('Invalid file format: active PDF scripts or embedded executables are not permitted.');
+  }
+
   const sha256Checksum = crypto.createHash('sha256').update(buffer).digest('hex');
+  return { buffer, sha256Checksum };
+}
+
+function normalizeDocIdempotencyKey(raw?: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 128) return null;
+  return trimmed;
+}
+
+export async function saveValidatedPdfDocument(
+  params: {
+    fileBase64: string;
+    originalFilename: string;
+    uploadedByUid: string;
+    visibility?: DocumentVisibility;
+    idempotencyKey?: string | null;
+  },
+  internalOptions?: { beforeCommitHook?: () => Promise<void> }
+) {
+  const { buffer, sha256Checksum } = decodeAndValidatePdfBase64(params.fileBase64);
+  const safeFilename = sanitizePdfFilename(params.originalFilename);
+  const idempotencyKey = normalizeDocIdempotencyKey(params.idempotencyKey);
   const storageKey = `${crypto.randomUUID()}.pdf`;
 
   ensureStorageDir();
-  const targetPath = resolveConfinedPath(storageKey);
+  const stagingPath = resolveConfinedStagingPath(`${storageKey}.tmp`);
+  const finalPath = resolveConfinedPath(storageKey);
 
+  let promoted = false;
   try {
-    await fs.promises.writeFile(targetPath, buffer, { mode: 0o640 });
+    // Stage validated file to disk BEFORE opening the DB transaction so disk I/O doesn't extend tx locks
+    await fs.promises.writeFile(stagingPath, buffer, { mode: 0o640 });
 
-    const [inserted] = await db
-      .insert(documents)
-      .values({
-        storageKey,
-        originalFilename: safeFilename,
-        mimeType: 'application/pdf',
-        sizeBytes: buffer.length,
-        sha256Checksum,
-        uploadedByUid: params.uploadedByUid,
-        visibility: params.visibility ?? 'AUTHENTICATED',
-      })
-      .returning();
-
-    return inserted;
-  } catch (error) {
-    // Clean up orphaned disk file if DB insert fails
-    try {
-      if (fs.existsSync(targetPath)) {
-        await fs.promises.unlink(targetPath);
+    const doc = await db.transaction(async (tx) => {
+      if (idempotencyKey) {
+        const [existing] = await tx
+          .select()
+          .from(documents)
+          .where(
+            and(
+              eq(documents.uploadedByUid, params.uploadedByUid),
+              eq(documents.idempotencyKey, idempotencyKey)
+            )
+          )
+          .limit(1);
+        if (existing) {
+          return existing;
+        }
       }
-    } catch {
-      // Ignore cleanup error
+
+      const [inserted] = await tx
+        .insert(documents)
+        .values({
+          storageKey,
+          originalFilename: safeFilename,
+          mimeType: 'application/pdf',
+          sizeBytes: buffer.length,
+          sha256Checksum,
+          uploadedByUid: params.uploadedByUid,
+          visibility: params.visibility ?? 'AUTHENTICATED',
+          idempotencyKey,
+        })
+        .returning();
+
+      await fs.promises.rename(stagingPath, finalPath);
+      promoted = true;
+
+      if (internalOptions?.beforeCommitHook) {
+        await internalOptions.beforeCommitHook();
+      }
+
+      return inserted;
+    });
+
+    // If an idempotent replay returned an earlier doc, clean up our unused staging file
+    if (!promoted) {
+      await safeUnlinkFile(stagingPath);
+    }
+
+    return doc;
+  } catch (error) {
+    await safeUnlinkFile(stagingPath);
+    if (promoted) {
+      await safeUnlinkFile(finalPath);
     }
     console.error('Database error in saveValidatedPdfDocument:', error);
     throw new Error('Failed to store PDF document.', { cause: error });
   }
 }
 
-export async function linkPdfToExam(params: {
-  examId: number;
-  documentId: number;
-  target: PdfLinkTarget;
-  actorUid: string;
-}) {
+/**
+ * Atomically validates, stages, stores PDF metadata, links it to the target exam
+ * (or upserts the official/AI exam_solutions row without duplicate races), records
+ * the audit log, and promotes the physical file — rolling back both DB rows and
+ * disk files completely on any failure.
+ */
+export async function uploadAndLinkExamPdf(
+  params: {
+    examId: number;
+    target: PdfLinkTarget;
+    fileBase64: string;
+    originalFilename: string;
+    actorUid: string;
+    visibility?: DocumentVisibility;
+    idempotencyKey?: string | null;
+  },
+  internalOptions?: {
+    beforeFilePromoteHook?: () => Promise<void>;
+    beforeCommitHook?: () => Promise<void>;
+  }
+) {
+  const { buffer, sha256Checksum } = decodeAndValidatePdfBase64(params.fileBase64);
+  const safeFilename = sanitizePdfFilename(params.originalFilename);
+  const idempotencyKey = normalizeDocIdempotencyKey(params.idempotencyKey);
+  const storageKey = `${crypto.randomUUID()}.pdf`;
+
+  ensureStorageDir();
+  const stagingPath = resolveConfinedStagingPath(`${storageKey}.tmp`);
+  const finalPath = resolveConfinedPath(storageKey);
+
+  let promoted = false;
   try {
-    const [examRow] = await db.select().from(exams).where(eq(exams.id, params.examId)).limit(1);
-    if (!examRow) {
-      throw new Error('Exam not found.');
-    }
+    // Stage validated file before DB transaction to keep PostgreSQL lock duration minimal
+    await fs.promises.writeFile(stagingPath, buffer, { mode: 0o640 });
 
-    if (params.target === 'ORIGINAL_EXAM') {
-      await db
-        .update(exams)
-        .set({
-          originalDocumentId: params.documentId,
-          updatedAt: new Date(),
-        })
-        .where(eq(exams.id, params.examId));
-    } else {
-      const isOfficial = params.target === 'OFFICIAL_SOLUTION';
-      const solutionType = isOfficial ? 'OFFICIAL_MINISTRY' : 'AI_GENERATED';
-
-      const existingSol = await db
+    const result = await db.transaction(async (tx) => {
+      // Lock the target exam row to serialize concurrent PDF uploads/links to the same exam
+      const [examRow] = await tx
         .select()
-        .from(examSolutions)
-        .where(and(eq(examSolutions.examId, params.examId), eq(examSolutions.isOfficial, isOfficial)))
-        .limit(1);
+        .from(exams)
+        .where(eq(exams.id, params.examId))
+        .for('update');
 
-      if (existingSol.length > 0) {
-        await db
-          .update(examSolutions)
-          .set({
-            solutionDocumentId: params.documentId,
-            solutionType,
-            verificationStatus: isOfficial ? 'VERIFIED' : 'AI_ASSISTED',
-          })
-          .where(eq(examSolutions.id, existingSol[0].id));
-      } else {
-        await db.insert(examSolutions).values({
-          examId: params.examId,
-          solutionType,
-          isOfficial,
-          verificationStatus: isOfficial ? 'VERIFIED' : 'AI_ASSISTED',
-          summaryText: isOfficial
-            ? 'Official Ministry / ONEC solution PDF uploaded by FAHAMNI Administration.'
-            : 'AI-generated pedagogical solution PDF (distinct from official correction).',
-          solutionDocumentId: params.documentId,
-          createdByUid: params.actorUid,
-        });
+      if (!examRow) {
+        throw new Error('Exam not found.');
       }
-    }
 
-    await recordAuditLog({
-      actorUid: params.actorUid,
-      action: 'ADMIN_UPLOAD_EXAM_PDF',
-      entityType: 'exam_document',
-      entityId: String(params.documentId),
-      metadata: {
-        examId: params.examId,
-        examSlug: examRow.slug,
-        target: params.target,
-      },
+      // Check idempotency key inside transaction
+      if (idempotencyKey) {
+        const [existingDoc] = await tx
+          .select()
+          .from(documents)
+          .where(
+            and(
+              eq(documents.uploadedByUid, params.actorUid),
+              eq(documents.idempotencyKey, idempotencyKey)
+            )
+          )
+          .limit(1);
+
+        if (existingDoc) {
+          return {
+            document: existingDoc,
+            link: {
+              examId: params.examId,
+              examSlug: examRow.slug,
+              documentId: existingDoc.id,
+              target: params.target,
+            },
+            idempotentReplay: true,
+          };
+        }
+      }
+
+      const [insertedDoc] = await tx
+        .insert(documents)
+        .values({
+          storageKey,
+          originalFilename: safeFilename,
+          mimeType: 'application/pdf',
+          sizeBytes: buffer.length,
+          sha256Checksum,
+          uploadedByUid: params.actorUid,
+          visibility: params.visibility ?? 'AUTHENTICATED',
+          idempotencyKey,
+        })
+        .returning();
+
+      const now = new Date();
+      if (params.target === 'ORIGINAL_EXAM') {
+        await tx
+          .update(exams)
+          .set({
+            originalDocumentId: insertedDoc.id,
+            updatedAt: now,
+          })
+          .where(eq(exams.id, params.examId));
+      } else {
+        const isOfficial = params.target === 'OFFICIAL_SOLUTION';
+        const solutionType = isOfficial ? 'OFFICIAL_MINISTRY' : 'AI_GENERATED';
+        const verificationStatus = isOfficial ? 'VERIFIED' : 'AI_ASSISTED';
+
+        // Atomic UPSERT using unique (exam_id, is_official) — eliminates duplicate rows under concurrency
+        await tx
+          .insert(examSolutions)
+          .values({
+            examId: params.examId,
+            solutionType,
+            isOfficial,
+            verificationStatus,
+            summaryText: isOfficial
+              ? 'Official Ministry / ONEC solution PDF uploaded by FAHAMNI Administration.'
+              : 'AI-generated pedagogical solution PDF (distinct from official correction).',
+            solutionDocumentId: insertedDoc.id,
+            createdByUid: params.actorUid,
+          })
+          .onConflictDoUpdate({
+            target: [examSolutions.examId, examSolutions.isOfficial],
+            set: {
+              solutionDocumentId: insertedDoc.id,
+              solutionType,
+              verificationStatus,
+            },
+          });
+      }
+
+      await recordAuditLog(
+        {
+          actorUid: params.actorUid,
+          action: 'ADMIN_UPLOAD_EXAM_PDF',
+          entityType: 'exam_document',
+          entityId: String(insertedDoc.id),
+          metadata: {
+            examId: params.examId,
+            examSlug: examRow.slug,
+            target: params.target,
+            originalFilename: insertedDoc.originalFilename,
+            sizeBytes: insertedDoc.sizeBytes,
+          },
+        },
+        tx
+      );
+
+      if (internalOptions?.beforeFilePromoteHook) {
+        await internalOptions.beforeFilePromoteHook();
+      }
+
+      // Atomic POSIX rename promotes the staged PDF into its canonical path right before commit
+      await fs.promises.rename(stagingPath, finalPath);
+      promoted = true;
+
+      if (internalOptions?.beforeCommitHook) {
+        await internalOptions.beforeCommitHook();
+      }
+
+      return {
+        document: insertedDoc,
+        link: {
+          examId: params.examId,
+          examSlug: examRow.slug,
+          documentId: insertedDoc.id,
+          target: params.target,
+        },
+        idempotentReplay: false,
+      };
     });
 
-    return {
-      examId: params.examId,
-      examSlug: examRow.slug,
-      documentId: params.documentId,
-      target: params.target,
-    };
+    if (result.idempotentReplay) {
+      await safeUnlinkFile(stagingPath);
+    }
+
+    return result;
+  } catch (error) {
+    // Always remove staged or promoted file if transaction failed or rolled back
+    await safeUnlinkFile(stagingPath);
+    if (promoted) {
+      await safeUnlinkFile(finalPath);
+    }
+    console.error('Database error in uploadAndLinkExamPdf:', error);
+    if (
+      error instanceof Error &&
+      (error.message === 'Exam not found.' ||
+        error.message.includes('Invalid file format') ||
+        error.message.includes('maximum allowed size') ||
+        error.message.includes('too small') ||
+        error.message.includes('Empty PDF'))
+    ) {
+      throw error;
+    }
+    throw new Error('Failed to upload and link PDF document to exam.', { cause: error });
+  }
+}
+
+export async function linkPdfToExam(
+  params: {
+    examId: number;
+    documentId: number;
+    target: PdfLinkTarget;
+    actorUid: string;
+  },
+  internalOptions?: { beforeCommitHook?: () => Promise<void> }
+) {
+  try {
+    return await db.transaction(async (tx) => {
+      const [examRow] = await tx
+        .select()
+        .from(exams)
+        .where(eq(exams.id, params.examId))
+        .for('update');
+
+      if (!examRow) {
+        throw new Error('Exam not found.');
+      }
+
+      const [docRow] = await tx
+        .select({ id: documents.id })
+        .from(documents)
+        .where(eq(documents.id, params.documentId))
+        .limit(1);
+
+      if (!docRow) {
+        throw new Error('Document not found.');
+      }
+
+      if (params.target === 'ORIGINAL_EXAM') {
+        await tx
+          .update(exams)
+          .set({
+            originalDocumentId: params.documentId,
+            updatedAt: new Date(),
+          })
+          .where(eq(exams.id, params.examId));
+      } else {
+        const isOfficial = params.target === 'OFFICIAL_SOLUTION';
+        const solutionType = isOfficial ? 'OFFICIAL_MINISTRY' : 'AI_GENERATED';
+        const verificationStatus = isOfficial ? 'VERIFIED' : 'AI_ASSISTED';
+
+        await tx
+          .insert(examSolutions)
+          .values({
+            examId: params.examId,
+            solutionType,
+            isOfficial,
+            verificationStatus,
+            summaryText: isOfficial
+              ? 'Official Ministry / ONEC solution PDF uploaded by FAHAMNI Administration.'
+              : 'AI-generated pedagogical solution PDF (distinct from official correction).',
+            solutionDocumentId: params.documentId,
+            createdByUid: params.actorUid,
+          })
+          .onConflictDoUpdate({
+            target: [examSolutions.examId, examSolutions.isOfficial],
+            set: {
+              solutionDocumentId: params.documentId,
+              solutionType,
+              verificationStatus,
+            },
+          });
+      }
+
+      await recordAuditLog(
+        {
+          actorUid: params.actorUid,
+          action: 'ADMIN_UPLOAD_EXAM_PDF',
+          entityType: 'exam_document',
+          entityId: String(params.documentId),
+          metadata: {
+            examId: params.examId,
+            examSlug: examRow.slug,
+            target: params.target,
+          },
+        },
+        tx
+      );
+
+      if (internalOptions?.beforeCommitHook) {
+        await internalOptions.beforeCommitHook();
+      }
+
+      return {
+        examId: params.examId,
+        examSlug: examRow.slug,
+        documentId: params.documentId,
+        target: params.target,
+      };
+    });
   } catch (error) {
     console.error('Database error in linkPdfToExam:', error);
-    if (error instanceof Error && error.message === 'Exam not found.') {
+    if (
+      error instanceof Error &&
+      (error.message === 'Exam not found.' || error.message === 'Document not found.')
+    ) {
       throw error;
     }
     throw new Error('Failed to link PDF document to exam.', { cause: error });
@@ -381,38 +706,131 @@ export async function listDocumentsForAdmin() {
   }
 }
 
-export async function deleteDocumentForAdmin(docId: number, actorUid: string): Promise<boolean> {
+/**
+ * Atomically deletes the document metadata row and writes the audit record inside
+ * a single transaction; removes the physical PDF file only AFTER the DB commit
+ * succeeds (any crash between commit and unlink is recovered by reconcileOrphanedDocumentFiles).
+ */
+export async function deleteDocumentForAdmin(
+  docId: number,
+  actorUid: string,
+  internalOptions?: { beforeCommitHook?: () => Promise<void> }
+): Promise<boolean> {
   try {
-    const [doc] = await db.select().from(documents).where(eq(documents.id, docId)).limit(1);
-    if (!doc) return false;
+    const deletedDoc = await db.transaction(async (tx) => {
+      const [doc] = await tx
+        .select()
+        .from(documents)
+        .where(eq(documents.id, docId))
+        .for('update');
 
-    await db.delete(documents).where(eq(documents.id, docId));
+      if (!doc) return null;
 
-    try {
-      const targetPath = resolveConfinedPath(doc.storageKey);
-      if (fs.existsSync(targetPath)) {
-        await fs.promises.unlink(targetPath);
+      await tx.delete(documents).where(eq(documents.id, docId));
+
+      await recordAuditLog(
+        {
+          actorUid,
+          action: 'ADMIN_DELETE_DOCUMENT',
+          entityType: 'document',
+          entityId: String(docId),
+          metadata: {
+            originalFilename: doc.originalFilename,
+            sizeBytes: doc.sizeBytes,
+            storageKey: doc.storageKey,
+          },
+        },
+        tx
+      );
+
+      if (internalOptions?.beforeCommitHook) {
+        await internalOptions.beforeCommitHook();
       }
-    } catch (fsErr) {
-      console.error('Failed to remove PDF file from disk:', fsErr);
-    }
 
-    await recordAuditLog({
-      actorUid,
-      action: 'ADMIN_DELETE_DOCUMENT',
-      entityType: 'document',
-      entityId: String(docId),
-      metadata: {
-        originalFilename: doc.originalFilename,
-        sizeBytes: doc.sizeBytes,
-      },
+      return doc;
     });
+
+    if (!deletedDoc) return false;
+
+    // Physical file deletion runs strictly AFTER DB commit; orphan reconciler catches crashes here
+    const targetPath = resolveConfinedPath(deletedDoc.storageKey);
+    await safeUnlinkFile(targetPath);
 
     return true;
   } catch (error) {
     console.error('Database error in deleteDocumentForAdmin:', error);
     throw new Error('Unable to delete PDF document.', { cause: error });
   }
+}
+
+/**
+ * Crash-recovery reconciliation between filesystem storage (`storage/documents`)
+ * and PostgreSQL `documents`. Removes stale `.tmp` staging files and orphaned
+ * `.pdf` files whose DB metadata row was rolled back or deleted, while reporting
+ * any DB rows whose backing disk file is missing.
+ */
+export async function reconcileOrphanedDocumentFiles(options?: {
+  gracePeriodMs?: number;
+}): Promise<{
+  removedTempFiles: string[];
+  removedOrphanPdfFiles: string[];
+  missingDiskFiles: string[];
+}> {
+  ensureStorageDir();
+  const gracePeriodMs = Math.max(0, options?.gracePeriodMs ?? 5 * 60 * 1000);
+  const cutoffMs = Date.now() - gracePeriodMs;
+
+  const dbRows = await db.select({ storageKey: documents.storageKey }).from(documents);
+  const knownKeys = new Set(dbRows.map((r) => r.storageKey));
+
+  const entries = await fs.promises.readdir(STORAGE_ROOT);
+  const diskPdfKeys = new Set<string>();
+  const removedTempFiles: string[] = [];
+  const removedOrphanPdfFiles: string[] = [];
+
+  for (const name of entries) {
+    const isTmp = SAFE_STAGING_KEY_RE.test(name);
+    const isPdf = SAFE_STORAGE_KEY_RE.test(name);
+    if (!isTmp && !isPdf) continue;
+
+    const fullPath = isTmp ? resolveConfinedStagingPath(name) : resolveConfinedPath(name);
+    let stat: fs.Stats;
+    try {
+      stat = await fs.promises.stat(fullPath);
+    } catch {
+      continue;
+    }
+    if (!stat.isFile()) continue;
+
+    const pastGracePeriod = gracePeriodMs === 0 || stat.mtimeMs <= cutoffMs;
+
+    if (isTmp) {
+      if (pastGracePeriod) {
+        await safeUnlinkFile(fullPath);
+        removedTempFiles.push(name);
+      }
+      continue;
+    }
+
+    diskPdfKeys.add(name);
+    if (!knownKeys.has(name) && pastGracePeriod) {
+      await safeUnlinkFile(fullPath);
+      removedOrphanPdfFiles.push(name);
+    }
+  }
+
+  const missingDiskFiles: string[] = [];
+  for (const key of knownKeys) {
+    if (!diskPdfKeys.has(key)) {
+      missingDiskFiles.push(key);
+    }
+  }
+
+  return {
+    removedTempFiles,
+    removedOrphanPdfFiles,
+    missingDiskFiles,
+  };
 }
 
 // ============================================================================

@@ -213,7 +213,7 @@ export async function getDailyStudyGoalSnapshot(
         profileRows[0]?.educationLevel ?? 'BAC',
         profileRows[0]?.branch ?? 'Sciences Expérimentales'
       );
-      taskRows = await db
+      await db
         .insert(dailyStudyTasks)
         .values(
           starter.map((item, idx) => ({
@@ -226,7 +226,13 @@ export async function getDailyStudyGoalSnapshot(
             sortOrder: idx,
           }))
         )
-        .returning();
+        .onConflictDoNothing();
+
+      taskRows = await db
+        .select()
+        .from(dailyStudyTasks)
+        .where(and(eq(dailyStudyTasks.profileUid, uid), eq(dailyStudyTasks.taskDate, todayDateKey)))
+        .orderBy(asc(dailyStudyTasks.sortOrder), asc(dailyStudyTasks.id));
     }
 
     const goalConfig = goalConfigRows[0];

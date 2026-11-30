@@ -45,7 +45,10 @@ export const profiles = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index('profiles_role_idx').on(table.role)]
+  (table) => [
+    index('profiles_role_idx').on(table.role),
+    check('profiles_valid_role', sql`${table.role} IN ('STUDENT', 'ADMIN')`),
+  ]
 );
 
 export const studentProfiles = pgTable(
@@ -85,6 +88,8 @@ export const studentProfiles = pgTable(
     index('student_profiles_level_idx').on(table.educationLevel),
     index('student_profiles_wilaya_idx').on(table.wilaya),
     check('student_profiles_credits_non_negative', sql`${table.creditsDzd} >= 0`),
+    check('student_profiles_streak_non_negative', sql`${table.studyStreakDays} >= 0`),
+    check('student_profiles_daily_goal_positive', sql`${table.dailyGoalMinutes} > 0`),
   ]
 );
 
@@ -194,9 +199,16 @@ export const documents = pgTable(
     sha256Checksum: text('sha256_checksum').notNull(),
     uploadedByUid: text('uploaded_by_uid').references(() => profiles.uid, { onDelete: 'set null' }),
     visibility: text('visibility').notNull().default('AUTHENTICATED'), // 'PUBLIC' | 'AUTHENTICATED' | 'PRIVATE'
+    idempotencyKey: text('idempotency_key'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index('documents_uploader_idx').on(table.uploadedByUid)]
+  (table) => [
+    index('documents_uploader_idx').on(table.uploadedByUid),
+    uniqueIndex('documents_uploader_idempotency_uidx')
+      .on(table.uploadedByUid, table.idempotencyKey)
+      .where(sql`${table.idempotencyKey} IS NOT NULL`),
+    check('documents_size_positive', sql`${table.sizeBytes} > 0`),
+  ]
 );
 
 export const exams = pgTable(
@@ -261,7 +273,10 @@ export const examSolutions = pgTable(
     createdByUid: text('created_by_uid').references(() => profiles.uid, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index('exam_solutions_exam_idx').on(table.examId)]
+  (table) => [
+    index('exam_solutions_exam_idx').on(table.examId),
+    uniqueIndex('exam_solutions_exam_official_uidx').on(table.examId, table.isOfficial),
+  ]
 );
 
 // ============================================================================
@@ -360,11 +375,24 @@ export const quizAttempts = pgTable(
     accuracyPercent: integer('accuracy_percent').notNull().default(0),
     durationSeconds: integer('duration_seconds').notNull().default(0),
     weakTopicsJson: jsonb('weak_topics_json').$type<string[]>().notNull().default([]),
+    idempotencyKey: text('idempotency_key'),
     completedAt: timestamp('completed_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
     index('quiz_attempts_profile_idx').on(table.profileUid),
     index('quiz_attempts_completed_idx').on(table.completedAt),
+    uniqueIndex('quiz_attempts_profile_idempotency_uidx')
+      .on(table.profileUid, table.idempotencyKey)
+      .where(sql`${table.idempotencyKey} IS NOT NULL`),
+    check(
+      'quiz_attempts_score_bounds',
+      sql`${table.score} >= 0 AND ${table.maxScore} > 0 AND ${table.score} <= ${table.maxScore}`
+    ),
+    check(
+      'quiz_attempts_accuracy_bounds',
+      sql`${table.accuracyPercent} >= 0 AND ${table.accuracyPercent} <= 100`
+    ),
+    check('quiz_attempts_duration_non_negative', sql`${table.durationSeconds} >= 0`),
   ]
 );
 
@@ -402,6 +430,7 @@ export const studentProgress = pgTable(
     dailyGoalTargetExercises: integer('daily_goal_target_exercises').notNull().default(5),
     status: text('status').notNull().default('IN_PROGRESS'), // 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED' | 'MASTERED'
     weakTopicTag: text('weak_topic_tag').notNull().default(''),
+    idempotencyKey: text('idempotency_key'),
     lastAccessedAt: timestamp('last_accessed_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -409,6 +438,28 @@ export const studentProgress = pgTable(
     index('student_progress_profile_idx').on(table.profileUid),
     index('student_progress_exam_idx').on(table.profileUid, table.examId),
     index('student_progress_lesson_idx').on(table.profileUid, table.lessonId),
+    uniqueIndex('student_progress_subject_uidx')
+      .on(table.profileUid, table.subjectId)
+      .where(
+        sql`${table.subjectId} IS NOT NULL AND ${table.examId} IS NULL AND ${table.lessonId} IS NULL`
+      ),
+    uniqueIndex('student_progress_exam_uidx')
+      .on(table.profileUid, table.examId)
+      .where(sql`${table.examId} IS NOT NULL`),
+    uniqueIndex('student_progress_lesson_uidx')
+      .on(table.profileUid, table.lessonId)
+      .where(sql`${table.lessonId} IS NOT NULL`),
+    uniqueIndex('student_progress_goal_config_uidx')
+      .on(table.profileUid)
+      .where(sql`${table.weakTopicTag} = 'DAILY_GOAL_CONFIG'`),
+    uniqueIndex('student_progress_idempotency_uidx')
+      .on(table.profileUid, table.idempotencyKey)
+      .where(sql`${table.idempotencyKey} IS NOT NULL`),
+    check(
+      'student_progress_mastery_bounds',
+      sql`${table.masteryPercent} >= 0 AND ${table.masteryPercent} <= 100`
+    ),
+    check('student_progress_study_minutes_non_negative', sql`${table.studyMinutes} >= 0`),
   ]
 );
 
@@ -429,7 +480,36 @@ export const dailyStudyTasks = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index('daily_study_tasks_user_date_idx').on(table.profileUid, table.taskDate)]
+  (table) => [
+    index('daily_study_tasks_user_date_idx').on(table.profileUid, table.taskDate),
+    uniqueIndex('daily_study_tasks_starter_uidx')
+      .on(table.profileUid, table.taskDate, table.sortOrder)
+      .where(sql`${table.sortOrder} < 10`),
+    check('daily_study_tasks_minutes_positive', sql`${table.estimatedMinutes} > 0`),
+  ]
+);
+
+export const dailyGoalMilestones = pgTable(
+  'daily_goal_milestones',
+  {
+    id: serial('id').primaryKey(),
+    profileUid: text('profile_uid')
+      .notNull()
+      .references(() => profiles.uid, { onDelete: 'cascade' }),
+    milestoneDateUtc: text('milestone_date_utc').notNull(), // UTC YYYY-MM-DD
+    goalType: text('goal_type').notNull().default('TIME'), // 'TIME' | 'EXERCISES'
+    targetValue: integer('target_value').notNull(),
+    achievedValue: integer('achieved_value').notNull(),
+    streakAfter: integer('streak_after').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('daily_goal_milestones_user_date_uidx').on(table.profileUid, table.milestoneDateUtc),
+    check(
+      'daily_goal_milestones_positive_vals',
+      sql`${table.targetValue} > 0 AND ${table.achievedValue} >= 0 AND ${table.streakAfter} >= 1`
+    ),
+  ]
 );
 
 export const favorites = pgTable(
@@ -473,6 +553,7 @@ export const aiConversations = pgTable(
   (table) => [
     index('ai_conversations_profile_idx').on(table.profileUid),
     index('ai_conversations_updated_idx').on(table.updatedAt),
+    check('ai_conversations_message_count_non_negative', sql`${table.messageCount} >= 0`),
   ]
 );
 
@@ -491,9 +572,20 @@ export const aiMessages = pgTable(
     isAiGenerated: boolean('is_ai_generated').notNull().default(false),
     feedbackRating: integer('feedback_rating'), // 1 = helpful, -1 = not helpful
     tokenEstimate: integer('token_estimate').notNull().default(0),
+    idempotencyKey: text('idempotency_key'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index('ai_messages_conv_idx').on(table.conversationId)]
+  (table) => [
+    index('ai_messages_conv_idx').on(table.conversationId),
+    uniqueIndex('ai_messages_conv_role_idempotency_uidx')
+      .on(table.conversationId, table.role, table.idempotencyKey)
+      .where(sql`${table.idempotencyKey} IS NOT NULL`),
+    check('ai_messages_valid_role', sql`${table.role} IN ('user', 'assistant')`),
+    check(
+      'ai_messages_valid_feedback',
+      sql`${table.feedbackRating} IS NULL OR ${table.feedbackRating} IN (-1, 1)`
+    ),
+  ]
 );
 
 // ============================================================================
@@ -719,6 +811,23 @@ export const aiQuotaOverrides = pgTable(
       'ai_quota_overrides_limit_positive',
       sql`${table.overrideDailyLimit} IS NULL OR ${table.overrideDailyLimit} > 0`
     ),
+  ]
+);
+
+export const apiRateLimitBuckets = pgTable(
+  'api_rate_limit_buckets',
+  {
+    id: serial('id').primaryKey(),
+    bucketKey: text('bucket_key').notNull(),
+    windowStart: timestamp('window_start', { withTimezone: true }).notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    hitCount: integer('hit_count').notNull().default(1),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('api_rate_limit_bucket_window_uidx').on(table.bucketKey, table.windowStart),
+    index('api_rate_limit_expires_idx').on(table.expiresAt),
+    check('api_rate_limit_hit_count_positive', sql`${table.hitCount} >= 1`),
   ]
 );
 

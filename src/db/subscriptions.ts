@@ -418,24 +418,13 @@ export async function requestSubscriptionPlanChange(
       // CASE 2: Paid plan paid from existing settled WALLET_DZD balance (atomic)
       if (input.paymentMethod === 'WALLET_DZD') {
         if (lockedProfile.creditsDzd < priceDzd) {
-          await tx.insert(auditLogs).values({
-            actorUid: input.uid,
-            action: 'WALLET_DEBIT_INSUFFICIENT_FUNDS',
-            entityType: 'wallet',
-            entityId: input.uid,
-            metadata: {
-              requestedDzd: priceDzd,
-              availableDzd: lockedProfile.creditsDzd,
-              planTier: input.planTier,
-              billingCycle: input.billingCycle,
-            },
-          });
-
-          throw new FinancialError(
+          const err = new FinancialError(
             400,
             'INSUFFICIENT_WALLET_BALANCE',
             `Solde portefeuille insuffisant (${lockedProfile.creditsDzd.toLocaleString('fr-FR')} DZD disponibles pour ${priceDzd.toLocaleString('fr-FR')} DZD requis).`
-          );
+          ) as FinancialError & { availableDzd?: number };
+          err.availableDzd = lockedProfile.creditsDzd;
+          throw err;
         }
 
         const balanceBefore = lockedProfile.creditsDzd;
@@ -744,6 +733,24 @@ export async function requestSubscriptionPlanChange(
     };
   } catch (error) {
     if (error instanceof FinancialError) {
+      if (error.code === 'INSUFFICIENT_WALLET_BALANCE') {
+        const availableDzd = (error as FinancialError & { availableDzd?: number }).availableDzd;
+        await db
+          .insert(auditLogs)
+          .values({
+            actorUid: input.uid,
+            action: 'WALLET_DEBIT_INSUFFICIENT_FUNDS',
+            entityType: 'wallet',
+            entityId: input.uid,
+            metadata: {
+              requestedDzd: priceDzd,
+              availableDzd: availableDzd ?? null,
+              planTier: input.planTier,
+              billingCycle: input.billingCycle,
+            },
+          })
+          .catch(() => {});
+      }
       throw error;
     }
     if (error instanceof Error && (error as Error & { statusCode?: number }).statusCode) {
@@ -763,12 +770,15 @@ export const activateSubscriptionPlan = requestSubscriptionPlanChange;
  * Creates a PENDING wallet top-up intent without modifying student_profiles.credits_dzd.
  * Balance is ONLY credited atomically when a verified external settlement webhook confirms payment.
  */
-export async function initiateWalletTopUp(input: {
-  uid: string;
-  amountDzd: number;
-  paymentMethod: ExternalPaymentMethod;
-  idempotencyKey?: string | null;
-}) {
+export async function initiateWalletTopUp(
+  input: {
+    uid: string;
+    amountDzd: number;
+    paymentMethod: ExternalPaymentMethod;
+    idempotencyKey?: string | null;
+  },
+  internalOptions?: { beforeCommitHook?: () => Promise<void> }
+) {
   if (!ALLOWED_TOPUP_SET.has(input.amountDzd)) {
     throw new FinancialError(400, 'INVALID_TOPUP_AMOUNT', 'Unsupported DZD wallet top-up amount.');
   }
@@ -871,6 +881,10 @@ export async function initiateWalletTopUp(input: {
         },
       });
 
+      if (internalOptions?.beforeCommitHook) {
+        await internalOptions.beforeCommitHook();
+      }
+
       return {
         payment: payRow,
         creditsDzd: lockedProfile.creditsDzd,
@@ -953,7 +967,10 @@ export const topUpWalletCredits = initiateWalletTopUp;
  * Allows a student to cancel their own PENDING payment before external settlement.
  * Terminal payments (COMPLETED, FAILED, CANCELLED) cannot be altered or deleted.
  */
-export async function cancelPendingPayment(input: { uid: string; referenceCode: string }) {
+export async function cancelPendingPayment(
+  input: { uid: string; referenceCode: string },
+  internalOptions?: { beforeCommitHook?: () => Promise<void> }
+) {
   const ref = input.referenceCode.trim();
   if (!ref || ref.length > 120) {
     throw new FinancialError(400, 'INVALID_REFERENCE_CODE', 'Invalid payment reference code.');
@@ -1026,6 +1043,10 @@ export async function cancelPendingPayment(input: { uid: string; referenceCode: 
         subscriptionId: payment.subscriptionId,
       },
     });
+
+    if (internalOptions?.beforeCommitHook) {
+      await internalOptions.beforeCommitHook();
+    }
 
     return { payment: updatedPayment };
   });
@@ -1529,7 +1550,7 @@ export async function settleVerifiedPaymentEvent(
           )
         );
 
-      await tx
+      const [activatedSub] = await tx
         .update(subscriptions)
         .set({
           status: 'ACTIVE',
@@ -1537,7 +1558,16 @@ export async function settleVerifiedPaymentEvent(
           currentPeriodEnd: periodEnd,
           updatedAt: now,
         })
-        .where(and(eq(subscriptions.id, linkedSub.id), eq(subscriptions.status, 'PENDING_PAYMENT')));
+        .where(and(eq(subscriptions.id, linkedSub.id), eq(subscriptions.status, 'PENDING_PAYMENT')))
+        .returning();
+
+      if (!activatedSub) {
+        throw new FinancialError(
+          409,
+          'SUBSCRIPTION_ACTIVATION_FAILED',
+          'Linked subscription was no longer in PENDING_PAYMENT state; rolling back settlement.'
+        );
+      }
 
       await tx
         .update(studentProfiles)

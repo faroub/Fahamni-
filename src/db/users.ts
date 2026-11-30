@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   auditLogs,
@@ -6,11 +6,14 @@ import {
   NotificationPrefs,
   profiles,
   studentProfiles,
+  studentProgress,
 } from './schema.ts';
 
 const INITIAL_ADMIN_EMAIL = (process.env.INITIAL_ADMIN_EMAIL || 'oubbati@gmail.com').trim().toLowerCase();
 
 export type UserRole = 'STUDENT' | 'ADMIN';
+export type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+export type DbExecutor = typeof db | DbTransaction;
 
 export interface HydratedUserAccount {
   uid: string;
@@ -50,21 +53,36 @@ function generateMatricule(uid: string): string {
   return `ALG-3AS-${hash}`;
 }
 
-export async function recordAuditLog(params: {
-  actorUid?: string | null;
-  action: string;
-  entityType: string;
-  entityId?: string | null;
-  metadata?: Record<string, unknown>;
-}) {
+/**
+ * Records an audit log entry.
+ * When a transaction `tx` is supplied, errors propagate so the enclosing
+ * business transaction rolls back if the audit record cannot be persisted.
+ */
+export async function recordAuditLog(
+  params: {
+    actorUid?: string | null;
+    action: string;
+    entityType: string;
+    entityId?: string | null;
+    metadata?: Record<string, unknown>;
+  },
+  tx?: DbTransaction
+) {
+  const values = {
+    actorUid: params.actorUid ?? null,
+    action: params.action,
+    entityType: params.entityType,
+    entityId: params.entityId ?? null,
+    metadata: params.metadata ?? {},
+  };
+
+  if (tx) {
+    await tx.insert(auditLogs).values(values);
+    return;
+  }
+
   try {
-    await db.insert(auditLogs).values({
-      actorUid: params.actorUid ?? null,
-      action: params.action,
-      entityType: params.entityType,
-      entityId: params.entityId ?? null,
-      metadata: params.metadata ?? {},
-    });
+    await db.insert(auditLogs).values(values);
   } catch (error) {
     console.error('Failed to write audit log:', error);
   }
@@ -131,42 +149,27 @@ function mapAccount(
 }
 
 /**
- * Concurrency-safe upsert of authenticated Firebase user into PostgreSQL.
- * Automatically grants ADMIN role only to the configured owner email.
+ * Atomically upserts an authenticated Firebase user and their companion
+ * `student_profiles` record inside a single short PostgreSQL transaction.
+ * Eliminates read-before-write races and prevents half-provisioned accounts.
  */
-export async function getOrCreateUserAccount(input: {
-  uid: string;
-  email: string;
-  displayName?: string;
-  photoURL?: string;
-}): Promise<HydratedUserAccount> {
+export async function getOrCreateUserAccount(
+  input: {
+    uid: string;
+    email: string;
+    displayName?: string;
+    photoURL?: string;
+  },
+  internalOptions?: { beforeCommitHook?: () => Promise<void> }
+): Promise<HydratedUserAccount> {
   try {
     const cleanEmail = input.email.trim().toLowerCase();
     const shouldBeAdmin = cleanEmail === INITIAL_ADMIN_EMAIL;
     const defaultName = input.displayName?.trim() || cleanEmail.split('@')[0] || 'Étudiant FAHAMNI';
+    const now = new Date();
 
-    const existing = await db
-      .select()
-      .from(profiles)
-      .where(eq(profiles.uid, input.uid))
-      .limit(1);
-
-    let profileRow: typeof profiles.$inferSelect;
-
-    if (existing.length > 0) {
-      const updated = await db
-        .update(profiles)
-        .set({
-          email: cleanEmail,
-          avatarUrl: input.photoURL ?? existing[0].avatarUrl,
-          role: shouldBeAdmin ? 'ADMIN' : existing[0].role,
-          updatedAt: new Date(),
-        })
-        .where(eq(profiles.uid, input.uid))
-        .returning();
-      profileRow = updated[0];
-    } else {
-      const inserted = await db
+    return await db.transaction(async (tx) => {
+      const [profileRow] = await tx
         .insert(profiles)
         .values({
           uid: input.uid,
@@ -177,38 +180,50 @@ export async function getOrCreateUserAccount(input: {
           role: shouldBeAdmin ? 'ADMIN' : 'STUDENT',
           preferredLang: 'ar',
           isActive: true,
+          updatedAt: now,
         })
         .onConflictDoUpdate({
           target: profiles.uid,
           set: {
             email: cleanEmail,
-            avatarUrl: input.photoURL ?? null,
-            updatedAt: new Date(),
+            avatarUrl:
+              input.photoURL !== undefined
+                ? input.photoURL
+                : sql`${profiles.avatarUrl}`,
+            role: shouldBeAdmin ? 'ADMIN' : sql`${profiles.role}`,
+            updatedAt: now,
           },
         })
         .returning();
-      profileRow = inserted[0];
-    }
 
-    await db
-      .insert(studentProfiles)
-      .values({
-        profileUid: input.uid,
-        matricule: generateMatricule(input.uid),
-        notificationsJson: DEFAULT_NOTIFICATION_PREFS,
-        onboardingCompleted: false,
-      })
-      .onConflictDoNothing({
-        target: studentProfiles.profileUid,
-      });
+      await tx
+        .insert(studentProfiles)
+        .values({
+          profileUid: input.uid,
+          matricule: generateMatricule(input.uid),
+          notificationsJson: DEFAULT_NOTIFICATION_PREFS,
+          onboardingCompleted: false,
+        })
+        .onConflictDoNothing({
+          target: studentProfiles.profileUid,
+        });
 
-    const studentRows = await db
-      .select()
-      .from(studentProfiles)
-      .where(eq(studentProfiles.profileUid, input.uid))
-      .limit(1);
+      const [studentRow] = await tx
+        .select()
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, input.uid))
+        .limit(1);
 
-    return mapAccount(profileRow, studentRows[0]);
+      if (!profileRow || !studentRow) {
+        throw new Error('Account provisioning invariant failed: missing profile or student profile.');
+      }
+
+      if (internalOptions?.beforeCommitHook) {
+        await internalOptions.beforeCommitHook();
+      }
+
+      return mapAccount(profileRow, studentRow);
+    });
   } catch (error) {
     console.error('Database error in getOrCreateUserAccount:', error);
     throw new Error('Unable to load user account right now. Please try again shortly.', {
@@ -232,51 +247,85 @@ export async function completeStudentOnboarding(
     targetGrade: number;
     preferredDialect: 'mixte' | 'french' | 'arabic';
     pedagogicStyle: 'rigorous' | 'socratic' | 'concise';
-  }
+  },
+  internalOptions?: { beforeCommitHook?: () => Promise<void> }
 ): Promise<HydratedUserAccount> {
   try {
-    const [updatedProfile] = await db
-      .update(profiles)
-      .set({
-        fullName: payload.fullName,
-        arabicName: payload.arabicName,
-        preferredLang: payload.preferredLang,
-        updatedAt: new Date(),
-      })
-      .where(eq(profiles.uid, uid))
-      .returning();
+    return await db.transaction(async (tx) => {
+      const now = new Date();
 
-    const [updatedStudent] = await db
-      .update(studentProfiles)
-      .set({
-        educationLevel: payload.educationLevel,
-        academicYear: payload.academicYear,
-        branch: payload.branch,
-        wilaya: payload.wilaya,
-        lycee: payload.lycee,
-        dailyGoalMinutes: payload.dailyGoalMinutes,
-        targetGrade: payload.targetGrade,
-        preferredDialect: payload.preferredDialect,
-        pedagogicStyle: payload.pedagogicStyle,
-        onboardingCompleted: true,
-        updatedAt: new Date(),
-      })
-      .where(eq(studentProfiles.profileUid, uid))
-      .returning();
+      const [updatedProfile] = await tx
+        .update(profiles)
+        .set({
+          fullName: payload.fullName,
+          arabicName: payload.arabicName,
+          preferredLang: payload.preferredLang,
+          updatedAt: now,
+        })
+        .where(eq(profiles.uid, uid))
+        .returning();
 
-    await recordAuditLog({
-      actorUid: uid,
-      action: 'STUDENT_ONBOARDING_COMPLETED',
-      entityType: 'student_profile',
-      entityId: String(updatedStudent.id),
-      metadata: {
-        educationLevel: payload.educationLevel,
-        branch: payload.branch,
-        wilaya: payload.wilaya,
-      },
+      if (!updatedProfile) {
+        throw new Error('User profile not found.');
+      }
+
+      const [updatedStudent] = await tx
+        .update(studentProfiles)
+        .set({
+          educationLevel: payload.educationLevel,
+          academicYear: payload.academicYear,
+          branch: payload.branch,
+          wilaya: payload.wilaya,
+          lycee: payload.lycee,
+          dailyGoalMinutes: payload.dailyGoalMinutes,
+          targetGrade: payload.targetGrade,
+          preferredDialect: payload.preferredDialect,
+          pedagogicStyle: payload.pedagogicStyle,
+          onboardingCompleted: true,
+          updatedAt: now,
+        })
+        .where(eq(studentProfiles.profileUid, uid))
+        .returning();
+
+      if (!updatedStudent) {
+        throw new Error('Student profile not found.');
+      }
+
+      // Keep any existing DAILY_GOAL_CONFIG row synchronized atomically
+      await tx
+        .update(studentProgress)
+        .set({
+          dailyGoalTargetMinutes: payload.dailyGoalMinutes,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(studentProgress.profileUid, uid),
+            eq(studentProgress.weakTopicTag, 'DAILY_GOAL_CONFIG')
+          )
+        );
+
+      await recordAuditLog(
+        {
+          actorUid: uid,
+          action: 'STUDENT_ONBOARDING_COMPLETED',
+          entityType: 'student_profile',
+          entityId: String(updatedStudent.id),
+          metadata: {
+            educationLevel: payload.educationLevel,
+            branch: payload.branch,
+            wilaya: payload.wilaya,
+          },
+        },
+        tx
+      );
+
+      if (internalOptions?.beforeCommitHook) {
+        await internalOptions.beforeCommitHook();
+      }
+
+      return mapAccount(updatedProfile, updatedStudent);
     });
-
-    return mapAccount(updatedProfile, updatedStudent);
   } catch (error) {
     console.error('Database error in completeStudentOnboarding:', error);
     throw new Error('Failed to save onboarding preferences. Please try again.', { cause: error });
@@ -304,48 +353,84 @@ export async function updateStudentProfileData(
     autoOcrBareme?: boolean;
     darkFormulaMode?: boolean;
     notifications?: NotificationPrefs;
-  }
+  },
+  internalOptions?: { beforeCommitHook?: () => Promise<void> }
 ): Promise<HydratedUserAccount> {
   try {
-    const profilePatch: Partial<typeof profiles.$inferInsert> = {
-      updatedAt: new Date(),
-    };
-    if (payload.fullName !== undefined) profilePatch.fullName = payload.fullName;
-    if (payload.arabicName !== undefined) profilePatch.arabicName = payload.arabicName;
-    if (payload.preferredLang !== undefined) profilePatch.preferredLang = payload.preferredLang;
+    return await db.transaction(async (tx) => {
+      const now = new Date();
+      const profilePatch: Partial<typeof profiles.$inferInsert> = {
+        updatedAt: now,
+      };
+      if (payload.fullName !== undefined) profilePatch.fullName = payload.fullName;
+      if (payload.arabicName !== undefined) profilePatch.arabicName = payload.arabicName;
+      if (payload.preferredLang !== undefined) profilePatch.preferredLang = payload.preferredLang;
 
-    const [updatedProfile] = await db
-      .update(profiles)
-      .set(profilePatch)
-      .where(eq(profiles.uid, uid))
-      .returning();
+      const [updatedProfile] = await tx
+        .update(profiles)
+        .set(profilePatch)
+        .where(eq(profiles.uid, uid))
+        .returning();
 
-    const studentPatch: Partial<typeof studentProfiles.$inferInsert> = {
-      updatedAt: new Date(),
-    };
-    if (payload.educationLevel !== undefined) studentPatch.educationLevel = payload.educationLevel;
-    if (payload.academicYear !== undefined) studentPatch.academicYear = payload.academicYear;
-    if (payload.branch !== undefined) studentPatch.branch = payload.branch;
-    if (payload.wilaya !== undefined) studentPatch.wilaya = payload.wilaya;
-    if (payload.lycee !== undefined) studentPatch.lycee = payload.lycee;
-    if (payload.examCenter !== undefined) studentPatch.examCenter = payload.examCenter;
-    if (payload.matricule !== undefined) studentPatch.matricule = payload.matricule;
-    if (payload.phone !== undefined) studentPatch.phone = payload.phone;
-    if (payload.dailyGoalMinutes !== undefined) studentPatch.dailyGoalMinutes = payload.dailyGoalMinutes;
-    if (payload.targetGrade !== undefined) studentPatch.targetGrade = payload.targetGrade;
-    if (payload.preferredDialect !== undefined) studentPatch.preferredDialect = payload.preferredDialect;
-    if (payload.pedagogicStyle !== undefined) studentPatch.pedagogicStyle = payload.pedagogicStyle;
-    if (payload.autoOcrBareme !== undefined) studentPatch.autoOcrBareme = payload.autoOcrBareme;
-    if (payload.darkFormulaMode !== undefined) studentPatch.darkFormulaMode = payload.darkFormulaMode;
-    if (payload.notifications !== undefined) studentPatch.notificationsJson = payload.notifications;
+      if (!updatedProfile) {
+        throw new Error('User profile not found.');
+      }
 
-    const [updatedStudent] = await db
-      .update(studentProfiles)
-      .set(studentPatch)
-      .where(eq(studentProfiles.profileUid, uid))
-      .returning();
+      const studentPatch: Partial<typeof studentProfiles.$inferInsert> = {
+        updatedAt: now,
+      };
+      if (payload.educationLevel !== undefined) studentPatch.educationLevel = payload.educationLevel;
+      if (payload.academicYear !== undefined) studentPatch.academicYear = payload.academicYear;
+      if (payload.branch !== undefined) studentPatch.branch = payload.branch;
+      if (payload.wilaya !== undefined) studentPatch.wilaya = payload.wilaya;
+      if (payload.lycee !== undefined) studentPatch.lycee = payload.lycee;
+      if (payload.examCenter !== undefined) studentPatch.examCenter = payload.examCenter;
+      if (payload.matricule !== undefined) studentPatch.matricule = payload.matricule;
+      if (payload.phone !== undefined) studentPatch.phone = payload.phone;
+      if (payload.dailyGoalMinutes !== undefined)
+        studentPatch.dailyGoalMinutes = payload.dailyGoalMinutes;
+      if (payload.targetGrade !== undefined) studentPatch.targetGrade = payload.targetGrade;
+      if (payload.preferredDialect !== undefined)
+        studentPatch.preferredDialect = payload.preferredDialect;
+      if (payload.pedagogicStyle !== undefined)
+        studentPatch.pedagogicStyle = payload.pedagogicStyle;
+      if (payload.autoOcrBareme !== undefined) studentPatch.autoOcrBareme = payload.autoOcrBareme;
+      if (payload.darkFormulaMode !== undefined)
+        studentPatch.darkFormulaMode = payload.darkFormulaMode;
+      if (payload.notifications !== undefined)
+        studentPatch.notificationsJson = payload.notifications;
 
-    return mapAccount(updatedProfile, updatedStudent);
+      const [updatedStudent] = await tx
+        .update(studentProfiles)
+        .set(studentPatch)
+        .where(eq(studentProfiles.profileUid, uid))
+        .returning();
+
+      if (!updatedStudent) {
+        throw new Error('Student profile not found.');
+      }
+
+      if (payload.dailyGoalMinutes !== undefined) {
+        await tx
+          .update(studentProgress)
+          .set({
+            dailyGoalTargetMinutes: payload.dailyGoalMinutes,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(studentProgress.profileUid, uid),
+              eq(studentProgress.weakTopicTag, 'DAILY_GOAL_CONFIG')
+            )
+          );
+      }
+
+      if (internalOptions?.beforeCommitHook) {
+        await internalOptions.beforeCommitHook();
+      }
+
+      return mapAccount(updatedProfile, updatedStudent);
+    });
   } catch (error) {
     console.error('Database error in updateStudentProfileData:', error);
     throw new Error('Failed to update student profile. Please try again.', { cause: error });

@@ -321,36 +321,39 @@ export async function getExamDetailAndTrackView(uid: string, examKey: string) {
     const row = rows[0];
     const examId = row.exam.id;
 
-    // Increment view counter
-    await db
-      .update(exams)
-      .set({ viewCount: sql`${exams.viewCount} + 1` })
-      .where(eq(exams.id, examId));
+    // Atomically increment view counter and upsert student_progress exam row in one transaction
+    const isMastered = await db.transaction(async (tx) => {
+      await tx
+        .update(exams)
+        .set({ viewCount: sql`${exams.viewCount} + 1` })
+        .where(eq(exams.id, examId));
 
-    // Record student recent view in student_progress
-    const existingProg = await db
-      .select()
-      .from(studentProgress)
-      .where(and(eq(studentProgress.profileUid, uid), eq(studentProgress.examId, examId)))
-      .limit(1);
+      const now = new Date();
+      const [progRow] = await tx
+        .insert(studentProgress)
+        .values({
+          profileUid: uid,
+          subjectId: row.exam.subjectId,
+          lessonId: null,
+          examId,
+          masteryPercent: 25,
+          studyMinutes: 10,
+          status: 'IN_PROGRESS',
+          lastAccessedAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [studentProgress.profileUid, studentProgress.examId],
+          targetWhere: sql`${studentProgress.examId} IS NOT NULL`,
+          set: {
+            lastAccessedAt: now,
+            updatedAt: now,
+          },
+        })
+        .returning({ status: studentProgress.status });
 
-    if (existingProg.length > 0) {
-      await db
-        .update(studentProgress)
-        .set({ lastAccessedAt: new Date(), updatedAt: new Date() })
-        .where(eq(studentProgress.id, existingProg[0].id));
-    } else {
-      await db.insert(studentProgress).values({
-        profileUid: uid,
-        subjectId: row.exam.subjectId,
-        examId,
-        masteryPercent: 25,
-        studyMinutes: 10,
-        status: 'IN_PROGRESS',
-        lastAccessedAt: new Date(),
-        updatedAt: new Date(),
-      });
-    }
+      return progRow?.status === 'MASTERED';
+    });
 
     const [solutionsRows, relatedRows, favRow, bookmarkRow] = await Promise.all([
       db
@@ -419,7 +422,7 @@ export async function getExamDetailAndTrackView(uid: string, examKey: string) {
         originalDocumentSizeBytes: row.originalDocumentSizeBytes ?? null,
         isFavorite: favRow.length > 0,
         isBookmarked: bookmarkRow.length > 0,
-        isMastered: existingProg[0]?.status === 'MASTERED',
+        isMastered,
       },
       solutions: solutionsRows.map((s) => ({
         ...s.solution,
@@ -436,29 +439,34 @@ export async function getExamDetailAndTrackView(uid: string, examKey: string) {
 
 export async function toggleExamFavorite(uid: string, examId: number): Promise<boolean> {
   try {
-    const existing = await db
-      .select()
-      .from(favorites)
-      .where(
-        and(
-          eq(favorites.profileUid, uid),
-          eq(favorites.itemType, 'EXAM'),
-          eq(favorites.itemId, examId)
+    return await db.transaction(async (tx) => {
+      const deleted = await tx
+        .delete(favorites)
+        .where(
+          and(
+            eq(favorites.profileUid, uid),
+            eq(favorites.itemType, 'EXAM'),
+            eq(favorites.itemId, examId)
+          )
         )
-      )
-      .limit(1);
+        .returning({ id: favorites.id });
 
-    if (existing.length > 0) {
-      await db.delete(favorites).where(eq(favorites.id, existing[0].id));
-      return false;
-    }
+      if (deleted.length > 0) {
+        return false;
+      }
 
-    await db.insert(favorites).values({
-      profileUid: uid,
-      itemType: 'EXAM',
-      itemId: examId,
+      await tx
+        .insert(favorites)
+        .values({
+          profileUid: uid,
+          itemType: 'EXAM',
+          itemId: examId,
+        })
+        .onConflictDoNothing({
+          target: [favorites.profileUid, favorites.itemType, favorites.itemId],
+        });
+      return true;
     });
-    return true;
   } catch (error) {
     console.error('Database error in toggleExamFavorite:', error);
     throw new Error('Unable to update favorite status.', { cause: error });
@@ -467,39 +475,44 @@ export async function toggleExamFavorite(uid: string, examId: number): Promise<b
 
 export async function toggleExamBookmark(uid: string, examId: number): Promise<boolean | null> {
   try {
-    const [examRow] = await db
-      .select({ id: exams.id })
-      .from(exams)
-      .where(and(eq(exams.id, examId), eq(exams.publicationStatus, 'PUBLISHED')))
-      .limit(1);
+    return await db.transaction(async (tx) => {
+      const [examRow] = await tx
+        .select({ id: exams.id })
+        .from(exams)
+        .where(and(eq(exams.id, examId), eq(exams.publicationStatus, 'PUBLISHED')))
+        .limit(1);
 
-    if (!examRow) {
-      return null;
-    }
+      if (!examRow) {
+        return null;
+      }
 
-    const existing = await db
-      .select()
-      .from(favorites)
-      .where(
-        and(
-          eq(favorites.profileUid, uid),
-          eq(favorites.itemType, 'SAVED_EXAM'),
-          eq(favorites.itemId, examId)
+      const deleted = await tx
+        .delete(favorites)
+        .where(
+          and(
+            eq(favorites.profileUid, uid),
+            eq(favorites.itemType, 'SAVED_EXAM'),
+            eq(favorites.itemId, examId)
+          )
         )
-      )
-      .limit(1);
+        .returning({ id: favorites.id });
 
-    if (existing.length > 0) {
-      await db.delete(favorites).where(eq(favorites.id, existing[0].id));
-      return false;
-    }
+      if (deleted.length > 0) {
+        return false;
+      }
 
-    await db.insert(favorites).values({
-      profileUid: uid,
-      itemType: 'SAVED_EXAM',
-      itemId: examId,
+      await tx
+        .insert(favorites)
+        .values({
+          profileUid: uid,
+          itemType: 'SAVED_EXAM',
+          itemId: examId,
+        })
+        .onConflictDoNothing({
+          target: [favorites.profileUid, favorites.itemType, favorites.itemId],
+        });
+      return true;
     });
-    return true;
   } catch (error) {
     console.error('Database error in toggleExamBookmark:', error);
     throw new Error('Unable to update bookmark status.', { cause: error });
@@ -508,41 +521,39 @@ export async function toggleExamBookmark(uid: string, examId: number): Promise<b
 
 export async function toggleExamMastered(uid: string, examId: number): Promise<boolean> {
   try {
-    const [examRow] = await db.select().from(exams).where(eq(exams.id, examId)).limit(1);
-    if (!examRow) {
-      throw new Error('Exam not found.');
-    }
+    return await db.transaction(async (tx) => {
+      const [examRow] = await tx.select().from(exams).where(eq(exams.id, examId)).limit(1);
+      if (!examRow) {
+        throw new Error('Exam not found.');
+      }
 
-    const existing = await db
-      .select()
-      .from(studentProgress)
-      .where(and(eq(studentProgress.profileUid, uid), eq(studentProgress.examId, examId)))
-      .limit(1);
-
-    if (existing.length > 0) {
-      const nextMastered = existing[0].status !== 'MASTERED';
-      await db
-        .update(studentProgress)
-        .set({
-          status: nextMastered ? 'MASTERED' : 'IN_PROGRESS',
-          masteryPercent: nextMastered ? 100 : 50,
-          updatedAt: new Date(),
+      const now = new Date();
+      const [upserted] = await tx
+        .insert(studentProgress)
+        .values({
+          profileUid: uid,
+          subjectId: examRow.subjectId,
+          lessonId: null,
+          examId,
+          masteryPercent: 100,
+          studyMinutes: 25,
+          status: 'MASTERED',
+          lastAccessedAt: now,
+          updatedAt: now,
         })
-        .where(eq(studentProgress.id, existing[0].id));
-      return nextMastered;
-    }
+        .onConflictDoUpdate({
+          target: [studentProgress.profileUid, studentProgress.examId],
+          targetWhere: sql`${studentProgress.examId} IS NOT NULL`,
+          set: {
+            status: sql`CASE WHEN ${studentProgress.status} = 'MASTERED' THEN 'IN_PROGRESS' ELSE 'MASTERED' END`,
+            masteryPercent: sql`CASE WHEN ${studentProgress.status} = 'MASTERED' THEN 50 ELSE 100 END`,
+            updatedAt: now,
+          },
+        })
+        .returning({ status: studentProgress.status });
 
-    await db.insert(studentProgress).values({
-      profileUid: uid,
-      subjectId: examRow.subjectId,
-      examId,
-      masteryPercent: 100,
-      studyMinutes: 25,
-      status: 'MASTERED',
-      lastAccessedAt: new Date(),
-      updatedAt: new Date(),
+      return upserted?.status === 'MASTERED';
     });
-    return true;
   } catch (error) {
     console.error('Database error in toggleExamMastered:', error);
     throw new Error('Unable to update mastery status.', { cause: error });

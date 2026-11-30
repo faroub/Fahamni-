@@ -61,7 +61,8 @@ export async function createConversation(
     dialect?: string;
     tone?: string;
     studentShortName?: string;
-  }
+  },
+  internalOptions?: { beforeCommitHook?: () => Promise<void> }
 ) {
   try {
     const subjectName = params.subjectName?.trim() || 'Maths (رياضيات)';
@@ -78,36 +79,42 @@ export async function createConversation(
           ? `Bienvenue ${params.studentShortName || ''} ! Posez votre question (BAC, BEM ou Université), importez une photo d'exercice manuscrit ou un sujet PDF, et je vous guiderai étape par étape selon la méthodologie officielle.`
           : `مرحباً ${params.studentShortName || ''}! اطرح سؤالك في الرياضيات، الفيزياء، العلوم أو الجامعة، أو ارفع صورة لتمرينك أو ملف PDF وسأشرحه لك خطوة بخطوة بوضوح.`;
 
-    const [conv] = await db
-      .insert(aiConversations)
-      .values({
-        profileUid: uid,
-        title,
-        subjectName,
-        dialect,
-        tone,
-        isSaved: false,
-        messageCount: 1,
-        lastMessagePreview: welcomeText.slice(0, 120),
-      })
-      .returning();
+    return await db.transaction(async (tx) => {
+      const [conv] = await tx
+        .insert(aiConversations)
+        .values({
+          profileUid: uid,
+          title,
+          subjectName,
+          dialect,
+          tone,
+          isSaved: false,
+          messageCount: 1,
+          lastMessagePreview: welcomeText.slice(0, 120),
+        })
+        .returning();
 
-    const [welcomeMsg] = await db
-      .insert(aiMessages)
-      .values({
-        conversationId: conv.id,
-        role: 'assistant',
-        content: welcomeText,
-        structuredJson: null,
-        isAiGenerated: false, // Greeting does not consume daily quota
-        tokenEstimate: 0,
-      })
-      .returning();
+      const [welcomeMsg] = await tx
+        .insert(aiMessages)
+        .values({
+          conversationId: conv.id,
+          role: 'assistant',
+          content: welcomeText,
+          structuredJson: null,
+          isAiGenerated: false, // Greeting does not consume daily quota
+          tokenEstimate: 0,
+        })
+        .returning();
 
-    return {
-      conversation: conv,
-      messages: [welcomeMsg],
-    };
+      if (internalOptions?.beforeCommitHook) {
+        await internalOptions.beforeCommitHook();
+      }
+
+      return {
+        conversation: conv,
+        messages: [welcomeMsg],
+      };
+    });
   } catch (error) {
     console.error('Database error in createConversation:', error);
     throw new Error('Unable to create AI conversation.', { cause: error });
@@ -188,78 +195,127 @@ export async function deleteConversation(uid: string, conversationId: number): P
   }
 }
 
-export async function appendConversationExchange(params: {
-  uid: string;
-  conversationId: number;
-  userText: string;
-  attachmentName?: string | null;
-  attachmentMimeType?: string | null;
-  assistantContent: string;
-  structuredJson: Record<string, unknown> | null;
-  tokenEstimate?: number;
-}) {
+/**
+ * Atomically persists a user+assistant exchange inside a single short PostgreSQL
+ * transaction using FOR UPDATE locking on `ai_conversations` and optional
+ * idempotency key deduplication so message counts, titles, and message pairs
+ * can never drift or duplicate under concurrent requests or retries.
+ */
+export async function appendConversationExchange(
+  params: {
+    uid: string;
+    conversationId: number;
+    userText: string;
+    attachmentName?: string | null;
+    attachmentMimeType?: string | null;
+    assistantContent: string;
+    structuredJson: Record<string, unknown> | null;
+    tokenEstimate?: number;
+    idempotencyKey?: string | null;
+  },
+  internalOptions?: { beforeCommitHook?: () => Promise<void> }
+) {
+  const cleanIdempotencyKey = params.idempotencyKey?.trim().slice(0, 128) || null;
+
   try {
-    const [conv] = await db
-      .select()
-      .from(aiConversations)
-      .where(
-        and(eq(aiConversations.id, params.conversationId), eq(aiConversations.profileUid, params.uid))
-      )
-      .limit(1);
+    return await db.transaction(async (tx) => {
+      // Lock the conversation row to serialize concurrent turns and auto-titling
+      const [conv] = await tx
+        .select()
+        .from(aiConversations)
+        .where(
+          and(
+            eq(aiConversations.id, params.conversationId),
+            eq(aiConversations.profileUid, params.uid)
+          )
+        )
+        .for('update');
 
-    if (!conv) {
-      return null;
-    }
+      if (!conv) {
+        return null;
+      }
 
-    const [userMsg] = await db
-      .insert(aiMessages)
-      .values({
-        conversationId: conv.id,
-        role: 'user',
-        content: params.userText,
-        structuredJson: null,
-        attachmentName: params.attachmentName ?? null,
-        attachmentMimeType: params.attachmentMimeType ?? null,
-        isAiGenerated: false,
-        tokenEstimate: Math.ceil(params.userText.length / 4),
-      })
-      .returning();
+      if (cleanIdempotencyKey) {
+        const existingMsgs = await tx
+          .select()
+          .from(aiMessages)
+          .where(
+            and(
+              eq(aiMessages.conversationId, conv.id),
+              eq(aiMessages.idempotencyKey, cleanIdempotencyKey)
+            )
+          )
+          .orderBy(asc(aiMessages.id));
 
-    const [assistantMsg] = await db
-      .insert(aiMessages)
-      .values({
-        conversationId: conv.id,
-        role: 'assistant',
-        content: params.assistantContent,
-        structuredJson: params.structuredJson,
-        isAiGenerated: true,
-        tokenEstimate: params.tokenEstimate ?? Math.ceil(params.assistantContent.length / 4),
-      })
-      .returning();
+        const existingUser = existingMsgs.find((m) => m.role === 'user');
+        const existingAssistant = existingMsgs.find((m) => m.role === 'assistant');
+        if (existingUser && existingAssistant) {
+          return {
+            conversation: conv,
+            userMessage: existingUser,
+            assistantMessage: existingAssistant,
+            idempotentReplay: true,
+          };
+        }
+      }
 
-    const shouldAutoTitle =
-      conv.messageCount <= 1 &&
-      (conv.title.startsWith('Nouvelle Session') || conv.title.startsWith('New AI Session'));
-    const nextTitle = shouldAutoTitle
-      ? params.userText.replace(/\s+/g, ' ').trim().slice(0, 64) || conv.title
-      : conv.title;
+      const [userMsg] = await tx
+        .insert(aiMessages)
+        .values({
+          conversationId: conv.id,
+          role: 'user',
+          content: params.userText,
+          structuredJson: null,
+          attachmentName: params.attachmentName ?? null,
+          attachmentMimeType: params.attachmentMimeType ?? null,
+          isAiGenerated: false,
+          tokenEstimate: Math.ceil(params.userText.length / 4),
+          idempotencyKey: cleanIdempotencyKey,
+        })
+        .returning();
 
-    const [updatedConv] = await db
-      .update(aiConversations)
-      .set({
-        title: nextTitle,
-        messageCount: sql`${aiConversations.messageCount} + 2`,
-        lastMessagePreview: params.userText.slice(0, 120),
-        updatedAt: new Date(),
-      })
-      .where(eq(aiConversations.id, conv.id))
-      .returning();
+      const [assistantMsg] = await tx
+        .insert(aiMessages)
+        .values({
+          conversationId: conv.id,
+          role: 'assistant',
+          content: params.assistantContent,
+          structuredJson: params.structuredJson,
+          isAiGenerated: true,
+          tokenEstimate: params.tokenEstimate ?? Math.ceil(params.assistantContent.length / 4),
+          idempotencyKey: cleanIdempotencyKey,
+        })
+        .returning();
 
-    return {
-      conversation: updatedConv,
-      userMessage: userMsg,
-      assistantMessage: assistantMsg,
-    };
+      const shouldAutoTitle =
+        conv.messageCount <= 1 &&
+        (conv.title.startsWith('Nouvelle Session') || conv.title.startsWith('New AI Session'));
+      const nextTitle = shouldAutoTitle
+        ? params.userText.replace(/\s+/g, ' ').trim().slice(0, 64) || conv.title
+        : conv.title;
+
+      const [updatedConv] = await tx
+        .update(aiConversations)
+        .set({
+          title: nextTitle,
+          messageCount: sql`${aiConversations.messageCount} + 2`,
+          lastMessagePreview: params.userText.slice(0, 120),
+          updatedAt: new Date(),
+        })
+        .where(eq(aiConversations.id, conv.id))
+        .returning();
+
+      if (internalOptions?.beforeCommitHook) {
+        await internalOptions.beforeCommitHook();
+      }
+
+      return {
+        conversation: updatedConv,
+        userMessage: userMsg,
+        assistantMessage: assistantMsg,
+        idempotentReplay: false,
+      };
+    });
   } catch (error) {
     console.error('Database error in appendConversationExchange:', error);
     throw new Error('Unable to save AI conversation messages.', { cause: error });
@@ -272,27 +328,29 @@ export async function setMessageFeedback(
   rating: 1 | -1 | null
 ) {
   try {
-    const owned = await db
-      .select({
-        messageId: aiMessages.id,
-        conversationId: aiMessages.conversationId,
-      })
-      .from(aiMessages)
-      .innerJoin(aiConversations, eq(aiMessages.conversationId, aiConversations.id))
-      .where(and(eq(aiMessages.id, messageId), eq(aiConversations.profileUid, uid)))
-      .limit(1);
+    return await db.transaction(async (tx) => {
+      const owned = await tx
+        .select({
+          messageId: aiMessages.id,
+          conversationId: aiMessages.conversationId,
+        })
+        .from(aiMessages)
+        .innerJoin(aiConversations, eq(aiMessages.conversationId, aiConversations.id))
+        .where(and(eq(aiMessages.id, messageId), eq(aiConversations.profileUid, uid)))
+        .limit(1);
 
-    if (owned.length === 0) {
-      return null;
-    }
+      if (owned.length === 0) {
+        return null;
+      }
 
-    const [updated] = await db
-      .update(aiMessages)
-      .set({ feedbackRating: rating })
-      .where(eq(aiMessages.id, messageId))
-      .returning();
+      const [updated] = await tx
+        .update(aiMessages)
+        .set({ feedbackRating: rating })
+        .where(eq(aiMessages.id, messageId))
+        .returning();
 
-    return updated;
+      return updated ?? null;
+    });
   } catch (error) {
     console.error('Database error in setMessageFeedback:', error);
     throw new Error('Unable to record message feedback.', { cause: error });

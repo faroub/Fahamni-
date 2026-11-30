@@ -1,16 +1,17 @@
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   courses,
   educationLevels,
   lessons,
+  notifications,
   quizAttempts,
   studentProfiles,
   studentProgress,
   subjects,
 } from './schema.ts';
 import { HydratedUserAccount } from './users.ts';
-import { createNotification } from './notifications.ts';
+import { DAILY_GOAL_CONFIG_TAG } from './dashboard.ts';
 
 export type LessonProgressStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED' | 'MASTERED';
 
@@ -236,96 +237,94 @@ export async function updateLessonProgress(input: {
   studyMinutesDelta?: number;
 }) {
   try {
-    const [lessonRow] = await db
-      .select({
-        lesson: lessons,
-        course: courses,
-      })
-      .from(lessons)
-      .innerJoin(courses, eq(lessons.courseId, courses.id))
-      .where(eq(lessons.id, input.lessonId))
-      .limit(1);
-
-    if (!lessonRow) {
-      return null;
-    }
-
-    const masteryPercent =
-      input.status === 'MASTERED' || input.status === 'COMPLETED'
-        ? 100
-        : input.status === 'IN_PROGRESS'
-          ? 50
-          : 0;
-    const addedMinutes =
-      typeof input.studyMinutesDelta === 'number' && input.studyMinutesDelta >= 0
-        ? Math.min(180, Math.round(input.studyMinutesDelta))
-        : input.status === 'COMPLETED' || input.status === 'MASTERED'
-          ? lessonRow.lesson.estimatedMinutes
-          : 5;
-
-    const existing = await db
-      .select()
-      .from(studentProgress)
-      .where(
-        and(
-          eq(studentProgress.profileUid, input.uid),
-          eq(studentProgress.lessonId, input.lessonId)
-        )
-      )
-      .limit(1);
-
-    let updatedRow;
-    if (existing.length > 0) {
-      const prev = existing[0];
-      const nextMinutes =
-        prev.status === 'COMPLETED' && input.status === 'COMPLETED'
-          ? prev.studyMinutes
-          : prev.studyMinutes + addedMinutes;
-
-      const [row] = await db
-        .update(studentProgress)
-        .set({
-          status: input.status,
-          masteryPercent,
-          studyMinutes: nextMinutes,
-          lastAccessedAt: new Date(),
-          updatedAt: new Date(),
+    return await db.transaction(async (tx) => {
+      const [lessonRow] = await tx
+        .select({
+          lesson: lessons,
+          course: courses,
         })
-        .where(eq(studentProgress.id, prev.id))
-        .returning();
-      updatedRow = row;
-    } else {
-      const [row] = await db
+        .from(lessons)
+        .innerJoin(courses, eq(lessons.courseId, courses.id))
+        .where(eq(lessons.id, input.lessonId))
+        .limit(1);
+
+      if (!lessonRow) {
+        return null;
+      }
+
+      const masteryPercent =
+        input.status === 'MASTERED' || input.status === 'COMPLETED'
+          ? 100
+          : input.status === 'IN_PROGRESS'
+            ? 50
+            : 0;
+      const addedMinutes =
+        typeof input.studyMinutesDelta === 'number' && input.studyMinutesDelta >= 0
+          ? Math.min(180, Math.round(input.studyMinutesDelta))
+          : input.status === 'COMPLETED' || input.status === 'MASTERED'
+            ? lessonRow.lesson.estimatedMinutes
+            : 5;
+
+      // Read prior status under lock if the row already exists so first-time completion
+      // notification is emitted exactly once even under concurrent lesson saves.
+      const [existing] = await tx
+        .select({
+          id: studentProgress.id,
+          status: studentProgress.status,
+        })
+        .from(studentProgress)
+        .where(
+          and(
+            eq(studentProgress.profileUid, input.uid),
+            eq(studentProgress.lessonId, input.lessonId)
+          )
+        )
+        .for('update');
+
+      const wasAlreadyCompleted =
+        existing?.status === 'COMPLETED' || existing?.status === 'MASTERED';
+
+      const now = new Date();
+      const [updatedRow] = await tx
         .insert(studentProgress)
         .values({
           profileUid: input.uid,
           subjectId: lessonRow.course.subjectId,
           lessonId: input.lessonId,
+          examId: null,
           masteryPercent,
           studyMinutes: addedMinutes,
           status: input.status,
-          lastAccessedAt: new Date(),
-          updatedAt: new Date(),
+          lastAccessedAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [studentProgress.profileUid, studentProgress.lessonId],
+          targetWhere: sql`${studentProgress.lessonId} IS NOT NULL`,
+          set: {
+            status: input.status,
+            masteryPercent,
+            studyMinutes: sql`CASE WHEN ${studentProgress.status} = 'COMPLETED' AND ${input.status} = 'COMPLETED' THEN ${studentProgress.studyMinutes} ELSE ${studentProgress.studyMinutes} + ${addedMinutes} END`,
+            lastAccessedAt: now,
+            updatedAt: now,
+          },
         })
         .returning();
-      updatedRow = row;
-    }
 
-    // Create milestone notification when completing a lesson for the first time
-    if (
-      (input.status === 'COMPLETED' || input.status === 'MASTERED') &&
-      (existing.length === 0 || (existing[0].status !== 'COMPLETED' && existing[0].status !== 'MASTERED'))
-    ) {
-      await createNotification({
-        uid: input.uid,
-        category: 'STUDY',
-        title: `Leçon validée : ${lessonRow.lesson.title}`,
-        body: `Bravo ! Vous avez complété « ${lessonRow.lesson.title} » (${lessonRow.course.title}). Votre progression globale a été mise à jour.`,
-        linkPage: 'my-learning',
-      }).catch(() => {});
-    }
+      // Create milestone notification atomically inside the same transaction
+      if ((input.status === 'COMPLETED' || input.status === 'MASTERED') && !wasAlreadyCompleted) {
+        await tx.insert(notifications).values({
+          profileUid: input.uid,
+          category: 'STUDY',
+          title: `Leçon validée : ${lessonRow.lesson.title}`,
+          body: `Bravo ! Vous avez complété « ${lessonRow.lesson.title} » (${lessonRow.course.title}). Votre progression globale a été mise à jour.`,
+          linkPage: 'my-learning',
+          isRead: false,
+        });
+      }
 
-    return updatedRow;
+      return updatedRow;
+    });
   } catch (error) {
     console.error('Database error in updateLessonProgress:', error);
     throw new Error('Unable to update lesson progress.', { cause: error });
@@ -338,17 +337,53 @@ export async function updateLearningGoals(input: {
   targetGrade: number;
 }) {
   try {
-    const [updated] = await db
-      .update(studentProfiles)
-      .set({
-        dailyGoalMinutes: input.dailyGoalMinutes,
-        targetGrade: input.targetGrade,
-        updatedAt: new Date(),
-      })
-      .where(eq(studentProfiles.profileUid, input.uid))
-      .returning();
+    const safeMinutes = Math.max(15, Math.min(480, Math.round(input.dailyGoalMinutes)));
+    return await db.transaction(async (tx) => {
+      const now = new Date();
+      const [updated] = await tx
+        .update(studentProfiles)
+        .set({
+          dailyGoalMinutes: safeMinutes,
+          targetGrade: input.targetGrade,
+          updatedAt: now,
+        })
+        .where(eq(studentProfiles.profileUid, input.uid))
+        .returning();
 
-    return updated ?? null;
+      if (!updated) {
+        return null;
+      }
+
+      // Keep student_progress DAILY_GOAL_CONFIG synchronized atomically
+      await tx
+        .insert(studentProgress)
+        .values({
+          profileUid: input.uid,
+          subjectId: null,
+          lessonId: null,
+          examId: null,
+          masteryPercent: 0,
+          studyMinutes: 0,
+          dailyGoalType: 'TIME',
+          dailyGoalTargetMinutes: safeMinutes,
+          dailyGoalTargetExercises: 5,
+          status: 'IN_PROGRESS',
+          weakTopicTag: DAILY_GOAL_CONFIG_TAG,
+          lastAccessedAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [studentProgress.profileUid],
+          targetWhere: sql`${studentProgress.weakTopicTag} = 'DAILY_GOAL_CONFIG'`,
+          set: {
+            dailyGoalTargetMinutes: safeMinutes,
+            lastAccessedAt: now,
+            updatedAt: now,
+          },
+        });
+
+      return updated;
+    });
   } catch (error) {
     console.error('Database error in updateLearningGoals:', error);
     throw new Error('Unable to update learning goals.', { cause: error });
