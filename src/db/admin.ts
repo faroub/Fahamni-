@@ -20,6 +20,8 @@ import {
   subscriptions,
   universities,
 } from './schema.ts';
+import { ADMIN_MEMBERSHIP_LOCK_KEY, recordAuditLog } from './users.ts';
+import { revokeFirebaseUserSessions } from '../lib/firebase-admin.ts';
 
 export async function getAdminAnalyticsOverview() {
   try {
@@ -157,6 +159,13 @@ export async function getAdminAnalyticsOverview() {
   }
 }
 
+function createAdminActionError(statusCode: number, code: string, message: string) {
+  const err = new Error(message) as Error & { statusCode?: number; code?: string };
+  err.statusCode = statusCode;
+  err.code = code;
+  return err;
+}
+
 export async function updateStudentAccountByAdmin(
   input: {
     actorUid: string;
@@ -164,39 +173,58 @@ export async function updateStudentAccountByAdmin(
     role?: 'STUDENT' | 'ADMIN';
     isActive?: boolean;
     planTier?: 'FREE' | 'STUDENT_PRO' | 'PREMIUM';
+    reason?: string;
   },
   internalOptions?: { beforeCommitHook?: () => Promise<void> }
 ) {
+  const lastAdminAuditState: {
+    payload: {
+      actorUid: string;
+      targetUid: string;
+      attemptedRole?: string;
+      attemptedIsActive?: boolean;
+    } | null;
+  } = { payload: null };
+  let shouldRevokeSessions = false;
+
   try {
     if (input.actorUid === input.targetUid) {
       if (input.role && input.role !== 'ADMIN') {
-        const err = new Error('You cannot remove your own ADMIN role.') as Error & { statusCode?: number };
-        err.statusCode = 400;
-        throw err;
+        throw createAdminActionError(
+          400,
+          'SELF_DEMOTION_FORBIDDEN',
+          'You cannot remove your own ADMIN role.'
+        );
       }
       if (input.isActive === false) {
-        const err = new Error('You cannot deactivate your own administrator account.') as Error & {
-          statusCode?: number;
-        };
-        err.statusCode = 400;
-        throw err;
+        throw createAdminActionError(
+          400,
+          'SELF_DEACTIVATION_FORBIDDEN',
+          'You cannot deactivate your own administrator account.'
+        );
       }
     }
 
-    return await db.transaction(async (tx) => {
+    const result = await db.transaction(async (tx) => {
+      // Serialize ALL concurrent admin membership mutations (promotions, demotions,
+      // deactivations, bootstrap) to guarantee the last active admin invariant under load.
+      if (input.role !== undefined || input.isActive !== undefined) {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(${ADMIN_MEMBERSHIP_LOCK_KEY})`);
+      }
+
       // Re-verify actor is still an active ADMIN inside the transaction (prevents demotion TOCTOU)
       const [actor] = await tx
         .select({ uid: profiles.uid, role: profiles.role, isActive: profiles.isActive })
         .from(profiles)
         .where(eq(profiles.uid, input.actorUid))
-        .limit(1);
+        .for('update');
 
       if (!actor || actor.role !== 'ADMIN' || !actor.isActive) {
-        const err = new Error('Active administrator privileges are required.') as Error & {
-          statusCode?: number;
-        };
-        err.statusCode = 403;
-        throw err;
+        throw createAdminActionError(
+          403,
+          'ADMIN_REQUIRED',
+          'Active administrator privileges are required.'
+        );
       }
 
       // Consistent global lock order: profiles -> student_profiles -> subscriptions
@@ -210,8 +238,38 @@ export async function updateStudentAccountByAdmin(
         return null;
       }
 
+      const nextRole = input.role ?? existing.role;
+      const nextIsActive = input.isActive ?? existing.isActive;
+      const wasActiveAdmin = existing.role === 'ADMIN' && existing.isActive;
+      const willRemainActiveAdmin = nextRole === 'ADMIN' && nextIsActive;
+
+      // Prevent accidental or concurrent removal/deactivation of the last active administrator
+      if (wasActiveAdmin && !willRemainActiveAdmin) {
+        const [activeAdminCountRow] = await tx
+          .select({ total: sql<number>`count(*)::int` })
+          .from(profiles)
+          .where(and(eq(profiles.role, 'ADMIN'), eq(profiles.isActive, true)));
+
+        if (Number(activeAdminCountRow?.total ?? 0) <= 1) {
+          lastAdminAuditState.payload = {
+            actorUid: input.actorUid,
+            targetUid: input.targetUid,
+            attemptedRole: input.role,
+            attemptedIsActive: input.isActive,
+          };
+          throw createAdminActionError(
+            409,
+            'LAST_ADMIN_PROTECTED',
+            'Cannot demote or deactivate the last active administrator.'
+          );
+        }
+      }
+
       const now = new Date();
       let previousPlanTier: string | null = null;
+      const isDeactivating = existing.isActive && nextIsActive === false;
+      const isDemotingAdmin = existing.role === 'ADMIN' && nextRole !== 'ADMIN';
+      shouldRevokeSessions = isDeactivating || isDemotingAdmin;
 
       if (input.role !== undefined || input.isActive !== undefined) {
         await tx
@@ -219,6 +277,7 @@ export async function updateStudentAccountByAdmin(
           .set({
             ...(input.role !== undefined ? { role: input.role } : {}),
             ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+            ...(shouldRevokeSessions ? { tokensRevokedAt: now } : {}),
             updatedAt: now,
           })
           .where(eq(profiles.uid, input.targetUid));
@@ -232,11 +291,11 @@ export async function updateStudentAccountByAdmin(
           .for('update');
 
         if (!lockedStudent) {
-          const err = new Error('Student profile record not found for target user.') as Error & {
-            statusCode?: number;
-          };
-          err.statusCode = 404;
-          throw err;
+          throw createAdminActionError(
+            404,
+            'STUDENT_PROFILE_NOT_FOUND',
+            'Student profile record not found for target user.'
+          );
         }
 
         previousPlanTier = lockedStudent.planTier;
@@ -280,11 +339,13 @@ export async function updateStudentAccountByAdmin(
         entityId: input.targetUid,
         metadata: {
           previousRole: existing.role,
-          role: input.role ?? existing.role,
+          role: nextRole,
           previousIsActive: existing.isActive,
-          isActive: input.isActive ?? existing.isActive,
+          isActive: nextIsActive,
           previousPlanTier,
           planTier: input.planTier ?? previousPlanTier,
+          sessionsRevoked: shouldRevokeSessions,
+          ...(input.reason ? { reason: input.reason.trim().slice(0, 240) } : {}),
         },
       });
 
@@ -292,9 +353,29 @@ export async function updateStudentAccountByAdmin(
         await internalOptions.beforeCommitHook();
       }
 
-      return { ok: true };
+      return { ok: true, sessionsRevoked: shouldRevokeSessions };
     });
+
+    // Revoke Firebase refresh tokens strictly AFTER DB commit succeeds
+    if (result && shouldRevokeSessions) {
+      void revokeFirebaseUserSessions(input.targetUid);
+    }
+
+    return result;
   } catch (error) {
+    if (lastAdminAuditState.payload) {
+      const blocked = lastAdminAuditState.payload;
+      await recordAuditLog({
+        actorUid: blocked.actorUid,
+        action: 'ADMIN_LAST_ADMIN_PROTECTION_TRIGGERED',
+        entityType: 'profile',
+        entityId: blocked.targetUid,
+        metadata: {
+          attemptedRole: blocked.attemptedRole ?? null,
+          attemptedIsActive: blocked.attemptedIsActive ?? null,
+        },
+      });
+    }
     if (error instanceof Error && (error as Error & { statusCode?: number }).statusCode) {
       throw error;
     }

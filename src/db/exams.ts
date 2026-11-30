@@ -290,10 +290,17 @@ export async function listExamsForStudent(
   }
 }
 
-export async function getExamDetailAndTrackView(uid: string, examKey: string) {
+export async function getExamDetailAndTrackView(
+  uid: string,
+  examKey: string,
+  options?: { isAdmin?: boolean }
+) {
   try {
     const numericId = /^\d+$/.test(examKey) ? Number(examKey) : null;
-    const whereClause = numericId !== null ? eq(exams.id, numericId) : eq(exams.slug, examKey);
+    const keyClause = numericId !== null ? eq(exams.id, numericId) : eq(exams.slug, examKey);
+    const whereClause = options?.isAdmin
+      ? keyClause
+      : and(keyClause, eq(exams.publicationStatus, 'PUBLISHED'));
 
     const rows = await db
       .select({
@@ -437,9 +444,19 @@ export async function getExamDetailAndTrackView(uid: string, examKey: string) {
   }
 }
 
-export async function toggleExamFavorite(uid: string, examId: number): Promise<boolean> {
+export async function toggleExamFavorite(uid: string, examId: number): Promise<boolean | null> {
   try {
     return await db.transaction(async (tx) => {
+      const [examRow] = await tx
+        .select({ id: exams.id })
+        .from(exams)
+        .where(and(eq(exams.id, examId), eq(exams.publicationStatus, 'PUBLISHED')))
+        .limit(1);
+
+      if (!examRow) {
+        return null;
+      }
+
       const deleted = await tx
         .delete(favorites)
         .where(
@@ -519,12 +536,16 @@ export async function toggleExamBookmark(uid: string, examId: number): Promise<b
   }
 }
 
-export async function toggleExamMastered(uid: string, examId: number): Promise<boolean> {
+export async function toggleExamMastered(uid: string, examId: number): Promise<boolean | null> {
   try {
     return await db.transaction(async (tx) => {
-      const [examRow] = await tx.select().from(exams).where(eq(exams.id, examId)).limit(1);
+      const [examRow] = await tx
+        .select()
+        .from(exams)
+        .where(and(eq(exams.id, examId), eq(exams.publicationStatus, 'PUBLISHED')))
+        .limit(1);
       if (!examRow) {
-        throw new Error('Exam not found.');
+        return null;
       }
 
       const now = new Date();

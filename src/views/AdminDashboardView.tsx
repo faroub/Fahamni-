@@ -295,6 +295,9 @@ export const AdminDashboardView: React.FC = () => {
     try {
       const res = await apiFetch(`/api/admin/users/${encodeURIComponent(uid)}`, {
         method: 'PATCH',
+        headers: {
+          'X-Admin-Confirm': 'ADMIN_UPDATE_USER_ACCOUNT',
+        },
         body: JSON.stringify(patch),
       });
       const data = await res.json();
@@ -331,6 +334,9 @@ export const AdminDashboardView: React.FC = () => {
       });
       const res = await apiFetch(`/api/admin/exams/${encodeURIComponent(selectedExamId)}/upload-pdf`, {
         method: 'POST',
+        headers: {
+          'X-Admin-Confirm': 'ADMIN_UPLOAD_EXAM_PDF',
+        },
         body: JSON.stringify({
           filename: selectedFile.name,
           fileBase64,
@@ -386,7 +392,12 @@ export const AdminDashboardView: React.FC = () => {
     setBusyKey(`del-doc-${docId}`);
     setError(null);
     try {
-      const res = await apiFetch(`/api/admin/documents/${docId}`, { method: 'DELETE' });
+      const res = await apiFetch(`/api/admin/documents/${docId}`, {
+        method: 'DELETE',
+        headers: {
+          'X-Admin-Confirm': 'ADMIN_DELETE_DOCUMENT',
+        },
+      });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Suppression impossible.');
       showToast('Document PDF supprimé.');

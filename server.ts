@@ -5,8 +5,20 @@ import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { createServer as createViteServer } from 'vite';
 import { z } from 'zod';
-import { AuthRequest, requireAdmin, requireAuth } from './src/middleware/auth.ts';
-import { completeStudentOnboarding, updateStudentProfileData } from './src/db/users.ts';
+import {
+  AuthRequest,
+  requireAdmin,
+  requireAuth,
+  requireSensitiveAdminAction,
+} from './src/middleware/auth.ts';
+import {
+  bootstrapFirstAdministrator,
+  completeStudentOnboarding,
+  getAdminBootstrapStatus,
+  IdentityError,
+  recordAuditLog,
+  updateStudentProfileData,
+} from './src/db/users.ts';
 import {
   getAcademicTaxonomy,
   getExamDetailAndTrackView,
@@ -193,48 +205,75 @@ const dailyGoalConfigSchema = z.object({
   targetExercises: z.number().int().min(1).max(50),
 });
 
-const onboardingSchema = z.object({
-  fullName: z.string().trim().min(2, 'Full name must be at least 2 characters.').max(120),
-  arabicName: z.string().trim().max(120).optional().default(''),
-  preferredLang: z.enum(['ar', 'fr', 'en']),
-  educationLevel: z.enum(['BEM', 'BAC', 'UNIVERSITY']),
-  academicYear: z.string().trim().min(1).max(40),
-  branch: z.string().trim().min(2).max(120),
-  wilaya: z.string().trim().min(2).max(100),
-  lycee: z.string().trim().min(2).max(160),
-  dailyGoalMinutes: z.number().int().min(15).max(480),
-  targetGrade: z.number().min(10).max(20),
-  preferredDialect: z.enum(['mixte', 'french', 'arabic']),
-  pedagogicStyle: z.enum(['rigorous', 'socratic', 'concise']),
-});
+const PRIVILEGED_ACCOUNT_FIELDS = new Set([
+  'role',
+  'isadmin',
+  'admin',
+  'isactive',
+  'plantier',
+  'creditsdzd',
+  'uid',
+  'email',
+  'permissions',
+  'scopes',
+  'tokensrevokedat',
+  'subscriptionstatus',
+]);
 
-const profileUpdateSchema = z.object({
-  fullName: z.string().trim().min(2).max(120).optional(),
-  arabicName: z.string().trim().max(120).optional(),
-  preferredLang: z.enum(['ar', 'fr', 'en']).optional(),
-  educationLevel: z.enum(['BEM', 'BAC', 'UNIVERSITY']).optional(),
-  academicYear: z.string().trim().min(1).max(40).optional(),
-  branch: z.string().trim().min(2).max(120).optional(),
-  wilaya: z.string().trim().min(2).max(100).optional(),
-  lycee: z.string().trim().min(2).max(160).optional(),
-  examCenter: z.string().trim().max(160).optional(),
-  matricule: z.string().trim().max(60).optional(),
-  phone: z.string().trim().max(40).optional(),
-  dailyGoalMinutes: z.number().int().min(15).max(480).optional(),
-  targetGrade: z.number().min(10).max(20).optional(),
-  preferredDialect: z.enum(['mixte', 'french', 'arabic']).optional(),
-  pedagogicStyle: z.enum(['rigorous', 'socratic', 'concise']).optional(),
-  autoOcrBareme: z.boolean().optional(),
-  darkFormulaMode: z.boolean().optional(),
-  notifications: z
-    .object({
-      onecDates: z.boolean(),
-      weeklyAnalytics: z.boolean(),
-      ebbinghausReminders: z.boolean(),
-      wilayaRankings: z.boolean(),
-    })
-    .optional(),
-});
+function detectPrivilegedProfileFields(body: unknown): string[] {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return [];
+  return Object.keys(body as Record<string, unknown>).filter((key) =>
+    PRIVILEGED_ACCOUNT_FIELDS.has(key.toLowerCase())
+  );
+}
+
+const onboardingSchema = z
+  .object({
+    fullName: z.string().trim().min(2, 'Full name must be at least 2 characters.').max(120),
+    arabicName: z.string().trim().max(120).optional().default(''),
+    preferredLang: z.enum(['ar', 'fr', 'en']),
+    educationLevel: z.enum(['BEM', 'BAC', 'UNIVERSITY']),
+    academicYear: z.string().trim().min(1).max(40),
+    branch: z.string().trim().min(2).max(120),
+    wilaya: z.string().trim().min(2).max(100),
+    lycee: z.string().trim().min(2).max(160),
+    dailyGoalMinutes: z.number().int().min(15).max(480),
+    targetGrade: z.number().min(10).max(20),
+    preferredDialect: z.enum(['mixte', 'french', 'arabic']),
+    pedagogicStyle: z.enum(['rigorous', 'socratic', 'concise']),
+  })
+  .strict();
+
+const profileUpdateSchema = z
+  .object({
+    fullName: z.string().trim().min(2).max(120).optional(),
+    arabicName: z.string().trim().max(120).optional(),
+    preferredLang: z.enum(['ar', 'fr', 'en']).optional(),
+    educationLevel: z.enum(['BEM', 'BAC', 'UNIVERSITY']).optional(),
+    academicYear: z.string().trim().min(1).max(40).optional(),
+    branch: z.string().trim().min(2).max(120).optional(),
+    wilaya: z.string().trim().min(2).max(100).optional(),
+    lycee: z.string().trim().min(2).max(160).optional(),
+    examCenter: z.string().trim().max(160).optional(),
+    matricule: z.string().trim().max(60).optional(),
+    phone: z.string().trim().max(40).optional(),
+    dailyGoalMinutes: z.number().int().min(15).max(480).optional(),
+    targetGrade: z.number().min(10).max(20).optional(),
+    preferredDialect: z.enum(['mixte', 'french', 'arabic']).optional(),
+    pedagogicStyle: z.enum(['rigorous', 'socratic', 'concise']).optional(),
+    autoOcrBareme: z.boolean().optional(),
+    darkFormulaMode: z.boolean().optional(),
+    notifications: z
+      .object({
+        onecDates: z.boolean(),
+        weeklyAnalytics: z.boolean(),
+        ebbinghausReminders: z.boolean(),
+        wilayaRankings: z.boolean(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
 
 const adminPdfUploadSchema = z.object({
   filename: z.string().trim().min(1, 'Filename is required.').max(180),
@@ -318,11 +357,21 @@ const topUpWalletSchema = z.object({
   idempotencyKey: idempotencyKeySchema.optional(),
 });
 
-const adminUserPatchSchema = z.object({
-  role: z.enum(['STUDENT', 'ADMIN']).optional(),
-  isActive: z.boolean().optional(),
-  planTier: z.enum(['FREE', 'STUDENT_PRO', 'PREMIUM']).optional(),
-});
+const adminUserPatchSchema = z
+  .object({
+    role: z.enum(['STUDENT', 'ADMIN']).optional(),
+    isActive: z.boolean().optional(),
+    planTier: z.enum(['FREE', 'STUDENT_PRO', 'PREMIUM']).optional(),
+    reason: z.string().trim().max(240).optional(),
+    confirmAction: z.boolean().optional(),
+  })
+  .strict();
+
+const adminBootstrapSchema = z
+  .object({
+    bootstrapToken: z.string().trim().min(1, 'Bootstrap token is required.').max(256),
+  })
+  .strict();
 
 const adminCreateExamSchema = z.object({
   title: z.string().trim().min(3).max(180),
@@ -601,6 +650,24 @@ async function startServer() {
   });
 
   app.put('/api/me/onboarding', requireAuth, async (req: AuthRequest, res) => {
+    const privilegedAttempt = detectPrivilegedProfileFields(req.body);
+    if (privilegedAttempt.length > 0) {
+      void recordAuditLog({
+        actorUid: req.account!.uid,
+        action: 'PRIVILEGE_ESCALATION_ATTEMPT',
+        entityType: 'profile',
+        entityId: req.account!.uid,
+        metadata: {
+          endpoint: '/api/me/onboarding',
+          attemptedFields: privilegedAttempt,
+        },
+      });
+      return res.status(403).json({
+        error: 'Protected account privileges cannot be modified through onboarding.',
+        code: 'PRIVILEGE_ESCALATION_BLOCKED',
+      });
+    }
+
     const parsed = onboardingSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({
@@ -612,12 +679,33 @@ async function startServer() {
       const updated = await completeStudentOnboarding(req.account!.uid, parsed.data);
       return res.json({ account: updated });
     } catch (error) {
+      if (error instanceof IdentityError) {
+        return res.status(error.statusCode).json({ error: error.message, code: error.code });
+      }
       const message = error instanceof Error ? error.message : 'Failed to save onboarding.';
       return res.status(500).json({ error: message });
     }
   });
 
   app.put('/api/me/profile', requireAuth, async (req: AuthRequest, res) => {
+    const privilegedAttempt = detectPrivilegedProfileFields(req.body);
+    if (privilegedAttempt.length > 0) {
+      void recordAuditLog({
+        actorUid: req.account!.uid,
+        action: 'PRIVILEGE_ESCALATION_ATTEMPT',
+        entityType: 'profile',
+        entityId: req.account!.uid,
+        metadata: {
+          endpoint: '/api/me/profile',
+          attemptedFields: privilegedAttempt,
+        },
+      });
+      return res.status(403).json({
+        error: 'Protected account fields cannot be modified through profile settings.',
+        code: 'PRIVILEGE_ESCALATION_BLOCKED',
+      });
+    }
+
     const parsed = profileUpdateSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({
@@ -632,7 +720,56 @@ async function startServer() {
       }
       return res.json({ account: updated });
     } catch (error) {
+      if (error instanceof IdentityError) {
+        return res.status(error.statusCode).json({ error: error.message, code: error.code });
+      }
       const message = error instanceof Error ? error.message : 'Failed to update profile.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  // Explicit, auditable one-time first-administrator bootstrap endpoints (fail-closed)
+  app.get('/api/admin/bootstrap/status', requireAuth, async (_req: AuthRequest, res) => {
+    try {
+      const status = await getAdminBootstrapStatus();
+      return res.json(status);
+    } catch (error) {
+      console.error('Failed to read admin bootstrap status:', error);
+      return res.status(500).json({ error: 'Unable to check administrator bootstrap status.' });
+    }
+  });
+
+  app.post('/api/admin/bootstrap', requireAuth, async (req: AuthRequest, res) => {
+    const headerToken =
+      typeof req.headers['x-admin-bootstrap-token'] === 'string'
+        ? req.headers['x-admin-bootstrap-token'].trim()
+        : '';
+    const rawToken =
+      headerToken ||
+      (typeof req.body?.bootstrapToken === 'string' ? req.body.bootstrapToken.trim() : '');
+
+    const parsed = adminBootstrapSchema.safeParse({ bootstrapToken: rawToken });
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Bootstrap token is required.',
+        code: 'BOOTSTRAP_TOKEN_REQUIRED',
+      });
+    }
+
+    try {
+      const account = await bootstrapFirstAdministrator({
+        actorUid: req.account!.uid,
+        actorEmail: req.account!.email,
+        emailVerified: req.user?.email_verified === true,
+        bootstrapToken: parsed.data.bootstrapToken,
+      });
+      return res.status(200).json({ account, bootstrapped: true });
+    } catch (error) {
+      if (error instanceof IdentityError) {
+        return res.status(error.statusCode).json({ error: error.message, code: error.code });
+      }
+      const message =
+        error instanceof Error ? error.message : 'Unable to complete administrator bootstrap.';
       return res.status(500).json({ error: message });
     }
   });
@@ -1171,6 +1308,7 @@ async function startServer() {
     '/api/admin/exams/:examId/upload-pdf',
     requireAuth,
     requireAdmin,
+    requireSensitiveAdminAction('ADMIN_UPLOAD_EXAM_PDF'),
     async (req: AuthRequest, res) => {
       const examId = Number(req.params.examId);
       if (!Number.isInteger(examId) || examId <= 0) {
@@ -1242,6 +1380,7 @@ async function startServer() {
     '/api/admin/documents/:docId',
     requireAuth,
     requireAdmin,
+    requireSensitiveAdminAction('ADMIN_DELETE_DOCUMENT'),
     async (req: AuthRequest, res) => {
       const docId = Number(req.params.docId);
       if (!Number.isInteger(docId) || docId <= 0) {
@@ -1273,33 +1412,46 @@ async function startServer() {
     }
   });
 
-  app.patch('/api/admin/users/:uid', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
-    const targetUid = String(req.params.uid || '').trim();
-    if (!targetUid || targetUid.length > 128) {
-      return res.status(400).json({ error: 'Invalid user uid.' });
-    }
-    const parsed = adminUserPatchSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      return res.status(400).json({
-        error: parsed.error.issues[0]?.message || 'Invalid user update payload.',
-      });
-    }
-    try {
-      const result = await updateStudentAccountByAdmin({
-        actorUid: req.account!.uid,
-        targetUid,
-        ...parsed.data,
-      });
-      if (!result) return res.status(404).json({ error: 'User not found.' });
-      return res.json(result);
-    } catch (err) {
-      if (err instanceof Error && (err as Error & { statusCode?: number }).statusCode === 400) {
-        return res.status(400).json({ error: err.message });
+  app.patch(
+    '/api/admin/users/:uid',
+    requireAuth,
+    requireAdmin,
+    requireSensitiveAdminAction('ADMIN_UPDATE_USER_ACCOUNT'),
+    async (req: AuthRequest, res) => {
+      const targetUid = String(req.params.uid || '').trim();
+      if (!targetUid || targetUid.length > 128) {
+        return res.status(400).json({ error: 'Invalid user uid.' });
       }
-      const message = err instanceof Error ? err.message : 'Unable to update user.';
-      return res.status(500).json({ error: message });
+      const parsed = adminUserPatchSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Invalid user update payload.',
+        });
+      }
+      try {
+        const result = await updateStudentAccountByAdmin({
+          actorUid: req.account!.uid,
+          targetUid,
+          role: parsed.data.role,
+          isActive: parsed.data.isActive,
+          planTier: parsed.data.planTier,
+          reason: parsed.data.reason,
+        });
+        if (!result) return res.status(404).json({ error: 'User not found.' });
+        return res.json(result);
+      } catch (err) {
+        const typedErr = err as Error & { statusCode?: number; code?: string };
+        if (typedErr instanceof Error && typedErr.statusCode && typedErr.statusCode >= 400 && typedErr.statusCode < 500) {
+          return res.status(typedErr.statusCode).json({
+            error: typedErr.message,
+            ...(typedErr.code ? { code: typedErr.code } : {}),
+          });
+        }
+        const message = err instanceof Error ? err.message : 'Unable to update user.';
+        return res.status(500).json({ error: message });
+      }
     }
-  });
+  );
 
   app.get(
     '/api/admin/users/:uid/ai-quota-override',
@@ -1323,6 +1475,7 @@ async function startServer() {
     '/api/admin/users/:uid/ai-quota-override',
     requireAuth,
     requireAdmin,
+    requireSensitiveAdminAction('ADMIN_UPDATE_AI_QUOTA_OVERRIDE'),
     async (req: AuthRequest, res) => {
       const targetUid = String(req.params.uid || '').trim();
       if (!targetUid || targetUid.length > 128) {

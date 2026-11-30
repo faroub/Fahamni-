@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
@@ -9,11 +10,32 @@ import {
   studentProgress,
 } from './schema.ts';
 
-const INITIAL_ADMIN_EMAIL = (process.env.INITIAL_ADMIN_EMAIL || 'oubbati@gmail.com').trim().toLowerCase();
-
 export type UserRole = 'STUDENT' | 'ADMIN';
 export type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type DbExecutor = typeof db | DbTransaction;
+
+/**
+ * Shared PostgreSQL transaction advisory lock key for serializing all
+ * administrator membership mutations (first-admin bootstrap, admin promotions,
+ * demotions, and deactivations) so the "at least one active admin" invariant
+ * can never be violated under concurrency.
+ */
+export const ADMIN_MEMBERSHIP_LOCK_KEY = 746168617;
+
+const MIN_BOOTSTRAP_TOKEN_LENGTH = 24;
+const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export class IdentityError extends Error {
+  readonly statusCode: number;
+  readonly code: string;
+
+  constructor(statusCode: number, code: string, message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'IdentityError';
+    this.statusCode = statusCode;
+    this.code = code;
+  }
+}
 
 export interface HydratedUserAccount {
   uid: string;
@@ -24,6 +46,7 @@ export interface HydratedUserAccount {
   role: UserRole;
   preferredLang: 'ar' | 'fr' | 'en';
   isActive: boolean;
+  tokensRevokedAt: string | null;
   studentProfile: {
     id: number;
     educationLevel: 'BEM' | 'BAC' | 'UNIVERSITY';
@@ -51,6 +74,53 @@ export interface HydratedUserAccount {
 function generateMatricule(uid: string): string {
   const hash = uid.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase() || '8492';
   return `ALG-3AS-${hash}`;
+}
+
+function timingSafeSecretEqual(provided: string, expected: string): boolean {
+  const providedDigest = crypto.createHash('sha256').update(provided, 'utf8').digest();
+  const expectedDigest = crypto.createHash('sha256').update(expected, 'utf8').digest();
+  return crypto.timingSafeEqual(providedDigest, expectedDigest);
+}
+
+/**
+ * Reads explicit server-side first-admin bootstrap configuration from environment
+ * variables. Never falls back to any hardcoded administrator email or secret.
+ * Returns `null` when configuration is missing or malformed (fail closed).
+ */
+export function getAdminBootstrapConfig(): { email: string; token: string } | null {
+  const rawEmail = (process.env.ADMIN_BOOTSTRAP_EMAIL ?? '').trim().toLowerCase();
+  const rawToken = (process.env.ADMIN_BOOTSTRAP_TOKEN ?? '').trim();
+
+  if (!rawEmail || !SIMPLE_EMAIL_RE.test(rawEmail)) {
+    return null;
+  }
+  if (!rawToken || rawToken.length < MIN_BOOTSTRAP_TOKEN_LENGTH) {
+    return null;
+  }
+
+  return {
+    email: rawEmail,
+    token: rawToken,
+  };
+}
+
+/**
+ * Returns non-sensitive bootstrap readiness diagnostics for operations/UI without
+ * ever exposing configured bootstrap credentials or emails.
+ */
+export async function getAdminBootstrapStatus(): Promise<{
+  hasActiveAdmin: boolean;
+  bootstrapConfigured: boolean;
+}> {
+  const [row] = await db
+    .select({ total: sql<number>`count(*)::int` })
+    .from(profiles)
+    .where(and(eq(profiles.role, 'ADMIN'), eq(profiles.isActive, true)));
+
+  return {
+    hasActiveAdmin: Number(row?.total ?? 0) > 0,
+    bootstrapConfigured: getAdminBootstrapConfig() !== null,
+  };
 }
 
 /**
@@ -123,6 +193,7 @@ function mapAccount(
     role: normalizedRole,
     preferredLang: normalizedLang,
     isActive: profileRow.isActive,
+    tokensRevokedAt: profileRow.tokensRevokedAt ? profileRow.tokensRevokedAt.toISOString() : null,
     studentProfile: {
       id: studentRow.id,
       educationLevel: normalizedLevel,
@@ -149,58 +220,123 @@ function mapAccount(
 }
 
 /**
- * Atomically upserts an authenticated Firebase user and their companion
- * `student_profiles` record inside a single short PostgreSQL transaction.
- * Eliminates read-before-write races and prevents half-provisioned accounts.
+ * Atomically synchronizes an authenticated Firebase identity with its PostgreSQL
+ * `profiles` + `student_profiles` rows inside a short transaction.
+ *
+ * Security invariants:
+ * - Requires a verified email address (`emailVerified === true`); fails closed otherwise.
+ * - Never grants `ADMIN` privileges automatically or based on email; all newly
+ *   provisioned accounts start as `STUDENT`.
+ * - Never transfers or overwrites an existing account's ownership if a different
+ *   Firebase UID attempts to claim an already-registered email address
+ *   (`409 IDENTITY_EMAIL_CONFLICT`).
+ * - Preserves authoritative `role`, `isActive`, and `tokensRevokedAt` fields.
+ * - Serializes concurrent first-time sign-ins via per-email advisory lock so
+ *   duplicate accounts can never be created.
  */
 export async function getOrCreateUserAccount(
   input: {
     uid: string;
     email: string;
+    emailVerified: boolean;
     displayName?: string;
     photoURL?: string;
   },
   internalOptions?: { beforeCommitHook?: () => Promise<void> }
 ): Promise<HydratedUserAccount> {
+  const cleanUid = String(input.uid || '').trim();
+  const cleanEmail = String(input.email || '').trim().toLowerCase();
+
+  if (!cleanUid || cleanUid.length > 128) {
+    throw new IdentityError(401, 'INVALID_IDENTITY', 'Invalid authentication subject identifier.');
+  }
+  if (!cleanEmail || !SIMPLE_EMAIL_RE.test(cleanEmail)) {
+    throw new IdentityError(403, 'EMAIL_REQUIRED', 'A valid email address is required.');
+  }
+  if (input.emailVerified !== true) {
+    throw new IdentityError(
+      403,
+      'EMAIL_NOT_VERIFIED',
+      'A verified email address is required to access FAHAMNI.'
+    );
+  }
+
+  const conflictState: { details: { existingUid: string; email: string } | null } = {
+    details: null,
+  };
+
   try {
-    const cleanEmail = input.email.trim().toLowerCase();
-    const shouldBeAdmin = cleanEmail === INITIAL_ADMIN_EMAIL;
-    const defaultName = input.displayName?.trim() || cleanEmail.split('@')[0] || 'Étudiant FAHAMNI';
+    const defaultName =
+      input.displayName?.trim().slice(0, 120) || cleanEmail.split('@')[0] || 'Étudiant FAHAMNI';
     const now = new Date();
 
     return await db.transaction(async (tx) => {
-      const [profileRow] = await tx
-        .insert(profiles)
-        .values({
-          uid: input.uid,
-          email: cleanEmail,
-          fullName: defaultName,
-          arabicName: '',
-          avatarUrl: input.photoURL ?? null,
-          role: shouldBeAdmin ? 'ADMIN' : 'STUDENT',
-          preferredLang: 'ar',
-          isActive: true,
-          updatedAt: now,
-        })
-        .onConflictDoUpdate({
-          target: profiles.uid,
-          set: {
+      // Serialize concurrent account creation / email sync for this email address
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${cleanEmail}))`);
+
+      // Check existing mapping by authoritative Firebase UID first
+      const [existingByUid] = await tx
+        .select()
+        .from(profiles)
+        .where(eq(profiles.uid, cleanUid))
+        .for('update');
+
+      // Check whether another Firebase UID already owns this email (case-insensitive)
+      const [existingByEmail] = await tx
+        .select()
+        .from(profiles)
+        .where(sql`lower(${profiles.email}) = ${cleanEmail}`)
+        .for('update');
+
+      if (existingByEmail && existingByEmail.uid !== cleanUid) {
+        conflictState.details = { existingUid: existingByEmail.uid, email: cleanEmail };
+        throw new IdentityError(
+          409,
+          'IDENTITY_EMAIL_CONFLICT',
+          'This email address is already linked to a different account identity. Please sign in with your original account or contact support.'
+        );
+      }
+
+      let profileRow: typeof profiles.$inferSelect;
+
+      if (existingByUid) {
+        // Sync verified email/avatar without EVER modifying authoritative role, isActive, or tokensRevokedAt
+        const [updated] = await tx
+          .update(profiles)
+          .set({
             email: cleanEmail,
             avatarUrl:
-              input.photoURL !== undefined
-                ? input.photoURL
-                : sql`${profiles.avatarUrl}`,
-            role: shouldBeAdmin ? 'ADMIN' : sql`${profiles.role}`,
+              input.photoURL !== undefined ? input.photoURL : existingByUid.avatarUrl,
             updatedAt: now,
-          },
-        })
-        .returning();
+          })
+          .where(eq(profiles.uid, cleanUid))
+          .returning();
+        profileRow = updated;
+      } else {
+        // Brand-new identity: ALWAYS provisioned as STUDENT (never auto-ADMIN)
+        const [inserted] = await tx
+          .insert(profiles)
+          .values({
+            uid: cleanUid,
+            email: cleanEmail,
+            fullName: defaultName,
+            arabicName: '',
+            avatarUrl: input.photoURL ?? null,
+            role: 'STUDENT',
+            preferredLang: 'ar',
+            isActive: true,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .returning();
+        profileRow = inserted;
+      }
 
       await tx
         .insert(studentProfiles)
         .values({
-          profileUid: input.uid,
-          matricule: generateMatricule(input.uid),
+          profileUid: cleanUid,
+          matricule: generateMatricule(cleanUid),
           notificationsJson: DEFAULT_NOTIFICATION_PREFS,
           onboardingCompleted: false,
         })
@@ -211,7 +347,7 @@ export async function getOrCreateUserAccount(
       const [studentRow] = await tx
         .select()
         .from(studentProfiles)
-        .where(eq(studentProfiles.profileUid, input.uid))
+        .where(eq(studentProfiles.profileUid, cleanUid))
         .limit(1);
 
       if (!profileRow || !studentRow) {
@@ -225,11 +361,245 @@ export async function getOrCreateUserAccount(
       return mapAccount(profileRow, studentRow);
     });
   } catch (error) {
+    if (conflictState.details) {
+      const conflict = conflictState.details;
+      await recordAuditLog({
+        actorUid: null,
+        action: 'IDENTITY_EMAIL_CONFLICT',
+        entityType: 'profile',
+        entityId: conflict.existingUid,
+        metadata: {
+          attemptedUid: cleanUid,
+          existingOwnerUid: conflict.existingUid,
+          emailDomain: cleanEmail.split('@')[1] ?? '',
+        },
+      });
+    }
+    if (error instanceof IdentityError) {
+      throw error;
+    }
     console.error('Database error in getOrCreateUserAccount:', error);
     throw new Error('Unable to load user account right now. Please try again shortly.', {
       cause: error,
     });
   }
+}
+
+/**
+ * Explicit, one-time, auditable first-administrator provisioning procedure.
+ *
+ * Fails closed unless ALL conditions hold:
+ * 1. Both `ADMIN_BOOTSTRAP_EMAIL` and `ADMIN_BOOTSTRAP_TOKEN` (>= 24 chars) are
+ *    explicitly configured in server environment variables.
+ * 2. Caller supplies a matching `bootstrapToken` (constant-time SHA-256 comparison).
+ * 3. Caller is an active, email-verified user whose email exactly matches
+ *    `ADMIN_BOOTSTRAP_EMAIL`.
+ * 4. ZERO active administrators currently exist in PostgreSQL (strictly one-time,
+ *    serialized under `ADMIN_MEMBERSHIP_LOCK_KEY`).
+ */
+export async function bootstrapFirstAdministrator(
+  input: {
+    actorUid: string;
+    actorEmail: string;
+    emailVerified: boolean;
+    bootstrapToken: string;
+  },
+  internalOptions?: { beforeCommitHook?: () => Promise<void> }
+): Promise<HydratedUserAccount> {
+  const config = getAdminBootstrapConfig();
+  const cleanEmail = String(input.actorEmail || '').trim().toLowerCase();
+
+  if (!config) {
+    await recordAuditLog({
+      actorUid: input.actorUid,
+      action: 'ADMIN_BOOTSTRAP_REJECTED',
+      entityType: 'profile',
+      entityId: input.actorUid,
+      metadata: { reason: 'BOOTSTRAP_NOT_CONFIGURED' },
+    });
+    throw new IdentityError(
+      503,
+      'ADMIN_BOOTSTRAP_NOT_CONFIGURED',
+      'Administrator bootstrap is not configured on this server.'
+    );
+  }
+
+  if (input.emailVerified !== true) {
+    await recordAuditLog({
+      actorUid: input.actorUid,
+      action: 'ADMIN_BOOTSTRAP_REJECTED',
+      entityType: 'profile',
+      entityId: input.actorUid,
+      metadata: { reason: 'EMAIL_NOT_VERIFIED' },
+    });
+    throw new IdentityError(
+      403,
+      'EMAIL_NOT_VERIFIED',
+      'Verified email address is required to bootstrap an administrator account.'
+    );
+  }
+
+  const providedToken = String(input.bootstrapToken || '').trim();
+  if (!providedToken || !timingSafeSecretEqual(providedToken, config.token)) {
+    await recordAuditLog({
+      actorUid: input.actorUid,
+      action: 'ADMIN_BOOTSTRAP_REJECTED',
+      entityType: 'profile',
+      entityId: input.actorUid,
+      metadata: { reason: 'INVALID_BOOTSTRAP_TOKEN' },
+    });
+    throw new IdentityError(
+      403,
+      'INVALID_BOOTSTRAP_TOKEN',
+      'Invalid administrator bootstrap authorization token.'
+    );
+  }
+
+  if (cleanEmail !== config.email) {
+    await recordAuditLog({
+      actorUid: input.actorUid,
+      action: 'ADMIN_BOOTSTRAP_REJECTED',
+      entityType: 'profile',
+      entityId: input.actorUid,
+      metadata: { reason: 'BOOTSTRAP_EMAIL_MISMATCH' },
+    });
+    throw new IdentityError(
+      403,
+      'BOOTSTRAP_EMAIL_MISMATCH',
+      'Authenticated account is not authorized for initial administrator bootstrap.'
+    );
+  }
+
+  let alreadyProvisioned = false;
+  try {
+    return await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(${ADMIN_MEMBERSHIP_LOCK_KEY})`);
+
+      const [adminCountRow] = await tx
+        .select({ total: sql<number>`count(*)::int` })
+        .from(profiles)
+        .where(and(eq(profiles.role, 'ADMIN'), eq(profiles.isActive, true)));
+
+      if (Number(adminCountRow?.total ?? 0) > 0) {
+        alreadyProvisioned = true;
+        throw new IdentityError(
+          409,
+          'ADMIN_ALREADY_PROVISIONED',
+          'An active administrator already exists. Subsequent administrators must be promoted by an active administrator.'
+        );
+      }
+
+      const [targetProfile] = await tx
+        .select()
+        .from(profiles)
+        .where(eq(profiles.uid, input.actorUid))
+        .for('update');
+
+      if (!targetProfile) {
+        throw new IdentityError(404, 'ACCOUNT_NOT_FOUND', 'User account not found.');
+      }
+
+      if (!targetProfile.isActive) {
+        throw new IdentityError(
+          403,
+          'ACCOUNT_DEACTIVATED',
+          'Cannot bootstrap a deactivated account as administrator.'
+        );
+      }
+
+      if (targetProfile.email.trim().toLowerCase() !== config.email) {
+        throw new IdentityError(
+          403,
+          'BOOTSTRAP_EMAIL_MISMATCH',
+          'Stored account email does not match administrator bootstrap configuration.'
+        );
+      }
+
+      const now = new Date();
+      const [promoted] = await tx
+        .update(profiles)
+        .set({
+          role: 'ADMIN',
+          updatedAt: now,
+        })
+        .where(eq(profiles.uid, input.actorUid))
+        .returning();
+
+      const [studentRow] = await tx
+        .select()
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, input.actorUid))
+        .limit(1);
+
+      if (!promoted || !studentRow) {
+        throw new Error('Failed to hydrate bootstrapped administrator account.');
+      }
+
+      await recordAuditLog(
+        {
+          actorUid: input.actorUid,
+          action: 'ADMIN_BOOTSTRAP_PROVISIONED',
+          entityType: 'profile',
+          entityId: input.actorUid,
+          metadata: {
+            email: promoted.email,
+            provisionedAt: now.toISOString(),
+          },
+        },
+        tx
+      );
+
+      if (internalOptions?.beforeCommitHook) {
+        await internalOptions.beforeCommitHook();
+      }
+
+      return mapAccount(promoted, studentRow);
+    });
+  } catch (error) {
+    if (alreadyProvisioned) {
+      await recordAuditLog({
+        actorUid: input.actorUid,
+        action: 'ADMIN_BOOTSTRAP_REJECTED',
+        entityType: 'profile',
+        entityId: input.actorUid,
+        metadata: { reason: 'ADMIN_ALREADY_PROVISIONED' },
+      });
+    }
+    if (error instanceof IdentityError) {
+      throw error;
+    }
+    console.error('Database error in bootstrapFirstAdministrator:', error);
+    throw new Error('Unable to complete administrator bootstrap.', { cause: error });
+  }
+}
+
+/**
+ * Authoritative fresh DB lookup used by sensitive administrator authorization
+ * middleware to confirm the caller is still an active ADMIN and check server-side
+ * session revocation timestamps.
+ */
+export async function verifyActiveAdminAccount(uid: string): Promise<{
+  isActiveAdmin: boolean;
+  tokensRevokedAt: Date | null;
+}> {
+  const [row] = await db
+    .select({
+      role: profiles.role,
+      isActive: profiles.isActive,
+      tokensRevokedAt: profiles.tokensRevokedAt,
+    })
+    .from(profiles)
+    .where(eq(profiles.uid, uid))
+    .limit(1);
+
+  if (!row || row.role !== 'ADMIN' || !row.isActive) {
+    return { isActiveAdmin: false, tokensRevokedAt: row?.tokensRevokedAt ?? null };
+  }
+
+  return {
+    isActiveAdmin: true,
+    tokensRevokedAt: row.tokensRevokedAt ?? null,
+  };
 }
 
 export async function completeStudentOnboarding(
@@ -254,6 +624,7 @@ export async function completeStudentOnboarding(
     return await db.transaction(async (tx) => {
       const now = new Date();
 
+      // Strictly allowlisted non-privileged profile fields only (role/isActive/email untouched)
       const [updatedProfile] = await tx
         .update(profiles)
         .set({
@@ -262,11 +633,11 @@ export async function completeStudentOnboarding(
           preferredLang: payload.preferredLang,
           updatedAt: now,
         })
-        .where(eq(profiles.uid, uid))
+        .where(and(eq(profiles.uid, uid), eq(profiles.isActive, true)))
         .returning();
 
       if (!updatedProfile) {
-        throw new Error('User profile not found.');
+        throw new IdentityError(403, 'ACCOUNT_DEACTIVATED', 'Active user profile not found.');
       }
 
       const [updatedStudent] = await tx
@@ -327,6 +698,9 @@ export async function completeStudentOnboarding(
       return mapAccount(updatedProfile, updatedStudent);
     });
   } catch (error) {
+    if (error instanceof IdentityError) {
+      throw error;
+    }
     console.error('Database error in completeStudentOnboarding:', error);
     throw new Error('Failed to save onboarding preferences. Please try again.', { cause: error });
   }
@@ -359,6 +733,7 @@ export async function updateStudentProfileData(
   try {
     return await db.transaction(async (tx) => {
       const now = new Date();
+      // Strictly allowlisted non-privileged fields; role/isActive/email/tokensRevokedAt can never be modified here
       const profilePatch: Partial<typeof profiles.$inferInsert> = {
         updatedAt: now,
       };
@@ -369,13 +744,14 @@ export async function updateStudentProfileData(
       const [updatedProfile] = await tx
         .update(profiles)
         .set(profilePatch)
-        .where(eq(profiles.uid, uid))
+        .where(and(eq(profiles.uid, uid), eq(profiles.isActive, true)))
         .returning();
 
       if (!updatedProfile) {
-        throw new Error('User profile not found.');
+        throw new IdentityError(403, 'ACCOUNT_DEACTIVATED', 'Active user profile not found.');
       }
 
+      // Strictly allowlisted non-privileged student fields; planTier/creditsDzd can never be modified here
       const studentPatch: Partial<typeof studentProfiles.$inferInsert> = {
         updatedAt: now,
       };
@@ -432,6 +808,9 @@ export async function updateStudentProfileData(
       return mapAccount(updatedProfile, updatedStudent);
     });
   } catch (error) {
+    if (error instanceof IdentityError) {
+      throw error;
+    }
     console.error('Database error in updateStudentProfileData:', error);
     throw new Error('Failed to update student profile. Please try again.', { cause: error });
   }

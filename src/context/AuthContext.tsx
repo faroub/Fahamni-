@@ -128,9 +128,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const hydrateAccount = useCallback(async () => {
     const res = await apiFetch('/api/me');
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(data.error || 'Unable to synchronize user profile.');
+      const err = new Error(data.error || 'Unable to synchronize user profile.') as Error & {
+        code?: string;
+        status?: number;
+      };
+      err.code = typeof data.code === 'string' ? data.code : undefined;
+      err.status = res.status;
+      throw err;
     }
     setAccount(data.account as ServerUserAccount);
   }, []);
@@ -149,8 +155,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         await hydrateAccount();
       } catch (err) {
-        setAuthError(err instanceof Error ? err.message : 'Unable to load account.');
+        const typedErr = err as Error & { code?: string; status?: number };
+        const message = typedErr instanceof Error ? typedErr.message : 'Unable to load account.';
+        setAuthError(message);
         setAccount(null);
+
+        // Terminate stale client session cleanly if server rejected due to deactivation,
+        // revocation, deletion, disability, or unverified email.
+        const terminalCodes = new Set([
+          'ACCOUNT_DEACTIVATED',
+          'ACCOUNT_DISABLED',
+          'ACCOUNT_DELETED',
+          'SESSION_REVOKED',
+          'EMAIL_NOT_VERIFIED',
+          'IDENTITY_EMAIL_CONFLICT',
+        ]);
+        if (typedErr?.code && terminalCodes.has(typedErr.code)) {
+          await signOut(auth).catch(() => {});
+          setFirebaseUser(null);
+        }
       } finally {
         setLoading(false);
       }

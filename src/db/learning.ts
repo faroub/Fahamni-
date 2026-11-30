@@ -245,7 +245,13 @@ export async function updateLessonProgress(input: {
         })
         .from(lessons)
         .innerJoin(courses, eq(lessons.courseId, courses.id))
-        .where(eq(lessons.id, input.lessonId))
+        .where(
+          and(
+            eq(lessons.id, input.lessonId),
+            eq(lessons.isPublished, true),
+            eq(courses.isPublished, true)
+          )
+        )
         .limit(1);
 
       if (!lessonRow) {
@@ -259,11 +265,12 @@ export async function updateLessonProgress(input: {
             ? 50
             : 0;
       const addedMinutes =
-        typeof input.studyMinutesDelta === 'number' && input.studyMinutesDelta >= 0
-          ? Math.min(180, Math.round(input.studyMinutesDelta))
+        typeof input.studyMinutesDelta === 'number' && Number.isFinite(input.studyMinutesDelta) && input.studyMinutesDelta >= 0
+          ? Math.min(60, Math.round(input.studyMinutesDelta))
           : input.status === 'COMPLETED' || input.status === 'MASTERED'
-            ? lessonRow.lesson.estimatedMinutes
+            ? Math.min(60, Math.max(5, lessonRow.lesson.estimatedMinutes))
             : 5;
+      const maxLessonStudyMinutes = Math.max(120, lessonRow.lesson.estimatedMinutes * 4);
 
       // Read prior status under lock if the row already exists so first-time completion
       // notification is emitted exactly once even under concurrent lesson saves.
@@ -304,7 +311,7 @@ export async function updateLessonProgress(input: {
           set: {
             status: input.status,
             masteryPercent,
-            studyMinutes: sql`CASE WHEN ${studentProgress.status} = 'COMPLETED' AND ${input.status} = 'COMPLETED' THEN ${studentProgress.studyMinutes} ELSE ${studentProgress.studyMinutes} + ${addedMinutes} END`,
+            studyMinutes: sql`CASE WHEN ${studentProgress.status} IN ('COMPLETED', 'MASTERED') AND ${input.status} IN ('COMPLETED', 'MASTERED') THEN ${studentProgress.studyMinutes} ELSE LEAST(${maxLessonStudyMinutes}, ${studentProgress.studyMinutes} + ${addedMinutes}) END`,
             lastAccessedAt: now,
             updatedAt: now,
           },

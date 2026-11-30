@@ -547,6 +547,27 @@ export async function getDocumentBinaryForUser(
       throw err;
     }
 
+    // Prevent students from bypassing exam publication rules via direct /api/documents/:docId lookup
+    if (account.role !== 'ADMIN') {
+      const [directLinkedExams, solutionLinkedExams] = await Promise.all([
+        db
+          .select({ publicationStatus: exams.publicationStatus })
+          .from(exams)
+          .where(eq(exams.originalDocumentId, docId)),
+        db
+          .select({ publicationStatus: exams.publicationStatus })
+          .from(examSolutions)
+          .innerJoin(exams, eq(examSolutions.examId, exams.id))
+          .where(eq(examSolutions.solutionDocumentId, docId)),
+      ]);
+      const allLinked = [...directLinkedExams, ...solutionLinkedExams];
+      if (allLinked.length > 0 && !allLinked.some((e) => e.publicationStatus === 'PUBLISHED')) {
+        const err = new Error('Forbidden: this document belongs to an unpublished exam.');
+        (err as Error & { statusCode?: number }).statusCode = 403;
+        throw err;
+      }
+    }
+
     const filePath = resolveConfinedPath(doc.storageKey);
     if (!fs.existsSync(filePath)) {
       return null;

@@ -313,7 +313,7 @@ async function main() {
       // 2a. Mid-tx failure during first-time account provisioning must leave 0 profile & 0 student_profiles rows
       await assert.rejects(
         getOrCreateUserAccount(
-          { uid, email, displayName: 'Rollback User' },
+          { uid, email, emailVerified: true, displayName: 'Rollback User' },
           {
             beforeCommitHook: async () => {
               throw new Error('SIMULATED_PROVISION_FAILURE');
@@ -335,6 +335,7 @@ async function main() {
           getOrCreateUserAccount({
             uid,
             email,
+            emailVerified: true,
             displayName: `Concurrent User ${i}`,
           })
         )

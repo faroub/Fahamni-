@@ -42,11 +42,13 @@ export const profiles = pgTable(
     role: text('role').notNull().default('STUDENT'), // 'STUDENT' | 'ADMIN'
     preferredLang: text('preferred_lang').notNull().default('ar'), // 'ar' | 'fr' | 'en'
     isActive: boolean('is_active').notNull().default(true),
+    tokensRevokedAt: timestamp('tokens_revoked_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
     index('profiles_role_idx').on(table.role),
+    uniqueIndex('profiles_email_lower_uidx').on(sql`lower(${table.email})`),
     check('profiles_valid_role', sql`${table.role} IN ('STUDENT', 'ADMIN')`),
   ]
 );
@@ -411,6 +413,75 @@ export const quizAnswers = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index('quiz_answers_attempt_idx').on(table.attemptId)]
+);
+
+export const mockExamSessions = pgTable(
+  'mock_exam_sessions',
+  {
+    id: serial('id').primaryKey(),
+    profileUid: text('profile_uid')
+      .notNull()
+      .references(() => profiles.uid, { onDelete: 'cascade' }),
+    sujetNumber: integer('sujet_number').notNull().default(1), // 1 | 2
+    subjectName: text('subject_name').notNull(),
+    wilayaLabel: text('wilaya_label').notNull().default('Alger'),
+    plannedDurationSeconds: integer('planned_duration_seconds').notNull().default(12600),
+    maxScore: doublePrecision('max_score').notNull().default(20),
+    status: text('status').notNull().default('IN_PROGRESS'), // 'IN_PROGRESS' | 'SUBMITTED' | 'EXPIRED'
+    attemptId: integer('attempt_id')
+      .unique()
+      .references(() => quizAttempts.id, { onDelete: 'set null' }),
+    startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
+    submittedAt: timestamp('submitted_at', { withTimezone: true }),
+  },
+  (table) => [
+    index('mock_exam_sessions_profile_idx').on(table.profileUid),
+    index('mock_exam_sessions_status_idx').on(table.profileUid, table.status),
+    check('mock_exam_sessions_valid_sujet', sql`${table.sujetNumber} IN (1, 2)`),
+    check(
+      'mock_exam_sessions_valid_status',
+      sql`${table.status} IN ('IN_PROGRESS', 'SUBMITTED', 'EXPIRED')`
+    ),
+    check(
+      'mock_exam_sessions_valid_duration',
+      sql`${table.plannedDurationSeconds} >= 300 AND ${table.plannedDurationSeconds} <= 18000`
+    ),
+    check(
+      'mock_exam_sessions_valid_max_score',
+      sql`${table.maxScore} > 0 AND ${table.maxScore} <= 20`
+    ),
+  ]
+);
+
+export const mockExamGrades = pgTable(
+  'mock_exam_grades',
+  {
+    id: serial('id').primaryKey(),
+    sessionId: integer('session_id')
+      .notNull()
+      .references(() => mockExamSessions.id, { onDelete: 'cascade' }),
+    profileUid: text('profile_uid')
+      .notNull()
+      .references(() => profiles.uid, { onDelete: 'cascade' }),
+    exerciseId: text('exercise_id').notNull(),
+    score: doublePrecision('score').notNull(),
+    maxScore: doublePrecision('max_score').notNull(),
+    criteriaJson: jsonb('criteria_json')
+      .$type<Array<{ label: string; awarded: number; max: number; comment: string }>>()
+      .notNull()
+      .default([]),
+    feedback: text('feedback').notNull().default(''),
+    gradedAt: timestamp('graded_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('mock_exam_grades_session_idx').on(table.sessionId),
+    index('mock_exam_grades_profile_idx').on(table.profileUid),
+    uniqueIndex('mock_exam_grades_session_exercise_uidx').on(table.sessionId, table.exerciseId),
+    check(
+      'mock_exam_grades_score_bounds',
+      sql`${table.score} >= 0 AND ${table.maxScore} > 0 AND ${table.score} <= ${table.maxScore} AND ${table.maxScore} <= 20`
+    ),
+  ]
 );
 
 export const studentProgress = pgTable(
