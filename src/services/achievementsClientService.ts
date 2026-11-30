@@ -1,6 +1,6 @@
 import { apiFetch } from '../lib/api';
 
-export type AchievementCategory = 'DAILY_GOALS' | 'STREAKS' | 'CONSISTENCY';
+export type AchievementCategory = 'DAILY_GOALS' | 'STREAKS' | 'CONSISTENCY' | 'STUDY_HABITS';
 export type AchievementTier = 'BRONZE' | 'SILVER' | 'GOLD' | 'PLATINUM';
 export type AchievementIconKey =
   | 'target'
@@ -14,7 +14,13 @@ export type AchievementIconKey =
   | 'clock'
   | 'check-circle'
   | 'book-open'
-  | 'compass';
+  | 'compass'
+  | 'sunrise'
+  | 'moon'
+  | 'timer'
+  | 'layers'
+  | 'file-check'
+  | 'calendar';
 
 export interface AchievementBadgeItem {
   id: string;
@@ -31,6 +37,7 @@ export interface AchievementBadgeItem {
   progressPercent: number;
   unlocked: boolean;
   unlockedDateLabel: string | null;
+  unlockedAtIso: string | null;
 }
 
 export interface StudentAchievementsSummary {
@@ -46,6 +53,7 @@ export interface StudentAchievementsSummary {
   totalExercisesCompleted: number;
   nextBadgeToUnlock: AchievementBadgeItem | null;
   featuredBadges: AchievementBadgeItem[];
+  recentBadges: AchievementBadgeItem[];
 }
 
 export interface StudentAchievementsResponse {
@@ -55,7 +63,10 @@ export interface StudentAchievementsResponse {
 }
 
 export async function fetchStudentAchievements(): Promise<StudentAchievementsResponse> {
-  const res = await apiFetch('/api/achievements');
+  const tzOffsetMinutes = -new Date().getTimezoneOffset();
+  const res = await apiFetch(
+    `/api/achievements?tzOffsetMinutes=${encodeURIComponent(String(tzOffsetMinutes))}`
+  );
   const json = await res.json();
   if (!res.ok) {
     throw new Error(json.error || 'Unable to load student achievements.');

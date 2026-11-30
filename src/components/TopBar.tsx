@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bell, CheckCheck, GraduationCap, Menu, Search, Sparkles } from 'lucide-react';
+import { Bell, CheckCheck, Clock, GraduationCap, Menu, RefreshCw, Search, Sparkles } from 'lucide-react';
 import { PageId, StudentProfile, UiLang } from '../types';
 import { EXAM_ARCHIVE_PAPERS, PRACTICE_QUESTIONS, STUDENT_AVATAR_URL } from '../data/curriculumData';
 import { apiFetch } from '../lib/api';
+import { subscribeStudyProgressUpdated } from '../lib/studyProgressEvents';
 
 interface TopBarProps {
   uiLang: UiLang;
@@ -22,6 +23,22 @@ interface NotificationRow {
   isRead: boolean;
   linkPage: string;
   createdAt: string;
+}
+
+interface PeakWindowInsight {
+  windowStartHour: number;
+  windowEndHour: number;
+  windowLabel: string;
+  source: 'LEARNED_HISTORY' | 'DEFAULT_BASELINE';
+  confidence: 'HIGH' | 'MEDIUM' | 'LOW';
+  totalEventsAnalyzed: number;
+  activeDaysAnalyzed: number;
+  isWithinTriggerWindow: boolean;
+  nextWindowCountdownLabel: string;
+  remindersEnabled: boolean;
+  nudgeSentToday: boolean;
+  goalReachedToday: boolean;
+  progressPercentToday: number;
 }
 
 const VALID_PAGES = new Set<PageId>([
@@ -52,21 +69,75 @@ export const TopBar: React.FC<TopBarProps> = ({
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationRow[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [peakInsight, setPeakInsight] = useState<PeakWindowInsight | null>(null);
+  const [syncingSmart, setSyncingSmart] = useState(false);
 
   const loadNotifications = useCallback(async () => {
     try {
-      const res = await apiFetch('/api/notifications');
+      const tzOffsetMinutes = -new Date().getTimezoneOffset();
+      const res = await apiFetch(`/api/notifications?tzOffsetMinutes=${encodeURIComponent(String(tzOffsetMinutes))}`);
       if (!res.ok) return;
       const data = await res.json();
       setNotifications(Array.isArray(data.notifications) ? data.notifications : []);
       setUnreadCount(typeof data.unreadCount === 'number' ? data.unreadCount : 0);
+      if (data.peakWindowInsight) {
+        setPeakInsight(data.peakWindowInsight);
+      }
     } catch {
       // Non-blocking notification fetch
     }
   }, []);
 
+  const handleEvaluateSmartReminders = useCallback(async () => {
+    setSyncingSmart(true);
+    try {
+      const tzOffsetMinutes = -new Date().getTimezoneOffset();
+      const res = await apiFetch('/api/notifications/evaluate-smart', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tzOffsetMinutes }),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.notifications)) {
+        setNotifications(data.notifications);
+      }
+      if (typeof data.unreadCount === 'number') {
+        setUnreadCount(data.unreadCount);
+      }
+      if (data.insight) {
+        setPeakInsight(data.insight);
+      }
+    } catch {
+      // Non-blocking smart evaluation
+    } finally {
+      setSyncingSmart(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadNotifications();
+
+    const unsubscribe = subscribeStudyProgressUpdated(() => {
+      void loadNotifications();
+    });
+
+    const handleFocus = () => {
+      void loadNotifications();
+    };
+    window.addEventListener('focus', handleFocus);
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadNotifications();
+      }
+    }, 3 * 60 * 1000);
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener('focus', handleFocus);
+      window.clearInterval(intervalId);
+    };
   }, [loadNotifications]);
 
   const handleOpenNotification = async (n: NotificationRow) => {
@@ -263,13 +334,75 @@ export const TopBar: React.FC<TopBarProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleMarkAllRead()}
-                      className="text-[11px] font-bold text-primary hover:underline flex items-center gap-1 cursor-pointer"
+                      className="text-[11px] font-bold text-primary hover:underline flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <CheckCheck className="w-3.5 h-3.5" />
                       <span>{uiLang === 'ar' ? 'تحديد الكل كمقروء' : 'Tout marquer lu'}</span>
                     </button>
                   )}
                 </div>
+
+                {peakInsight && (
+                  <div className="px-4 py-2.5 bg-surface-container-low/50 border-b border-surface-container flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex flex-col gap-0.5">
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-on-surface">
+                        <Clock className="w-3.5 h-3.5 text-primary shrink-0" />
+                        <span className="truncate">
+                          {uiLang === 'ar'
+                            ? 'ذروة المذاكرة'
+                            : uiLang === 'fr'
+                              ? 'Créneau optimal'
+                              : 'Peak Study Window'}
+                        </span>
+                        <span className="font-code-formula tabular-nums font-bold text-primary whitespace-nowrap">
+                          {peakInsight.windowLabel}
+                        </span>
+                      </div>
+                      <span className="text-[10px] text-on-surface-variant truncate">
+                        {peakInsight.goalReachedToday
+                          ? uiLang === 'ar'
+                            ? 'تم بلوغ هدف اليوم'
+                            : uiLang === 'fr'
+                              ? 'Objectif du jour atteint'
+                              : 'Daily goal met today'
+                          : peakInsight.nudgeSentToday
+                            ? uiLang === 'ar'
+                              ? 'تم إرسال تذكير اليوم'
+                              : uiLang === 'fr'
+                                ? 'Rappel envoyé aujourd’hui'
+                                : 'Reminder sent today'
+                            : `${
+                                peakInsight.source === 'LEARNED_HISTORY'
+                                  ? uiLang === 'ar'
+                                    ? `حسب ${peakInsight.totalEventsAnalyzed} نشاطاً`
+                                    : uiLang === 'fr'
+                                      ? `Basé sur ${peakInsight.totalEventsAnalyzed} activités`
+                                      : `Learned from ${peakInsight.totalEventsAnalyzed} sessions`
+                                  : uiLang === 'ar'
+                                    ? 'المعدل الافتراضي المسائي'
+                                    : uiLang === 'fr'
+                                      ? 'Référence du soir'
+                                      : 'Evening baseline'
+                              } · ${peakInsight.nextWindowCountdownLabel}`}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleEvaluateSmartReminders()}
+                      disabled={syncingSmart}
+                      title={
+                        uiLang === 'ar'
+                          ? 'تحقق من التذكير الذكي الآن'
+                          : uiLang === 'fr'
+                            ? 'Vérifier les rappels intelligents'
+                            : 'Check smart reminders'
+                      }
+                      className="p-1.5 rounded-lg text-on-surface-variant hover:text-primary hover:bg-surface-container transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${syncingSmart ? 'animate-spin text-primary' : ''}`} />
+                    </button>
+                  </div>
+                )}
 
                 <div className="max-h-80 overflow-y-auto divide-y divide-surface-container">
                   {notifications.length === 0 ? (

@@ -10,6 +10,7 @@ import {
   Check,
   CheckCircle2,
   Cpu,
+  FileDown,
   FileText,
   FileUp,
   History,
@@ -233,6 +234,8 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
   const [generatorMode, setGeneratorMode] = useState<'QUIZ' | 'STUDY_PLAN' | 'REVISION_SCHEDULE'>('QUIZ');
   const [generatorTopic, setGeneratorTopic] = useState('');
   const [generatorLoading, setGeneratorLoading] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [exportedPdfSuccess, setExportedPdfSuccess] = useState(false);
 
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
@@ -700,6 +703,48 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
     setInputText((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}$${snippet}$ `);
   };
 
+  const handleExportPdf = useCallback(async () => {
+    if (!activeConversation || exportingPdf || messages.length === 0) return;
+    setExportingPdf(true);
+    setExportedPdfSuccess(false);
+    setApiError(null);
+
+    try {
+      const res = await apiFetch(`/api/tutor/conversations/${activeConversation.id}/export-pdf`);
+      if (!res.ok) {
+        let errMessage = 'Unable to export conversation as PDF.';
+        try {
+          const errJson = await res.json();
+          if (errJson?.error) errMessage = errJson.error;
+        } catch {
+          // Non-JSON error response
+        }
+        throw new Error(errMessage);
+      }
+
+      const blob = await res.blob();
+      const disposition = res.headers.get('Content-Disposition') || '';
+      const filenameMatch = disposition.match(/filename="([^"]+)"/i);
+      const filename = filenameMatch?.[1] || `fahamni-tutor-session-${activeConversation.id}.pdf`;
+
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+
+      setExportedPdfSuccess(true);
+      window.setTimeout(() => setExportedPdfSuccess(false), 2600);
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'Unable to export conversation as PDF.');
+    } finally {
+      setExportingPdf(false);
+    }
+  }, [activeConversation, exportingPdf, messages.length]);
+
   const filteredConversations = conversations.filter((c) => {
     if (savedOnly && !c.isSaved) return false;
     if (subjectFilter !== 'Tous les modules' && c.subjectName !== subjectFilter) return false;
@@ -1026,34 +1071,59 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
             </h1>
           </div>
 
-          <div className="flex flex-col gap-1 shrink-0">
-            <span className="text-[10px] uppercase tracking-wider text-on-surface-variant font-bold">
-              Pedagogical Tone
-            </span>
-            <div className="inline-flex bg-surface-container-low p-1 rounded-xl gap-1">
-              {[
-                { id: 'socratic' as const, label: 'Socratique' },
-                { id: 'direct' as const, label: 'Direct & Détaillé' },
-                { id: 'darija' as const, label: 'Darija Algérienne' },
-              ].map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  disabled={!activeConversation}
-                  onClick={() =>
-                    activeConversation &&
-                    handlePatchConversation(activeConversation.id, { tone: t.id })
-                  }
-                  className={`px-2.5 py-1.5 rounded-lg text-xs transition-all cursor-pointer whitespace-nowrap ${
-                    activeConversation?.tone === t.id
-                      ? 'font-bold bg-surface-container-lowest text-primary shadow-xs'
-                      : 'font-semibold text-on-surface-variant hover:text-on-surface hover:bg-surface-container'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
+          <div className="flex flex-wrap items-end gap-3 shrink-0">
+            <div className="flex flex-col gap-1">
+              <span className="text-[10px] uppercase tracking-wider text-on-surface-variant font-bold">
+                Pedagogical Tone
+              </span>
+              <div className="inline-flex bg-surface-container-low p-1 rounded-xl gap-1">
+                {[
+                  { id: 'socratic' as const, label: 'Socratique' },
+                  { id: 'direct' as const, label: 'Direct & Détaillé' },
+                  { id: 'darija' as const, label: 'Darija Algérienne' },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    disabled={!activeConversation}
+                    onClick={() =>
+                      activeConversation &&
+                      handlePatchConversation(activeConversation.id, { tone: t.id })
+                    }
+                    className={`px-2.5 py-1.5 rounded-lg text-xs transition-all cursor-pointer whitespace-nowrap ${
+                      activeConversation?.tone === t.id
+                        ? 'font-bold bg-surface-container-lowest text-primary shadow-xs'
+                        : 'font-semibold text-on-surface-variant hover:text-on-surface hover:bg-surface-container'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => void handleExportPdf()}
+              disabled={!activeConversation || messages.length === 0 || exportingPdf}
+              title="Exporter cette conversation en PDF pour révision hors ligne"
+              className="h-[38px] px-3.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+            >
+              {exportingPdf ? (
+                <Loader2 className="w-4 h-4 animate-spin text-primary" />
+              ) : exportedPdfSuccess ? (
+                <Check className="w-4 h-4 text-secondary" />
+              ) : (
+                <FileDown className="w-4 h-4 text-primary" />
+              )}
+              <span>
+                {exportingPdf
+                  ? 'Exporting...'
+                  : exportedPdfSuccess
+                    ? 'PDF Exported'
+                    : 'Export PDF'}
+              </span>
+            </button>
           </div>
         </div>
 

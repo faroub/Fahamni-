@@ -39,6 +39,11 @@ import {
 } from '../components/DailyStudyGoalBar';
 import { DailyGoalReminderToast } from '../components/DailyGoalReminderToast';
 import { DashboardBadgesWidget } from '../components/DashboardBadgesWidget';
+import { DailyGoalsWidget } from '../components/DailyGoalsWidget';
+import { GlobalLearningStreaksWidget } from '../components/GlobalLearningStreaksWidget';
+import { ProactiveStudyAssistant } from '../components/ProactiveStudyAssistant';
+import { StudyCompanionWidget } from '../components/StudyCompanionWidget';
+import { WeeklyLeaderboardCard } from '../components/WeeklyLeaderboardCard';
 import { subscribeStudyProgressUpdated } from '../lib/studyProgressEvents';
 import {
   fetchDailyStudyGoalSnapshot,
@@ -498,6 +503,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           }}
           onGoalUpdated={onGoalUpdated}
         />
+
+        {/* Proactive Study Assistant: Daily Pace Diagnosis & Actionable Micro-Tips */}
+        <ProactiveStudyAssistant
+          snapshot={activeDailyGoalSnapshot}
+          profile={profile}
+          streakDays={streakDays}
+          subjectMastery={data?.subjectMastery}
+          recommendedLessons={data?.recommendedLessons}
+          loading={loading}
+          onNavigate={onNavigate}
+          onStartQuickSession={handleStartQuickSessionFromToast}
+          onStartSimulator={onStartSimulator}
+          onAskTutorTopic={onAskTutorTopic}
+        />
       </section>
 
       {/* 4 PILLARS OF FAHAMNI */}
@@ -613,6 +632,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* LEFT COLUMN */}
         <div className="lg:col-span-8 flex flex-col gap-8">
+          {/* AI Study Companion: High-Priority Sub-Topic Recommendation */}
+          <StudyCompanionWidget
+            refreshSignal={activeDailyGoalSnapshot.updatedAt}
+            onAskTutorTopic={onAskTutorTopic}
+            onStartPractice={() => onNavigate('practice-center')}
+          />
+
           {/* Recommended Digital Lessons from PostgreSQL */}
           <section className="flex flex-col gap-4">
             <div className="flex items-center justify-between">
@@ -708,6 +734,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             )}
           </section>
 
+          {/* Weekly Top Students Leaderboard */}
+          <WeeklyLeaderboardCard
+            refreshSignal={activeDailyGoalSnapshot.updatedAt}
+            onStartPractice={() => onNavigate('practice-center')}
+          />
+
           {/* Daily AI Exam Simulation Card */}
           <section className="rounded-2xl bg-gradient-to-br from-primary-container to-primary text-on-primary p-6 sm:p-7 shadow-md relative overflow-hidden flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-3 relative z-10">
@@ -746,10 +778,38 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* RIGHT COLUMN */}
         <div className="lg:col-span-4 flex flex-col gap-8">
+          {/* Daily Goals Circular Progress Widget */}
+          <DailyGoalsWidget
+            snapshot={activeDailyGoalSnapshot}
+            loading={loading}
+            onSnapshotUpdated={applyDailyGoalSnapshot}
+            onStreakUpdated={(nextStreakDays) => {
+              setData((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      stats: {
+                        ...prev.stats,
+                        studyStreakDays: nextStreakDays,
+                      },
+                    }
+                  : prev
+              );
+              void Promise.resolve(onGoalUpdated?.());
+            }}
+            onGoalUpdated={onGoalUpdated}
+          />
+
           {/* Badges Summary Widget */}
           <DashboardBadgesWidget
             onOpenAchievements={() => onNavigate('achievements')}
             refreshSignal={activeDailyGoalSnapshot.updatedAt}
+          />
+
+          {/* Global Learning Streaks Top-5 Leaderboard Widget */}
+          <GlobalLearningStreaksWidget
+            refreshSignal={activeDailyGoalSnapshot.updatedAt}
+            onViewAchievements={() => onNavigate('achievements')}
           />
 
           {/* Upcoming Algerian Exams */}

@@ -28,6 +28,7 @@ type StatusFilter = 'ALL' | 'UNLOCKED' | 'IN_PROGRESS';
 
 const CATEGORY_TABS: { id: CategoryFilter; label: string }[] = [
   { id: 'ALL', label: 'All Badges' },
+  { id: 'STUDY_HABITS', label: 'Study Habits' },
   { id: 'DAILY_GOALS', label: 'Daily Goals' },
   { id: 'STREAKS', label: 'Study Streaks' },
   { id: 'CONSISTENCY', label: 'Mastery & Volume' },
@@ -41,6 +42,7 @@ const TIER_LABEL: Record<string, string> = {
 };
 
 const CATEGORY_LABEL: Record<AchievementCategory, string> = {
+  STUDY_HABITS: 'Study Habits',
   DAILY_GOALS: 'Daily Goals',
   STREAKS: 'Study Streaks',
   CONSISTENCY: 'Mastery & Volume',
@@ -137,8 +139,9 @@ export const AchievementsView: React.FC<AchievementsViewProps> = ({ onNavigate }
               </span>
             </div>
             <p className="text-sm text-on-surface-variant max-w-2xl leading-relaxed">
-              Earn digital badges by hitting your daily study goals, sustaining multi-day study
-              streaks, and completing focused Algerian exam practice.
+              Earn digital badges from your historical study activity in{' '}
+              <span className="font-code-formula font-semibold text-on-surface">student_progress</span>
+              — including Early Bird morning sessions, Marathon focus blocks, multi-day streaks, and daily goals.
             </p>
           </div>
 
@@ -163,7 +166,7 @@ export const AchievementsView: React.FC<AchievementsViewProps> = ({ onNavigate }
                 {loading && !summary ? '—' : summary?.unlockedCount ?? 0}
               </span>
               <span className="text-xs text-on-surface-variant font-code-formula tabular-nums">
-                / {summary?.totalCount ?? 12} ({summary?.completionPercent ?? 0}%)
+                / {summary?.totalCount ?? 18} ({summary?.completionPercent ?? 0}%)
               </span>
             </div>
             <div className="w-full h-1.5 rounded-full bg-surface-container-highest overflow-hidden mt-1">
@@ -181,7 +184,7 @@ export const AchievementsView: React.FC<AchievementsViewProps> = ({ onNavigate }
                 {loading && !summary ? '—' : summary?.totalPoints ?? 0}
               </span>
               <span className="text-xs text-on-surface-variant font-code-formula tabular-nums">
-                / {summary?.maxPoints ?? 1625} pts
+                / {summary?.maxPoints ?? 2300} pts
               </span>
             </div>
             <span className="text-[11px] text-on-surface-variant">

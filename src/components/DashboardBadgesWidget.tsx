@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Award, ChevronRight, Lock, Trophy } from 'lucide-react';
+import { Award, CheckCircle2, ChevronRight, Lock, Trophy } from 'lucide-react';
 import {
   fetchStudentAchievements,
   StudentAchievementsResponse,
@@ -42,19 +42,24 @@ export const DashboardBadgesWidget: React.FC<DashboardBadgesWidgetProps> = ({
   }, [loadBadges]);
 
   const summary = data?.summary;
-  const featured = summary?.featuredBadges ?? [];
+  const recentUnlocked = summary?.recentBadges ?? [];
+  const displayedBadges =
+    recentUnlocked.length > 0 ? recentUnlocked : summary?.featuredBadges ?? [];
   const nextBadge = summary?.nextBadgeToUnlock ?? null;
 
   return (
-    <section className="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col gap-4">
+    <section
+      aria-label="Recent Badges"
+      className="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col gap-4"
+    >
       {/* Header */}
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2">
           <Trophy className="w-4 h-4 text-primary shrink-0" />
           <div className="flex flex-col">
-            <h2 className="text-base font-bold text-on-surface leading-tight">Badges</h2>
+            <h2 className="text-base font-bold text-on-surface leading-tight">Recent Badges</h2>
             <span className="text-[11px] font-arabic font-semibold text-primary" dir="rtl">
-              الإنجازات والأوسمة
+              أحدث الأوسمة المكتسبة
             </span>
           </div>
         </div>
@@ -76,7 +81,7 @@ export const DashboardBadgesWidget: React.FC<DashboardBadgesWidgetProps> = ({
             {loading && !summary ? '—' : summary?.unlockedCount ?? 0}
           </span>
           <span className="font-code-formula tabular-nums">
-            / {summary?.totalCount ?? 12} earned
+            / {summary?.totalCount ?? 18} earned
           </span>
         </div>
         <span className="font-code-formula tabular-nums font-semibold text-secondary">
@@ -84,9 +89,9 @@ export const DashboardBadgesWidget: React.FC<DashboardBadgesWidgetProps> = ({
         </span>
       </div>
 
-      {/* Featured Badge Emblems */}
+      {/* Recent Unlocked Badges (or Closest Upcoming Badges if None Earned Yet) */}
       {loading && !summary ? (
-        <div className="grid grid-cols-4 gap-2 py-1">
+        <div className="grid grid-cols-2 gap-2.5 py-1">
           {[0, 1, 2, 3].map((i) => (
             <div
               key={i}
@@ -95,17 +100,17 @@ export const DashboardBadgesWidget: React.FC<DashboardBadgesWidgetProps> = ({
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-4 gap-2">
-          {featured.map((badge) => (
+        <div className="grid grid-cols-2 gap-2.5">
+          {displayedBadges.map((badge) => (
             <button
               key={badge.id}
               type="button"
               onClick={onOpenAchievements}
               title={`${badge.title} — ${badge.unlocked ? 'Unlocked' : `${badge.progressPercent}% complete`}`}
-              className={`p-2 rounded-xl flex flex-col items-center gap-1.5 transition-colors cursor-pointer text-center ${
+              className={`p-2.5 rounded-xl flex items-center gap-2.5 transition-colors cursor-pointer text-start ${
                 badge.unlocked
-                  ? 'bg-surface-container-low/80 hover:bg-surface-container'
-                  : 'bg-surface-container-low/40 hover:bg-surface-container-low opacity-85'
+                  ? 'bg-surface-container-low/85 hover:bg-surface-container'
+                  : 'bg-surface-container-low/45 hover:bg-surface-container-low opacity-85'
               }`}
             >
               <BadgeEmblem
@@ -114,9 +119,30 @@ export const DashboardBadgesWidget: React.FC<DashboardBadgesWidgetProps> = ({
                 unlocked={badge.unlocked}
                 size="sm"
               />
-              <span className="text-[10px] font-semibold text-on-surface leading-tight line-clamp-1 w-full">
-                {badge.title.split(' ')[0]}
-              </span>
+              <div className="flex flex-col min-w-0 flex-1">
+                <span className="text-xs font-bold text-on-surface leading-tight truncate">
+                  {badge.title}
+                </span>
+                <span
+                  className={`text-[10px] font-code-formula tabular-nums inline-flex items-center gap-1 mt-0.5 ${
+                    badge.unlocked ? 'text-secondary font-semibold' : 'text-on-surface-variant'
+                  }`}
+                >
+                  {badge.unlocked ? (
+                    <>
+                      <CheckCircle2 className="w-3 h-3 shrink-0" />
+                      <span className="truncate">
+                        {badge.unlockedDateLabel || 'Unlocked'}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Lock className="w-3 h-3 shrink-0" />
+                      <span>{badge.progressPercent}%</span>
+                    </>
+                  )}
+                </span>
+              </div>
             </button>
           ))}
         </div>

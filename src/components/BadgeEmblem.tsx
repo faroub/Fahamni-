@@ -2,15 +2,21 @@ import React from 'react';
 import {
   Award,
   BookOpen,
+  CalendarCheck,
   CheckCircle2,
   Clock,
   Compass,
   Crown,
+  FileCheck2,
   Flame,
+  Layers,
   Lock,
+  Moon,
   Shield,
   Star,
+  Sunrise,
   Target,
+  Timer,
   Trophy,
   Zap,
 } from 'lucide-react';
@@ -96,6 +102,18 @@ function renderBadgeIcon(iconKey: AchievementIconKey, className: string) {
       return <BookOpen className={className} />;
     case 'compass':
       return <Compass className={className} />;
+    case 'sunrise':
+      return <Sunrise className={className} />;
+    case 'moon':
+      return <Moon className={className} />;
+    case 'timer':
+      return <Timer className={className} />;
+    case 'layers':
+      return <Layers className={className} />;
+    case 'file-check':
+      return <FileCheck2 className={className} />;
+    case 'calendar':
+      return <CalendarCheck className={className} />;
     case 'target':
     default:
       return <Target className={className} />;

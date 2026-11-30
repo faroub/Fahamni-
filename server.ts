@@ -21,6 +21,10 @@ import {
 } from './src/db/dashboard.ts';
 import { getStudentAchievements } from './src/db/achievements.ts';
 import {
+  getGlobalLearningStreaksLeaderboard,
+  getWeeklyTopStudentsLeaderboard,
+} from './src/db/leaderboard.ts';
+import {
   broadcastDailyGoalUpdate,
   createDailyStudyTask,
   deleteDailyStudyTask,
@@ -29,6 +33,14 @@ import {
   saveDailyStudyGoalConfig,
   toggleDailyStudyTask,
 } from './src/services/studyGoalService.ts';
+import {
+  evaluateAndTriggerPeakStudyReminder,
+  getUserPeakStudyWindowInsight,
+  runAutomatedPeakReminderSweep,
+  sanitizeTzOffsetMinutes,
+} from './src/services/peakStudyReminderService.ts';
+import { generateStudyCompanionRecommendation } from './src/services/studyCompanionService.ts';
+import { generateTutorConversationPdfBuffer } from './src/services/tutorPdfExportService.ts';
 import {
   deleteDocumentForAdmin,
   generateOfficialExamPdfBuffer,
@@ -458,12 +470,70 @@ async function startServer() {
 
   app.get('/api/achievements', requireAuth, async (req: AuthRequest, res) => {
     try {
-      const achievements = await getStudentAchievements(req.account!.uid);
+      const tzOffsetMinutes = sanitizeTzOffsetMinutes(req.query.tzOffsetMinutes);
+      const achievements = await getStudentAchievements(req.account!.uid, tzOffsetMinutes);
       return res.json(achievements);
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Failed to load student achievements.';
       return res.status(500).json({ error: message });
+    }
+  });
+
+  app.get('/api/dashboard/leaderboard', requireAuth, async (req: AuthRequest, res) => {
+    const queryParsed = z
+      .object({
+        scope: z.enum(['ALL', 'LEVEL']).default('ALL'),
+        sortBy: z.enum(['OVERALL', 'HOURS', 'QUIZZES']).default('OVERALL'),
+      })
+      .safeParse(req.query);
+
+    const scope = queryParsed.success ? queryParsed.data.scope : 'ALL';
+    const sortBy = queryParsed.success ? queryParsed.data.sortBy : 'OVERALL';
+
+    try {
+      const leaderboard = await getWeeklyTopStudentsLeaderboard({
+        uid: req.account!.uid,
+        scope,
+        sortBy,
+      });
+      return res.json(leaderboard);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Failed to load weekly leaderboard.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.get('/api/dashboard/streaks-leaderboard', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const payload = await getGlobalLearningStreaksLeaderboard(req.account!.uid);
+      return res.json(payload);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Failed to load global learning streaks.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.get('/api/dashboard/study-companion', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+      const payload = await generateStudyCompanionRecommendation({
+        uid: req.account!.uid,
+        forceRefresh,
+      });
+      return res.json(payload);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unable to generate Study Companion focus topic.';
+      const status =
+        message === 'Student profile not found.'
+          ? 404
+          : message.includes('GEMINI_API_KEY')
+            ? 500
+            : 502;
+      return res.status(status).json({ error: message });
     }
   });
 
@@ -1199,6 +1269,39 @@ async function startServer() {
       return res.json(data);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to load conversation.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.get('/api/tutor/conversations/:id/export-pdf', requireAuth, async (req: AuthRequest, res) => {
+    const convId = Number(req.params.id);
+    if (!Number.isInteger(convId) || convId <= 0) {
+      return res.status(400).json({ error: 'Invalid conversation ID.' });
+    }
+
+    try {
+      const data = await getConversationWithMessages(req.account!.uid, convId);
+      if (!data) {
+        return res.status(404).json({ error: 'Conversation not found.' });
+      }
+
+      const pdfBuffer = await generateTutorConversationPdfBuffer({
+        account: req.account!,
+        conversation: data.conversation,
+        messages: data.messages,
+      });
+
+      const downloadName = sanitizePdfFilename(
+        `fahamni-tutor-${data.conversation.subjectName}-${data.conversation.title}`
+      );
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, no-cache');
+      res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+      return res.send(pdfBuffer);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to export conversation as PDF.';
       return res.status(500).json({ error: message });
     }
   });
@@ -1946,10 +2049,62 @@ Student written solution: ${parsed.data.answer}`,
 
   app.get('/api/notifications', requireAuth, async (req: AuthRequest, res) => {
     try {
+      const tzOffsetMinutes = sanitizeTzOffsetMinutes(req.query.tzOffsetMinutes);
+      let evalResult = null;
+      try {
+        evalResult = await evaluateAndTriggerPeakStudyReminder(req.account!.uid, {
+          tzOffsetMinutes,
+        });
+      } catch (evalErr) {
+        console.warn('Smart peak reminder evaluation skipped:', evalErr);
+      }
       const data = await listUserNotifications(req.account!.uid);
-      return res.json(data);
+      return res.json({
+        ...data,
+        peakWindowInsight: evalResult?.insight ?? null,
+        smartReminderTriggered: evalResult?.notificationCreated ?? false,
+      });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to fetch notifications.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.get('/api/notifications/peak-window', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const tzOffsetMinutes = sanitizeTzOffsetMinutes(req.query.tzOffsetMinutes);
+      const insight = await getUserPeakStudyWindowInsight(req.account!.uid, { tzOffsetMinutes });
+      if (!insight) {
+        return res.status(404).json({ error: 'Student profile not found.' });
+      }
+      return res.json({ insight });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to analyze peak study window.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  const evaluateSmartReminderSchema = z.object({
+    tzOffsetMinutes: z.number().int().min(-720).max(840).optional(),
+  });
+
+  app.post('/api/notifications/evaluate-smart', requireAuth, async (req: AuthRequest, res) => {
+    const parsed = evaluateSmartReminderSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid timezone offset.' });
+    }
+    try {
+      const result = await evaluateAndTriggerPeakStudyReminder(req.account!.uid, {
+        tzOffsetMinutes: parsed.data.tzOffsetMinutes,
+      });
+      const list = await listUserNotifications(req.account!.uid);
+      return res.json({
+        ...result,
+        notifications: list.notifications,
+        unreadCount: list.unreadCount,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to evaluate smart reminders.';
       return res.status(500).json({ error: message });
     }
   });
@@ -2119,6 +2274,21 @@ Student Written Draft: ${studentAnswer || '[See uploaded handwritten sheet image
   const port = Number(process.env.PORT) || 3000;
   app.listen(port, '0.0.0.0', () => {
     console.log(`FAHAMNI server running at http://localhost:${port}`);
+
+    // Automated background scheduler for peak-activity-window study reminders
+    const initialSweepTimer = setTimeout(() => {
+      void runAutomatedPeakReminderSweep().catch((err) => {
+        console.error('Initial peak study reminder sweep error:', err);
+      });
+    }, 15_000);
+    initialSweepTimer.unref();
+
+    const recurringSweepTimer = setInterval(() => {
+      void runAutomatedPeakReminderSweep().catch((err) => {
+        console.error('Recurring peak study reminder sweep error:', err);
+      });
+    }, 10 * 60 * 1000);
+    recurringSweepTimer.unref();
   });
 }
 
