@@ -1,0 +1,544 @@
+import 'dotenv/config';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import express from 'express';
+import { and, eq } from 'drizzle-orm';
+import {
+  StartupConfigError,
+  validateStartupEnvironment,
+} from '../src/lib/envConfig.ts';
+import {
+  correlationIdMiddleware,
+  getCorrelationId,
+  logger,
+  redactSensitiveText,
+  redactSensitiveValue,
+} from '../src/lib/logger.ts';
+import {
+  createCorsOriginMiddleware,
+  createGlobalErrorHandler,
+  createSecurityHeadersMiddleware,
+  registerHealthAndReadinessRoutes,
+  registerUnmatchedApiAndProductionStaticRoutes,
+} from '../src/middleware/httpSecurity.ts';
+import {
+  checkDatabaseReadiness,
+  closeDatabasePool,
+  db,
+  getDatabasePoolStats,
+  isDatabaseTransientOrExhaustionError,
+} from '../src/db/index.ts';
+import {
+  notifications,
+  profiles,
+  schedulerLeases,
+  studentProfiles,
+} from '../src/db/schema.ts';
+import { runWithDistributedSchedulerLock } from '../src/services/schedulerService.ts';
+import { evaluateAndTriggerPeakStudyReminder } from '../src/services/peakStudyReminderService.ts';
+import {
+  closeAllDailyGoalStreams,
+  getActiveDailyGoalStreamCount,
+  registerDailyGoalStream,
+} from '../src/services/studyGoalService.ts';
+import { scanDistDirectoryForSecrets } from '../scripts/verify-bundle-secrets.ts';
+
+let passed = 0;
+
+async function runTest(name: string, fn: () => Promise<void> | void) {
+  process.stdout.write(`  - ${name} ... `);
+  await fn();
+  passed += 1;
+  process.stdout.write('OK\n');
+}
+
+function makeTempDir(prefix: string): string {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+async function listenEphemeral(app: express.Express): Promise<{
+  server: http.Server;
+  baseUrl: string;
+}> {
+  return new Promise((resolve, reject) => {
+    const server = app.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      if (!addr || typeof addr === 'string') {
+        reject(new Error('Expected numeric server address'));
+        return;
+      }
+      resolve({
+        server,
+        baseUrl: `http://127.0.0.1:${addr.port}`,
+      });
+    });
+    server.on('error', reject);
+  });
+}
+
+async function closeHttpServer(server: http.Server): Promise<void> {
+  return new Promise((resolve) => {
+    server.close(() => resolve());
+    server.closeAllConnections?.();
+  });
+}
+
+function makeValidProdEnv(distIndexPath: string): NodeJS.ProcessEnv {
+  return {
+    NODE_ENV: 'production',
+    PORT: '3000',
+    APP_URL: 'https://fahamni.edu.dz',
+    GEMINI_API_KEY: 'AIzaSyTestFakeProductionServerKeyValue999',
+    SQL_HOST: '10.0.0.5',
+    SQL_USER: 'fahamni_app',
+    SQL_PASSWORD: 'super-strong-prod-password',
+    SQL_DB_NAME: 'fahamni',
+    SQL_SSL: 'require',
+    CORS_ALLOWED_ORIGINS: 'https://aistudio.google.com',
+  };
+}
+
+async function main() {
+  console.log('\nTASK 10 — FAHAMNI Production Infrastructure & Security Tests');
+
+  const tmpRoot = makeTempDir('fahamni-infra-test-');
+  const fakeDistDir = path.join(tmpRoot, 'dist');
+  const fakeAssetsDir = path.join(fakeDistDir, 'assets');
+  fs.mkdirSync(fakeAssetsDir, { recursive: true });
+  const fakeDistIndex = path.join(fakeDistDir, 'index.html');
+  fs.writeFileSync(fakeDistIndex, '<!doctype html><html><body>FAHAMNI_APP</body></html>', 'utf8');
+  fs.writeFileSync(path.join(fakeAssetsDir, 'app-abc123.js'), 'console.log("fahamni");', 'utf8');
+
+  try {
+    await runTest('1. Env validation fails fast in production on missing/placeholder secrets and bad config', () => {
+      assert.throws(
+        () =>
+          validateStartupEnvironment(
+            {
+              NODE_ENV: 'production',
+              APP_URL: 'http://insecure.example.com',
+              GEMINI_API_KEY: 'MY_GEMINI_API_KEY',
+              SQL_HOST: '',
+              SQL_USER: 'u',
+              SQL_PASSWORD: '',
+              SQL_DB_NAME: 'db',
+              CORS_ALLOWED_ORIGINS: '*',
+              CHARGILY_API_KEY: 'only_key_without_secret',
+              ADMIN_BOOTSTRAP_TOKEN: 'short',
+            },
+            { requireDistIndex: true, distIndexPath: path.join(tmpRoot, 'missing.html') }
+          ),
+        (err: unknown) => {
+          assert(err instanceof StartupConfigError);
+          assert(err.missingOrInvalid.some((m) => m.includes('GEMINI_API_KEY')));
+          assert(err.missingOrInvalid.some((m) => m.includes('https://')));
+          assert(err.missingOrInvalid.some((m) => m.includes('SQL_HOST')));
+          assert(err.missingOrInvalid.some((m) => m.includes('SQL_PASSWORD')));
+          assert(err.missingOrInvalid.some((m) => m.includes('wildcard "*"')));
+          assert(err.missingOrInvalid.some((m) => m.includes('CHARGILY')));
+          assert(err.missingOrInvalid.some((m) => m.includes('ADMIN_BOOTSTRAP_TOKEN')));
+          assert(err.missingOrInvalid.some((m) => m.includes('Built frontend bundle missing')));
+          return true;
+        }
+      );
+
+      const valid = validateStartupEnvironment(makeValidProdEnv(fakeDistIndex), {
+        requireDistIndex: true,
+        distIndexPath: fakeDistIndex,
+      });
+      assert.equal(valid.isProduction, true);
+      assert.equal(valid.appOrigin, 'https://fahamni.edu.dz');
+      assert(valid.allowedCorsOrigins.includes('https://fahamni.edu.dz'));
+      assert(valid.allowedCorsOrigins.includes('https://aistudio.google.com'));
+    });
+
+    await runTest('2. Bundle secret scanner verifies clean dist/ and rejects leaked secrets/URIs', () => {
+      const realDist = path.resolve(process.cwd(), 'dist');
+      if (fs.existsSync(realDist)) {
+        const realScan = scanDistDirectoryForSecrets(realDist);
+        assert.equal(
+          realScan.ok,
+          true,
+          `Real dist/ must contain zero server secrets: ${JSON.stringify(realScan.violations)}`
+        );
+      }
+
+      const cleanScan = scanDistDirectoryForSecrets(fakeDistDir, {
+        env: { GEMINI_API_KEY: 'SecretServerKey123456' },
+      });
+      assert.equal(cleanScan.ok, true);
+
+      const dirtyDir = path.join(tmpRoot, 'dirty-dist');
+      fs.mkdirSync(dirtyDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dirtyDir, 'leak.js'),
+        'const uri = "postgresql://admin:pass@10.0.0.1/fahamni"; const s = "SecretServerKey123456";',
+        'utf8'
+      );
+      const dirtyScan = scanDistDirectoryForSecrets(dirtyDir, {
+        env: { GEMINI_API_KEY: 'SecretServerKey123456' },
+      });
+      assert.equal(dirtyScan.ok, false);
+      assert(dirtyScan.violations.length >= 2);
+    });
+
+    await runTest('3. Structured logging, correlation ID sanitization & secret redaction', () => {
+      const redactedText = redactSensitiveText(
+        'Failed Bearer eyJhbGciOi.secretToken connecting postgresql://user:pw@host/db key=AIzaSySecretKey1234567890123456'
+      );
+      assert(!redactedText.includes('eyJhbGciOi'));
+      assert(!redactedText.includes('pw@host'));
+      assert(!redactedText.includes('AIzaSySecretKey'));
+      assert(redactedText.includes('[REDACTED]'));
+
+      const redactedObj = redactSensitiveValue({
+        authorization: 'Bearer secret-jwt',
+        sql_password: 'db-password',
+        fileBase64: 'A'.repeat(600),
+        payload: 'A'.repeat(600),
+        nested: new Error('postgresql://dbuser:secretpw@localhost:5432/fahamni'),
+      }) as Record<string, unknown>;
+      assert.equal(redactedObj.authorization, '[REDACTED]');
+      assert.equal(redactedObj.sql_password, '[REDACTED]');
+      assert.equal(redactedObj.fileBase64, '[REDACTED]');
+      assert(String(redactedObj.payload).includes('REDACTED_BASE64'));
+      assert(!JSON.stringify(redactedObj).includes('secretpw'));
+
+      // Verify structured JSON emission preserves correlationId via AsyncLocalStorage
+      const capturedLogs: string[] = [];
+      const origLog = console.log;
+      console.log = (msg?: unknown) => {
+        capturedLogs.push(String(msg ?? ''));
+      };
+      try {
+        logger.info('test_structured_event', { authorization: 'Bearer abc', safeField: 42 });
+      } finally {
+        console.log = origLog;
+      }
+      assert.equal(capturedLogs.length, 1);
+      const parsed = JSON.parse(capturedLogs[0]) as Record<string, unknown>;
+      assert.equal(parsed.event, 'test_structured_event');
+      assert.equal(parsed.authorization, '[REDACTED]');
+      assert.equal(parsed.safeField, 42);
+    });
+
+    await runTest('4. HTTP security headers, CORS allowlist/denial, correlation IDs, probes, static/SPA fallback & DB 503 handler', async () => {
+      const prodConfig = validateStartupEnvironment(makeValidProdEnv(fakeDistIndex), {
+        requireDistIndex: true,
+        distIndexPath: fakeDistIndex,
+      });
+
+      let shuttingDown = false;
+      let forceDbFailure = false;
+
+      const app = express();
+      app.disable('x-powered-by');
+      app.use(correlationIdMiddleware);
+      app.use(createSecurityHeadersMiddleware(prodConfig));
+      app.use(createCorsOriginMiddleware(prodConfig));
+
+      registerHealthAndReadinessRoutes(app, {
+        config: prodConfig,
+        isShuttingDown: () => shuttingDown,
+        checkDbReadiness: async (timeoutMs) =>
+          forceDbFailure
+            ? {
+                ok: false,
+                latencyMs: 5,
+                pool: getDatabasePoolStats(),
+                reason: 'DATABASE_UNAVAILABLE_OR_EXHAUSTED',
+              }
+            : checkDatabaseReadiness(timeoutMs),
+      });
+
+      app.get('/api/ping-context', (_req, res) => {
+        res.json({ ok: true, correlationId: getCorrelationId() });
+      });
+
+      app.get('/api/simulate-db-exhaustion', (_req, _res, next) => {
+        const err = Object.assign(new Error('timeout exceeded when trying to connect'), {
+          code: '53300',
+        });
+        next(err);
+      });
+
+      app.get('/api/simulate-crash', (_req, _res, next) => {
+        next(new Error('Unexpected failure postgresql://app:supersecret@10.0.0.9/db'));
+      });
+
+      registerUnmatchedApiAndProductionStaticRoutes(app, fakeDistDir);
+      app.use(createGlobalErrorHandler());
+
+      const { server, baseUrl } = await listenEphemeral(app);
+      try {
+        // Security headers & correlation ID propagation
+        const pingRes = await fetch(`${baseUrl}/api/ping-context`, {
+          headers: {
+            'X-Correlation-Id': 'corr-test-12345678',
+            Origin: 'https://fahamni.edu.dz',
+          },
+        });
+        assert.equal(pingRes.status, 200);
+        assert.equal(pingRes.headers.get('x-correlation-id'), 'corr-test-12345678');
+        assert.equal(pingRes.headers.get('x-content-type-options'), 'nosniff');
+        assert.equal(pingRes.headers.get('cross-origin-opener-policy'), 'same-origin-allow-popups');
+        assert.equal(pingRes.headers.get('access-control-allow-origin'), 'https://fahamni.edu.dz');
+        assert.notEqual(pingRes.headers.get('access-control-allow-origin'), '*');
+        assert.equal(pingRes.headers.get('x-powered-by'), null);
+        assert(pingRes.headers.get('strict-transport-security')?.includes('max-age=31536000'));
+        const pingBody = (await pingRes.json()) as { correlationId: string };
+        assert.equal(pingBody.correlationId, 'corr-test-12345678');
+
+        // Malicious correlation ID header rejected & replaced
+        const badCorrRes = await fetch(`${baseUrl}/api/ping-context`, {
+          headers: { 'X-Correlation-Id': 'bad id;drop <script>' },
+        });
+        const generatedId = badCorrRes.headers.get('x-correlation-id') || '';
+        assert(generatedId.startsWith('req_'));
+
+        // Disallowed cross-origin rejected 403
+        const evilOriginRes = await fetch(`${baseUrl}/api/ping-context`, {
+          headers: { Origin: 'https://evil-attacker.example' },
+        });
+        assert.equal(evilOriginRes.status, 403);
+        assert.equal(evilOriginRes.headers.get('access-control-allow-origin'), null);
+
+        // Live readiness & liveness probes
+        const healthRes = await fetch(`${baseUrl}/api/health`);
+        assert.equal(healthRes.status, 200);
+        const readyRes = await fetch(`${baseUrl}/api/ready`);
+        assert.equal(readyRes.status, 200);
+        const readyJson = (await readyRes.json()) as { ok: boolean; status: string };
+        assert.equal(readyJson.ok, true);
+        assert.equal(readyJson.status, 'ready');
+
+        // Simulated DB outage -> 503 readiness, liveness stays 200
+        forceDbFailure = true;
+        assert.equal((await fetch(`${baseUrl}/api/ready`)).status, 503);
+        assert.equal((await fetch(`${baseUrl}/api/health`)).status, 200);
+        forceDbFailure = false;
+
+        // DB exhaustion middleware -> 503 with Retry-After and zero secret leaks
+        const dbErrRes = await fetch(`${baseUrl}/api/simulate-db-exhaustion`);
+        assert.equal(dbErrRes.status, 503);
+        assert.equal(dbErrRes.headers.get('retry-after'), '5');
+        const dbErrJson = (await dbErrRes.json()) as { code: string; correlationId: string };
+        assert.equal(dbErrJson.code, 'DATABASE_UNAVAILABLE');
+        assert(Boolean(dbErrJson.correlationId));
+
+        // Unhandled error never leaks connection URI or stack
+        const crashRes = await fetch(`${baseUrl}/api/simulate-crash`);
+        assert.equal(crashRes.status, 500);
+        const crashText = await crashRes.text();
+        assert(!crashText.includes('supersecret'));
+        assert(!crashText.includes('10.0.0.9'));
+
+        // Unmatched /api/* returns JSON 404 (never index.html)
+        const api404 = await fetch(`${baseUrl}/api/non-existent-route`);
+        assert.equal(api404.status, 404);
+        assert(api404.headers.get('content-type')?.includes('application/json'));
+
+        // Missing static file returns 404 (never index.html)
+        const missingAsset = await fetch(`${baseUrl}/assets/missing-chunk.js`);
+        assert.equal(missingAsset.status, 404);
+        const missingFavicon = await fetch(`${baseUrl}/missing-file.json`);
+        assert.equal(missingFavicon.status, 404);
+
+        // Existing hashed asset served with immutable caching
+        const assetOk = await fetch(`${baseUrl}/assets/app-abc123.js`);
+        assert.equal(assetOk.status, 200);
+        assert(assetOk.headers.get('cache-control')?.includes('immutable'));
+
+        // SPA client route returns index.html with no-cache and AI Studio frame-ancestors
+        const spaOk = await fetch(`${baseUrl}/practice-center`);
+        assert.equal(spaOk.status, 200);
+        assert(spaOk.headers.get('cache-control')?.includes('no-cache'));
+        assert(
+          spaOk.headers.get('content-security-policy')?.includes('https://aistudio.google.com')
+        );
+        const htmlText = await spaOk.text();
+        assert(htmlText.includes('FAHAMNI_APP'));
+
+        // Draining state returns 503 on both liveness and readiness
+        shuttingDown = true;
+        assert.equal((await fetch(`${baseUrl}/api/health`)).status, 503);
+        assert.equal((await fetch(`${baseUrl}/api/ready`)).status, 503);
+      } finally {
+        await closeHttpServer(server);
+      }
+    });
+
+    await runTest('5. Database transient/exhaustion error classifier covers pool & PG codes', () => {
+      assert.equal(isDatabaseTransientOrExhaustionError({ code: '53300' }), true);
+      assert.equal(isDatabaseTransientOrExhaustionError({ code: 'ECONNREFUSED' }), true);
+      assert.equal(
+        isDatabaseTransientOrExhaustionError(new Error('timeout exceeded when trying to connect')),
+        true
+      );
+      assert.equal(
+        isDatabaseTransientOrExhaustionError(new Error('normal validation error')),
+        false
+      );
+      const stats = getDatabasePoolStats();
+      assert(stats.maxPoolSize >= 2 && stats.maxPoolSize <= 100);
+    });
+
+    await runTest('6. Multi-replica scheduler lease guarantees single execution and expired lease recovery', async () => {
+      const testJobName = `test_infra_lease_${Date.now()}`;
+      let executions = 0;
+
+      try {
+        // 4 replicas race simultaneously
+        const outcomes = await Promise.all(
+          ['replica-a', 'replica-b', 'replica-c', 'replica-d'].map((instanceId) =>
+            runWithDistributedSchedulerLock(
+              {
+                jobName: testJobName,
+                leaseTtlMs: 30_000,
+                cooldownMs: 30_000,
+                instanceId,
+              },
+              async () => {
+                executions += 1;
+                await new Promise((r) => setTimeout(r, 40));
+                return instanceId;
+              }
+            )
+          )
+        );
+
+        const ran = outcomes.filter((o) => o.executed);
+        assert.equal(executions, 1);
+        assert.equal(ran.length, 1);
+
+        // Cooldown prevents immediate re-execution by another replica
+        const duringCooldown = await runWithDistributedSchedulerLock(
+          {
+            jobName: testJobName,
+            leaseTtlMs: 30_000,
+            cooldownMs: 30_000,
+            instanceId: 'replica-e',
+          },
+          async () => {
+            executions += 1;
+            return 'replica-e';
+          }
+        );
+        assert.equal(duringCooldown.executed, false);
+        assert.equal(duringCooldown.skippedReason, 'LEASE_HELD_BY_OTHER_REPLICA');
+
+        // Simulate expired lease/cooldown -> next replica takes over cleanly
+        await db
+          .update(schedulerLeases)
+          .set({ leaseExpiresAt: new Date(Date.now() - 1_000) })
+          .where(eq(schedulerLeases.jobName, testJobName));
+
+        const afterExpiry = await runWithDistributedSchedulerLock(
+          {
+            jobName: testJobName,
+            leaseTtlMs: 30_000,
+            cooldownMs: 30_000,
+            instanceId: 'replica-e',
+          },
+          async () => {
+            executions += 1;
+            return 'replica-e';
+          }
+        );
+        assert.equal(afterExpiry.executed, true);
+        assert.equal(executions, 2);
+      } finally {
+        await db.delete(schedulerLeases).where(eq(schedulerLeases.jobName, testJobName));
+      }
+    });
+
+    await runTest('7. Concurrent peak-study reminder triggers emit at most 1 notification per student per day', async () => {
+      const uid = `infra-peak-test-${Date.now()}`;
+      try {
+        await db.insert(profiles).values({
+          uid,
+          email: `${uid}@example.test`,
+          fullName: 'Infra Test Student',
+          role: 'STUDENT',
+          preferredLang: 'en',
+          isActive: true,
+        });
+        await db.insert(studentProfiles).values({
+          profileUid: uid,
+          educationLevel: 'BAC',
+          dailyGoalMinutes: 90,
+          studyStreakDays: 2,
+          onboardingCompleted: true,
+        });
+
+        // Default peak window is 18:00 - 20:00 (UTC+1 -> 17:30 UTC == 18:30 local)
+        const nowInsidePeak = new Date('2026-11-30T17:30:00.000Z');
+        const results = await Promise.all(
+          [0, 1, 2, 3].map(() =>
+            evaluateAndTriggerPeakStudyReminder(uid, {
+              tzOffsetMinutes: 60,
+              now: nowInsidePeak,
+            })
+          )
+        );
+
+        const createdCount = results.filter((r) => r.notificationCreated).length;
+        assert.equal(createdCount, 1);
+
+        const rows = await db
+          .select({ id: notifications.id })
+          .from(notifications)
+          .where(and(eq(notifications.profileUid, uid), eq(notifications.category, 'STUDY')));
+        assert.equal(rows.length, 1);
+      } finally {
+        await db.delete(notifications).where(eq(notifications.profileUid, uid));
+        await db.delete(studentProfiles).where(eq(studentProfiles.profileUid, uid));
+        await db.delete(profiles).where(eq(profiles.uid, uid));
+      }
+    });
+
+    await runTest('8. Graceful SSE stream teardown closes all registered streams and server.ts keeps Vite dev-only', async () => {
+      const app = express();
+      app.get('/sse-test', (_req, res) => {
+        res.setHeader('Content-Type', 'text/event-stream');
+        res.flushHeaders();
+        registerDailyGoalStream('sse-test-user', res);
+      });
+
+      const { server, baseUrl } = await listenEphemeral(app);
+      try {
+        const controller = new AbortController();
+        const streamPromise = fetch(`${baseUrl}/sse-test`, { signal: controller.signal });
+        const res = await streamPromise;
+        assert.equal(res.status, 200);
+        assert(getActiveDailyGoalStreamCount() >= 1);
+
+        const closedCount = closeAllDailyGoalStreams();
+        assert(closedCount >= 1);
+        assert.equal(getActiveDailyGoalStreamCount(), 0);
+        // Drain response body after closeAllDailyGoalStreams ends it cleanly
+        await res.text().catch(() => '');
+      } finally {
+        await closeHttpServer(server);
+      }
+
+      const serverSource = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+      assert(!/^\s*import\s+.*from\s+['"]vite['"]/m.test(serverSource));
+      assert(serverSource.includes("await import('vite')"));
+    });
+
+    console.log(`\nAll ${passed} TASK 10 infrastructure & production security tests passed.\n`);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+    await closeDatabasePool(3_000);
+  }
+}
+
+main().catch(async (err) => {
+  console.error('\nTest failure:', err);
+  await closeDatabasePool(2_000).catch(() => undefined);
+  process.exit(1);
+});

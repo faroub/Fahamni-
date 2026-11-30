@@ -12,6 +12,7 @@ import {
 } from './schema.ts';
 import { HydratedUserAccount } from './users.ts';
 import { DAILY_GOAL_CONFIG_TAG } from './dashboard.ts';
+import { recordLearningActivityEventInTx } from '../services/learningAnalyticsService.ts';
 
 export type LessonProgressStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED' | 'MASTERED';
 
@@ -272,12 +273,13 @@ export async function updateLessonProgress(input: {
             : 5;
       const maxLessonStudyMinutes = Math.max(120, lessonRow.lesson.estimatedMinutes * 4);
 
-      // Read prior status under lock if the row already exists so first-time completion
-      // notification is emitted exactly once even under concurrent lesson saves.
+      // Read prior status & cumulative minutes under lock so first-time completion
+      // notifications and incremental ledger events are emitted accurately without duplication.
       const [existing] = await tx
         .select({
           id: studentProgress.id,
           status: studentProgress.status,
+          studyMinutes: studentProgress.studyMinutes,
         })
         .from(studentProgress)
         .where(
@@ -290,6 +292,7 @@ export async function updateLessonProgress(input: {
 
       const wasAlreadyCompleted =
         existing?.status === 'COMPLETED' || existing?.status === 'MASTERED';
+      const previousMinutes = existing?.studyMinutes ?? 0;
 
       const now = new Date();
       const [updatedRow] = await tx
@@ -317,6 +320,24 @@ export async function updateLessonProgress(input: {
           },
         })
         .returning();
+
+      // Record ONLY the actual incremental study minutes earned in this transition
+      const actualDeltaMinutes = Math.max(0, (updatedRow?.studyMinutes ?? 0) - previousMinutes);
+      if (updatedRow && actualDeltaMinutes > 0) {
+        await recordLearningActivityEventInTx(tx, {
+          profileUid: input.uid,
+          activityType: 'LESSON_STUDY',
+          sourceTable: 'student_progress',
+          sourceId: updatedRow.id,
+          subjectId: lessonRow.course.subjectId ?? null,
+          lessonId: input.lessonId,
+          durationMinutes: actualDeltaMinutes,
+          exerciseCountDelta: 0,
+          label: lessonRow.lesson.title,
+          idempotencyKey: `lesson:${input.lessonId}:cum:${updatedRow.studyMinutes}`,
+          occurredAt: now,
+        });
+      }
 
       // Create milestone notification atomically inside the same transaction
       if ((input.status === 'COMPLETED' || input.status === 'MASTERED') && !wasAlreadyCompleted) {

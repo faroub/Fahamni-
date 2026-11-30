@@ -125,7 +125,53 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [submittingAttempt, setSubmittingAttempt] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [mockSessionId, setMockSessionId] = useState<number | null>(null);
+  const mockSessionIdRef = useRef<number | null>(null);
   const ocrInputRef = useRef<HTMLInputElement | null>(null);
+
+  const ensureMockSession = async (sujetChoice: 1 | 2): Promise<number> => {
+    if (mockSessionIdRef.current) {
+      return mockSessionIdRef.current;
+    }
+    const res = await apiFetch('/api/practice/mock-sessions', {
+      method: 'POST',
+      body: JSON.stringify({
+        subjectName: config.subject,
+        sujetChoice,
+        wilayaLabel: config.wilaya.name,
+        plannedDurationSeconds: initialDuration,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data?.session?.id) {
+      throw new Error(data?.error || 'Impossible de démarrer la session officielle sur le serveur.');
+    }
+    mockSessionIdRef.current = data.session.id;
+    setMockSessionId(data.session.id);
+    return data.session.id as number;
+  };
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        if (!mockSessionIdRef.current && active) {
+          await ensureMockSession(1);
+        }
+      } catch (err) {
+        if (active) {
+          setGradingError(
+            err instanceof Error
+              ? err.message
+              : 'Impossible d’initialiser la session d’examen sécurisée.'
+          );
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -184,14 +230,54 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
     e.target.value = '';
   };
 
+  const syncSujetChoiceWithServer = async (chosen: 1 | 2): Promise<boolean> => {
+    if (!mockSessionIdRef.current) {
+      try {
+        await ensureMockSession(chosen);
+        return true;
+      } catch (err) {
+        setGradingError(err instanceof Error ? err.message : 'Erreur lors du choix du sujet.');
+        return false;
+      }
+    }
+    try {
+      const res = await apiFetch(`/api/practice/mock-sessions/${mockSessionIdRef.current}/sujet`, {
+        method: 'PATCH',
+        body: JSON.stringify({ sujetChoice: chosen }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setGradingError(
+          data.error || 'Impossible de changer de sujet après le début de la correction.'
+        );
+        return false;
+      }
+      setGradingError(null);
+      return true;
+    } catch (err) {
+      setGradingError(err instanceof Error ? err.message : 'Erreur lors du changement de sujet.');
+      return false;
+    }
+  };
+
   const handleGradeWithAi = async () => {
     setGradingLoading(true);
     setGradingError(null);
 
     try {
+      const sessionId = await ensureMockSession(activeSujetNum);
+      const rand =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
       const res = await apiFetch('/api/exam/grade', {
         method: 'POST',
+        headers: {
+          'Idempotency-Key': `mock-grade-${sessionId}-${activeEx.id}-${rand}`,
+        },
         body: JSON.stringify({
+          mockSessionId: sessionId,
           exerciseId: activeEx.id,
           studentAnswer: answers[activeEx.id] ?? '',
           ...(ocrImages[activeEx.id]
@@ -205,6 +291,10 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || `Server error (${res.status})`);
+      }
+      // Lock the active sujet locally once any exercise has been graded, matching server policy
+      if (lockedSujet === null) {
+        setLockedSujet(activeSujetNum);
       }
       setGradingResults((prev) => ({ ...prev, [activeEx.id]: data as GradedResult }));
     } catch (err) {
@@ -221,31 +311,23 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
     setSubmittingAttempt(true);
     setSubmitError(null);
     try {
-      const weakTopics = exercises
-        .filter((ex) => {
-          const g = gradingResults[ex.id];
-          if (!g) return true;
-          return g.maxScore > 0 ? g.score / g.maxScore < 0.6 : false;
-        })
-        .map((ex) => ex.title)
-        .slice(0, 4);
+      const sessionId = mockSessionId ?? (await ensureMockSession(activeSujetNum));
 
       const res = await apiFetch('/api/practice/mock-attempts', {
         method: 'POST',
+        headers: {
+          'Idempotency-Key': `mock-submit-${sessionId}`,
+        },
         body: JSON.stringify({
-          subjectName: config.subject,
-          score: Number(totalEarnedScore.toFixed(2)),
-          maxScore: 20,
-          durationSeconds: elapsedSeconds,
-          wilayaLabel: config.wilaya.name,
-          weakTopics,
+          sessionId,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || `Erreur serveur (${res.status})`);
       }
-      notifyStudyProgressUpdated('mock_exam', Math.max(1, Math.round(elapsedSeconds / 60)));
+      const recordedDurationSec = Number(data?.attempt?.durationSeconds ?? elapsedSeconds);
+      notifyStudyProgressUpdated('mock_exam', Math.max(1, Math.round(recordedDurationSec / 60)));
       onExitSession();
     } catch (err) {
       setSubmitError(
@@ -396,7 +478,19 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                   key={String(t.id)}
                   type="button"
                   disabled={lockedSujet !== null && t.id !== lockedSujet && t.id !== 'compare'}
-                  onClick={() => setSujetTab(t.id)}
+                  onClick={() => {
+                    if (t.id === 1 || t.id === 2) {
+                      void (async () => {
+                        const ok = await syncSujetChoiceWithServer(t.id);
+                        if (ok) {
+                          setSujetTab(t.id);
+                          setActiveExerciseIdx(0);
+                        }
+                      })();
+                    } else {
+                      setSujetTab(t.id);
+                    }
+                  }}
                   className={`px-3 py-1.5 rounded-lg text-xs transition-all cursor-pointer disabled:opacity-45 ${
                     sujetTab === t.id
                       ? 'bg-surface-container-lowest text-primary font-bold shadow-xs'
@@ -418,9 +512,14 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                 type="button"
                 onClick={() => {
                   const chosen = sujetTab === 2 ? 2 : 1;
-                  setLockedSujet(chosen);
-                  setSujetTab(chosen);
-                  setActiveExerciseIdx(0);
+                  void (async () => {
+                    const ok = await syncSujetChoiceWithServer(chosen);
+                    if (ok) {
+                      setLockedSujet(chosen);
+                      setSujetTab(chosen);
+                      setActiveExerciseIdx(0);
+                    }
+                  })();
                 }}
                 className="px-3.5 py-1.5 rounded-lg bg-primary-container text-on-primary text-xs font-bold hover:bg-primary flex items-center gap-1.5 cursor-pointer"
               >

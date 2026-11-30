@@ -1,12 +1,35 @@
 import 'dotenv/config';
 import express from 'express';
+import type { Server } from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
-import { createServer as createViteServer } from 'vite';
 import { z } from 'zod';
 import {
+  StartupConfigError,
+  validateStartupEnvironment,
+} from './src/lib/envConfig.ts';
+import {
+  apiAccessLogMiddleware,
+  correlationIdMiddleware,
+  getCorrelationId,
+  logger,
+  setMinLogLevel,
+} from './src/lib/logger.ts';
+import {
+  createCorsOriginMiddleware,
+  createGlobalErrorHandler,
+  createSecurityHeadersMiddleware,
+  registerHealthAndReadinessRoutes,
+  registerUnmatchedApiAndProductionStaticRoutes,
+} from './src/middleware/httpSecurity.ts';
+import {
+  runWithDistributedSchedulerLock,
+  SCHEDULER_INSTANCE_ID,
+} from './src/services/schedulerService.ts';
+import {
   AuthRequest,
+  optionalAuth,
   requireAdmin,
   requireAuth,
   requireSensitiveAdminAction,
@@ -39,8 +62,10 @@ import {
 } from './src/db/leaderboard.ts';
 import {
   broadcastDailyGoalUpdate,
+  closeAllDailyGoalStreams,
   createDailyStudyTask,
   deleteDailyStudyTask,
+  getActiveDailyGoalStreamCount,
   persistStudyGoalProgress,
   registerDailyGoalStream,
   saveDailyStudyGoalConfig,
@@ -55,24 +80,31 @@ import {
 import { generateStudyCompanionRecommendation } from './src/services/studyCompanionService.ts';
 import { generateTutorConversationPdfBuffer } from './src/services/tutorPdfExportService.ts';
 import {
+  applyPdfSecurityHeaders,
   deleteDocumentForAdmin,
+  DocumentStorageError,
   generateOfficialExamPdfBuffer,
-  getDocumentBinaryForUser,
+  getDocumentStreamForUser,
   getExamForPdfStream,
   incrementExamDownloadCount,
   listDocumentsForAdmin,
+  MAX_PDF_BASE64_CHARS,
   reconcileOrphanedDocumentFiles,
   sanitizePdfFilename,
   uploadAndLinkExamPdf,
 } from './src/db/documents.ts';
 import {
   appendConversationExchange,
+  assertConversationWritable,
   createConversation,
   deleteConversation,
+  getConversationForPdfExport,
   getConversationWithMessages,
   getDailyAiUsage,
+  getRecentConversationContext,
   listUserConversations,
   setMessageFeedback,
+  TutorPersistenceError,
   updateConversation,
 } from './src/db/tutor.ts';
 import {
@@ -128,12 +160,19 @@ import {
   wrapUntrustedContent,
 } from './src/services/aiSecurityService.ts';
 import {
+  createMockExamSession,
+  findPracticeAttemptByIdempotencyKey,
   getExerciseById,
+  getPublicExerciseById,
   gradeAndPersistExerciseAnswer,
   listPracticeExercises,
   listStudentAttempts,
   recordMockExamAttempt,
+  updateMockExamSessionSujet,
+  upsertMockExamSessionGrade,
+  verifyMockExamSessionForGrading,
 } from './src/db/practice.ts';
+import { AssessmentError } from './src/services/gradingValidation.ts';
 import { AnalyticsTimeframe, getStudentProgressAnalytics } from './src/db/progress.ts';
 import {
   getLearningWorkspace,
@@ -149,7 +188,11 @@ import {
   settleVerifiedPaymentEvent,
 } from './src/db/subscriptions.ts';
 import { verifyAndParsePaymentWebhook } from './src/services/paymentGateway.ts';
-import { db } from './src/db/index.ts';
+import {
+  closeDatabasePool,
+  db,
+  isDatabaseTransientOrExhaustionError,
+} from './src/db/index.ts';
 import { auditLogs } from './src/db/schema.ts';
 import {
   listUserNotifications,
@@ -175,19 +218,21 @@ const __dirname = path.dirname(__filename);
 
 const MODEL_NAME = 'gemini-4-hydrogen';
 
-const logStudySessionSchema = z.object({
-  durationMinutes: z.number().int().min(1).max(240),
-  label: z.string().trim().min(2, 'Session label must be at least 2 characters.').max(120),
-});
+const logStudySessionSchema = z
+  .object({
+    durationMinutes: z.number().int().min(1).max(120),
+    label: z.string().trim().min(2, 'Session label must be at least 2 characters.').max(120),
+  })
+  .strict();
 
-const studyGoalProgressSchema = z.object({
-  activityType: z.enum(['EXERCISE', 'STUDY_SESSION']),
-  durationMinutes: z.number().int().min(1).max(240),
-  label: z.string().trim().min(2, 'Activity label must be at least 2 characters.').max(120),
-  subjectName: z.string().trim().max(80).optional(),
-  score: z.number().min(0).max(100).optional(),
-  maxScore: z.number().min(1).max(100).optional(),
-});
+const studyGoalProgressSchema = z
+  .object({
+    activityType: z.enum(['EXERCISE', 'STUDY_SESSION']),
+    durationMinutes: z.number().int().min(1).max(120),
+    label: z.string().trim().min(2, 'Activity label must be at least 2 characters.').max(120),
+    subjectName: z.string().trim().max(80).optional(),
+  })
+  .strict();
 
 const createDailyTaskSchema = z.object({
   title: z.string().trim().min(2, 'Task title must be at least 2 characters.').max(140),
@@ -275,12 +320,17 @@ const profileUpdateSchema = z
   })
   .strict();
 
-const adminPdfUploadSchema = z.object({
-  filename: z.string().trim().min(1, 'Filename is required.').max(180),
-  fileBase64: z.string().min(40, 'PDF payload is missing or empty.'),
-  target: z.enum(['ORIGINAL_EXAM', 'OFFICIAL_SOLUTION', 'AI_SOLUTION']),
-  visibility: z.enum(['PUBLIC', 'AUTHENTICATED', 'PRIVATE']).optional().default('AUTHENTICATED'),
-});
+const adminPdfUploadSchema = z
+  .object({
+    filename: z.string().trim().min(1, 'Filename is required.').max(180),
+    fileBase64: z
+      .string()
+      .min(40, 'PDF payload is missing or empty.')
+      .max(MAX_PDF_BASE64_CHARS + 128, 'PDF exceeds the maximum allowed size of 12 MB.'),
+    target: z.enum(['ORIGINAL_EXAM', 'OFFICIAL_SOLUTION', 'AI_SOLUTION']),
+    visibility: z.enum(['PUBLIC', 'AUTHENTICATED', 'PRIVATE']).optional().default('AUTHENTICATED'),
+  })
+  .strict();
 
 const createConversationSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
@@ -301,18 +351,49 @@ const feedbackSchema = z.object({
   rating: z.union([z.literal(1), z.literal(-1), z.null()]),
 });
 
-const recordMockAttemptSchema = z.object({
-  subjectName: z.string().trim().min(1).max(120),
-  score: z.number().min(0).max(20),
-  maxScore: z.number().min(1).max(20).optional().default(20),
-  durationSeconds: z.number().int().min(1).max(18000),
-  wilayaLabel: z.string().trim().max(120).optional().default('Alger'),
-  weakTopics: z.array(z.string().trim().max(140)).max(8).optional().default([]),
-});
+const createMockSessionSchema = z
+  .object({
+    subjectName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .optional()
+      .default('Mathématiques (BAC 3AS)'),
+    sujetChoice: z.union([z.literal(1), z.literal(2)]).optional().default(1),
+    wilayaLabel: z.string().trim().max(120).optional().default('Alger'),
+    plannedDurationSeconds: z
+      .number()
+      .int()
+      .min(300)
+      .max(18000)
+      .optional()
+      .default(3 * 3600 + 30 * 60),
+  })
+  .strict();
+
+const updateMockSessionSujetSchema = z
+  .object({
+    sujetChoice: z.union([z.literal(1), z.literal(2)]),
+  })
+  .strict();
+
+const recordMockAttemptSchema = z
+  .object({
+    sessionId: z.number().int().positive().max(2_147_483_647),
+    idempotencyKey: z
+      .string()
+      .trim()
+      .min(8)
+      .max(128)
+      .regex(/^[A-Za-z0-9._:-]+$/)
+      .optional(),
+  })
+  .strict();
 
 const lessonProgressSchema = z.object({
   status: z.enum(['NOT_STARTED', 'IN_PROGRESS', 'COMPLETED', 'MASTERED']),
-  studyMinutesDelta: z.number().int().min(0).max(180).optional(),
+  studyMinutesDelta: z.number().int().min(0).max(60).optional(),
 });
 
 const learningGoalsSchema = z.object({
@@ -511,6 +592,35 @@ function handleAiRouteError(
   const uid = context?.req?.account?.uid ?? null;
   const ip = context?.req ? extractClientIp(context.req) : undefined;
 
+  if (isDatabaseTransientOrExhaustionError(err)) {
+    const correlationId = getCorrelationId();
+    logger.error('ai_route_database_unavailable', {
+      endpoint,
+      uid,
+      error: err,
+    });
+    res.setHeader('Retry-After', '5');
+    return res.status(503).json({
+      error: 'Database service is temporarily busy. Please try again shortly.',
+      code: 'DATABASE_UNAVAILABLE',
+      ...(correlationId ? { correlationId } : {}),
+    });
+  }
+
+  if (err instanceof AssessmentError) {
+    return res.status(err.statusCode).json({
+      error: err.message,
+      code: err.code,
+    });
+  }
+
+  if (err instanceof TutorPersistenceError) {
+    return res.status(err.statusCode).json({
+      error: err.message,
+      code: err.code,
+    });
+  }
+
   if (err instanceof AiPromptInjectionError) {
     void recordAiSecurityEvent({
       actorUid: uid,
@@ -584,8 +694,38 @@ function handleAiRouteError(
 }
 
 async function startServer() {
+  const runtimeConfig = validateStartupEnvironment();
+  setMinLogLevel(runtimeConfig.logLevel);
+  logger.info('startup_config_validated', {
+    nodeEnv: runtimeConfig.nodeEnv,
+    port: runtimeConfig.port,
+    schedulerEnabled: runtimeConfig.schedulerEnabled,
+    sqlPoolMax: runtimeConfig.sqlPoolMax,
+    sqlSslMode: runtimeConfig.sqlSslMode,
+    geminiConfigured: runtimeConfig.geminiConfigured,
+    instanceId: SCHEDULER_INSTANCE_ID,
+  });
+
+  let isShuttingDown = false;
   const app = express();
-  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.set('trust proxy', runtimeConfig.trustProxyHops);
+
+  app.use(correlationIdMiddleware);
+  app.use(apiAccessLogMiddleware);
+  app.use(createSecurityHeadersMiddleware(runtimeConfig));
+  app.use(createCorsOriginMiddleware(runtimeConfig));
+
+  // Allow base64 overhead (~16.8 MB) solely on the admin PDF archive upload route
+  app.use(
+    '/api/admin/exams/:examId/upload-pdf',
+    express.json({
+      limit: '17mb',
+      verify: (req, _res, buf) => {
+        (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
+      },
+    })
+  );
   app.use(
     express.json({
       limit: '14mb',
@@ -604,6 +744,7 @@ async function startServer() {
       next: express.NextFunction
     ) => {
       if (!err) return next();
+      const correlationId = getCorrelationId();
       const status =
         typeof (err as { status?: unknown })?.status === 'number'
           ? (err as { status: number }).status
@@ -623,24 +764,32 @@ async function startServer() {
         return res.status(413).json({
           error: 'Request payload is too large.',
           code: 'AI_PAYLOAD_TOO_LARGE',
+          ...(correlationId ? { correlationId } : {}),
         });
       }
       if (errType === 'entity.parse.failed' || status === 400) {
         return res.status(400).json({
           error: 'Malformed JSON request body.',
           code: 'INVALID_JSON',
+          ...(correlationId ? { correlationId } : {}),
         });
       }
-      console.error('Unhandled request middleware error:', redactSensitiveErrorText(String(err)));
-      return res.status(500).json({ error: 'Internal server error.' });
+      logger.error('unhandled_request_middleware_error', {
+        path: req.path,
+        method: req.method,
+        error: err,
+      });
+      return res.status(500).json({
+        error: 'Internal server error.',
+        code: 'INTERNAL_SERVER_ERROR',
+        ...(correlationId ? { correlationId } : {}),
+      });
     }
   );
 
-  app.get('/api/health', (_req, res) => {
-    res.json({
-      ok: true,
-      configured: Boolean(process.env.GEMINI_API_KEY),
-    });
+  registerHealthAndReadinessRoutes(app, {
+    config: runtimeConfig,
+    isShuttingDown: () => isShuttingDown,
   });
 
   // --- Phase 1: Authenticated Account, Onboarding & Profile Routes ---
@@ -961,18 +1110,37 @@ async function startServer() {
       }
       res.write(': ping\n\n');
     }, 25000);
+    keepalive.unref();
 
-    req.on('close', () => {
+    let cleanedUp = false;
+    const cleanup = () => {
+      if (cleanedUp) return;
+      cleanedUp = true;
       clearInterval(keepalive);
       unregister();
-    });
+    };
+    req.on('close', cleanup);
+    res.on('close', cleanup);
   });
 
   app.post('/api/dashboard/study-goal/progress', requireAuth, async (req: AuthRequest, res) => {
-    const parsed = studyGoalProgressSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
+    const validated = validateRequestPayload(studyGoalProgressSchema, req.body ?? {});
+    if (!validated.ok) {
+      const hasForbiddenGrading = validated.unrecognizedKeys.some((k) =>
+        ['score', 'maxscore', 'accuracypercent', 'masterypercent'].includes(k.toLowerCase())
+      );
+      if (hasForbiddenGrading) {
+        void recordAuditLog({
+          actorUid: req.account!.uid,
+          action: 'FORBIDDEN_PROGRESS_FABRICATION_BLOCKED',
+          entityType: 'study_goal',
+          entityId: req.account!.uid,
+          metadata: { unrecognizedKeys: validated.unrecognizedKeys },
+        });
+      }
       return res.status(400).json({
-        error: parsed.error.issues[0]?.message || 'Invalid study goal progress payload.',
+        error: validated.message,
+        code: hasForbiddenGrading ? 'FORBIDDEN_GRADING_FIELD' : 'INVALID_STUDY_GOAL_PAYLOAD',
       });
     }
 
@@ -981,16 +1149,17 @@ async function startServer() {
         typeof req.headers['idempotency-key'] === 'string' ? req.headers['idempotency-key'] : null;
       const persisted = await persistStudyGoalProgress({
         uid: req.account!.uid,
-        activityType: parsed.data.activityType,
-        durationMinutes: parsed.data.durationMinutes,
-        label: parsed.data.label,
-        subjectName: parsed.data.subjectName,
-        score: parsed.data.score,
-        maxScore: parsed.data.maxScore,
+        activityType: validated.data.activityType,
+        durationMinutes: validated.data.durationMinutes,
+        label: validated.data.label,
+        subjectName: validated.data.subjectName,
         idempotencyKey: headerIdempotencyKey,
       });
       return res.status(201).json(persisted);
     } catch (error) {
+      if (error instanceof AssessmentError) {
+        return res.status(error.statusCode).json({ error: error.message, code: error.code });
+      }
       const message =
         error instanceof Error ? error.message : 'Unable to persist study goal progress.';
       return res.status(500).json({ error: message });
@@ -1017,6 +1186,9 @@ async function startServer() {
       });
       return res.status(201).json(persisted);
     } catch (error) {
+      if (error instanceof AssessmentError) {
+        return res.status(error.statusCode).json({ error: error.message, code: error.code });
+      }
       const message = error instanceof Error ? error.message : 'Unable to save study session.';
       return res.status(500).json({ error: message });
     }
@@ -1135,7 +1307,9 @@ async function startServer() {
       if (!examKey || examKey.length > 120) {
         return res.status(400).json({ error: 'Invalid exam identifier.' });
       }
-      const detail = await getExamDetailAndTrackView(req.account!.uid, examKey);
+      const detail = await getExamDetailAndTrackView(req.account!.uid, examKey, {
+        isAdmin: req.account!.role === 'ADMIN',
+      });
       if (!detail) {
         return res.status(404).json({ error: 'Exam not found.' });
       }
@@ -1153,6 +1327,9 @@ async function startServer() {
     }
     try {
       const isFavorite = await toggleExamFavorite(req.account!.uid, examId);
+      if (isFavorite === null) {
+        return res.status(404).json({ error: 'Exam not found.' });
+      }
       return res.json({ examId, isFavorite });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to update favorite.';
@@ -1184,6 +1361,9 @@ async function startServer() {
     }
     try {
       const isMastered = await toggleExamMastered(req.account!.uid, examId);
+      if (isMastered === null) {
+        return res.status(404).json({ error: 'Exam not found.' });
+      }
       return res.json({ examId, isMastered });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to update mastery status.';
@@ -1192,6 +1372,40 @@ async function startServer() {
   });
 
   // --- Phase 3: Real PDF Management, Streaming & Admin Uploads ---
+
+  const pipeConfinedPdfStream = (
+    res: express.Response,
+    streamFactory: () => NodeJS.ReadableStream
+  ) => {
+    const stream = streamFactory();
+    let clientClosed = false;
+
+    const handleClose = () => {
+      clientClosed = true;
+      if (!res.writableEnded && 'destroy' in stream && typeof (stream as { destroy?: () => void }).destroy === 'function') {
+        (stream as { destroy: () => void }).destroy();
+      }
+    };
+
+    res.on('close', handleClose);
+
+    stream.on('error', (err) => {
+      res.off('close', handleClose);
+      if (clientClosed) return;
+      console.error('PDF stream error:', err);
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Unable to stream PDF document.' });
+      } else {
+        res.destroy(err instanceof Error ? err : undefined);
+      }
+    });
+
+    stream.on('end', () => {
+      res.off('close', handleClose);
+    });
+
+    stream.pipe(res);
+  };
 
   app.get('/api/exams/:examKey/pdf', requireAuth, async (req: AuthRequest, res) => {
     try {
@@ -1229,39 +1443,43 @@ async function startServer() {
         linkedDocId = aiSol?.solutionDocumentId ?? null;
       }
 
-      let pdfBuffer: Buffer;
-      let downloadFilename: string;
-      let pdfSource: 'uploaded' | 'generated' = 'generated';
-
       if (linkedDocId) {
-        const stored = await getDocumentBinaryForUser(linkedDocId, req.account!);
-        if (stored) {
-          pdfBuffer = stored.buffer;
-          downloadFilename = sanitizePdfFilename(stored.doc.originalFilename);
-          pdfSource = 'uploaded';
-        } else {
-          pdfBuffer = generateOfficialExamPdfBuffer(detail, kind);
-          downloadFilename = sanitizePdfFilename(`${detail.exam.slug}-${kind}.pdf`);
+        const storedStream = await getDocumentStreamForUser(linkedDocId, req.account!);
+        if (storedStream) {
+          if (isDownload) {
+            await incrementExamDownloadCount(detail.exam.id);
+          }
+
+          applyPdfSecurityHeaders(res, {
+            disposition: isDownload ? 'attachment' : 'inline',
+            filename: storedStream.doc.originalFilename,
+            contentLength: storedStream.sizeBytes,
+            cacheMode: 'no-store',
+            pdfSource: 'uploaded',
+          });
+          return pipeConfinedPdfStream(res, storedStream.createReadStream);
         }
-      } else {
-        pdfBuffer = generateOfficialExamPdfBuffer(detail, kind);
-        downloadFilename = sanitizePdfFilename(`${detail.exam.slug}-${kind}.pdf`);
       }
+
+      const pdfBuffer = generateOfficialExamPdfBuffer(detail, kind);
+      const downloadFilename = sanitizePdfFilename(`${detail.exam.slug}-${kind}.pdf`);
 
       if (isDownload) {
         await incrementExamDownloadCount(detail.exam.id);
       }
 
-      res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('X-Fahamni-Pdf-Source', pdfSource);
-      res.setHeader('Cache-Control', 'private, no-cache');
-      res.setHeader(
-        'Content-Disposition',
-        `${isDownload ? 'attachment' : 'inline'}; filename="${downloadFilename}"`
-      );
+      applyPdfSecurityHeaders(res, {
+        disposition: isDownload ? 'attachment' : 'inline',
+        filename: downloadFilename,
+        contentLength: pdfBuffer.length,
+        cacheMode: 'no-store',
+        pdfSource: 'generated',
+      });
       return res.send(pdfBuffer);
     } catch (error) {
+      if (error instanceof DocumentStorageError) {
+        return res.status(error.statusCode).json({ error: error.message, code: error.code });
+      }
       const status =
         error instanceof Error && (error as Error & { statusCode?: number }).statusCode === 403
           ? 403
@@ -1271,30 +1489,31 @@ async function startServer() {
     }
   });
 
-  app.get('/api/documents/:docId', requireAuth, async (req: AuthRequest, res) => {
+  app.get('/api/documents/:docId', optionalAuth, async (req: AuthRequest, res) => {
     const docId = Number(req.params.docId);
     if (!Number.isInteger(docId) || docId <= 0) {
       return res.status(400).json({ error: 'Invalid document ID.' });
     }
 
     try {
-      const result = await getDocumentBinaryForUser(docId, req.account!);
+      const result = await getDocumentStreamForUser(docId, req.account ?? null);
       if (!result) {
         return res.status(404).json({ error: 'Document not found.' });
       }
 
       const isDownload = req.query.download === '1' || req.query.download === 'true';
-      const safeName = sanitizePdfFilename(result.doc.originalFilename);
 
-      res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'private, max-age=300');
-      res.setHeader(
-        'Content-Disposition',
-        `${isDownload ? 'attachment' : 'inline'}; filename="${safeName}"`
-      );
-      return res.send(result.buffer);
+      applyPdfSecurityHeaders(res, {
+        disposition: isDownload ? 'attachment' : 'inline',
+        filename: result.doc.originalFilename,
+        contentLength: result.sizeBytes,
+        cacheMode: result.cacheMode,
+      });
+      return pipeConfinedPdfStream(res, result.createReadStream);
     } catch (error) {
+      if (error instanceof DocumentStorageError) {
+        return res.status(error.statusCode).json({ error: error.message, code: error.code });
+      }
       const status =
         error instanceof Error && (error as Error & { statusCode?: number }).statusCode === 403
           ? 403
@@ -1317,8 +1536,11 @@ async function startServer() {
 
       const parsed = adminPdfUploadSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({
-          error: parsed.error.issues[0]?.message || 'Invalid PDF upload payload.',
+        const firstIssue = parsed.error.issues[0];
+        const isTooBig =
+          firstIssue?.code === 'too_big' && firstIssue.path?.includes('fileBase64');
+        return res.status(isTooBig ? 413 : 400).json({
+          error: firstIssue?.message || 'Invalid PDF upload payload.',
         });
       }
 
@@ -1350,18 +1572,24 @@ async function startServer() {
           idempotentReplay,
         });
       } catch (error) {
+        if (error instanceof DocumentStorageError) {
+          if (error.statusCode === 400 || error.statusCode === 413) {
+            void recordAuditLog({
+              actorUid: req.account!.uid,
+              action: 'ADMIN_UPLOAD_PDF_REJECTED',
+              entityType: 'exam_document',
+              entityId: String(examId),
+              metadata: {
+                code: error.code,
+                reason: error.message,
+                filename: sanitizePdfFilename(parsed.data.filename),
+              },
+            });
+          }
+          return res.status(error.statusCode).json({ error: error.message, code: error.code });
+        }
         const message = error instanceof Error ? error.message : 'Failed to upload PDF.';
-        const status =
-          message.includes('Invalid file format') ||
-          message.includes('maximum allowed size') ||
-          message.includes('too small') ||
-          message.includes('Empty PDF') ||
-          message.includes('active content')
-            ? 400
-            : message === 'Exam not found.'
-              ? 404
-              : 500;
-        return res.status(status).json({ error: message });
+        return res.status(500).json({ error: message });
       }
     }
   );
@@ -1375,6 +1603,26 @@ async function startServer() {
       return res.status(500).json({ error: message });
     }
   });
+
+  app.post(
+    '/api/admin/documents/reconcile',
+    requireAuth,
+    requireAdmin,
+    requireSensitiveAdminAction('ADMIN_RECONCILE_DOCUMENTS'),
+    async (req: AuthRequest, res) => {
+      try {
+        const result = await reconcileOrphanedDocumentFiles({
+          gracePeriodMs: 0,
+          actorUid: req.account!.uid,
+        });
+        return res.json(result);
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : 'Unable to reconcile document storage.';
+        return res.status(500).json({ error: message });
+      }
+    }
+  );
 
   app.delete(
     '/api/admin/documents/:docId',
@@ -1687,11 +1935,35 @@ async function startServer() {
     try {
       const savedOnly = req.query.savedOnly === 'true';
       const subject = typeof req.query.subject === 'string' ? req.query.subject : undefined;
-      const [conversations, usage] = await Promise.all([
-        listUserConversations(req.account!.uid, { savedOnly, subject }),
+      const rawLimit = typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined;
+      const limit =
+        rawLimit !== undefined && Number.isInteger(rawLimit) && rawLimit > 0 ? rawLimit : undefined;
+      const cursorUpdatedAt =
+        typeof req.query.cursorUpdatedAt === 'string' && req.query.cursorUpdatedAt.trim()
+          ? req.query.cursorUpdatedAt.trim()
+          : undefined;
+      const rawCursorId =
+        typeof req.query.cursorId === 'string' ? Number(req.query.cursorId) : undefined;
+      const cursorId =
+        rawCursorId !== undefined && Number.isInteger(rawCursorId) && rawCursorId > 0
+          ? rawCursorId
+          : undefined;
+
+      const [page, usage] = await Promise.all([
+        listUserConversations(req.account!.uid, {
+          savedOnly,
+          subject,
+          limit,
+          cursorUpdatedAt,
+          cursorId,
+        }),
         getDailyAiUsage(req.account!),
       ]);
-      return res.json({ conversations, usage });
+      return res.json({
+        conversations: page.conversations,
+        pagination: page.pagination,
+        usage,
+      });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to load conversations.';
       return res.status(500).json({ error: message });
@@ -1715,6 +1987,9 @@ async function startServer() {
       });
       return res.status(201).json(result);
     } catch (error) {
+      if (error instanceof TutorPersistenceError) {
+        return res.status(error.statusCode).json({ error: error.message, code: error.code });
+      }
       const message = error instanceof Error ? error.message : 'Unable to create conversation.';
       return res.status(500).json({ error: message });
     }
@@ -1726,8 +2001,23 @@ async function startServer() {
       return res.status(400).json({ error: 'Invalid conversation ID.' });
     }
 
+    const rawLimit = typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined;
+    const limit =
+      rawLimit !== undefined && Number.isInteger(rawLimit) && rawLimit > 0 ? rawLimit : undefined;
+    const rawBefore =
+      typeof req.query.beforeMessageId === 'string'
+        ? Number(req.query.beforeMessageId)
+        : undefined;
+    const beforeMessageId =
+      rawBefore !== undefined && Number.isInteger(rawBefore) && rawBefore > 0
+        ? rawBefore
+        : undefined;
+
     try {
-      const data = await getConversationWithMessages(req.account!.uid, convId);
+      const data = await getConversationWithMessages(req.account!.uid, convId, {
+        limit,
+        beforeMessageId,
+      });
       if (!data) {
         return res.status(404).json({ error: 'Conversation not found.' });
       }
@@ -1745,7 +2035,7 @@ async function startServer() {
     }
 
     try {
-      const data = await getConversationWithMessages(req.account!.uid, convId);
+      const data = await getConversationForPdfExport(req.account!.uid, convId);
       if (!data) {
         return res.status(404).json({ error: 'Conversation not found.' });
       }
@@ -1760,10 +2050,12 @@ async function startServer() {
         `fahamni-tutor-${data.conversation.subjectName}-${data.conversation.title}`
       );
 
-      res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'private, no-cache');
-      res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+      applyPdfSecurityHeaders(res, {
+        disposition: 'attachment',
+        filename: downloadName,
+        contentLength: pdfBuffer.length,
+        cacheMode: 'no-store',
+      });
       return res.send(pdfBuffer);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to export conversation as PDF.';
@@ -1882,6 +2174,22 @@ async function startServer() {
           examContext,
         } = validated.data;
 
+        // Enforce conversation ownership and message ceiling BEFORE invoking Gemini
+        // so unauthorized conversation IDs or full threads never consume AI quota.
+        let effectiveHistory = history;
+        if (conversationId) {
+          await assertConversationWritable(req.account!.uid, conversationId);
+          // Prefer server-side bounded recent context (last 6 messages) over full client history
+          const recentServerContext = await getRecentConversationContext(
+            req.account!.uid,
+            conversationId,
+            6
+          );
+          if (recentServerContext.length > 0) {
+            effectiveHistory = recentServerContext;
+          }
+        }
+
         const cleanMessage = sanitizeUntrustedPromptText(message);
         const cleanSubject = sanitizeUntrustedPromptText(subject);
         const cleanExamContext = examContext ? sanitizeUntrustedPromptText(examContext) : '';
@@ -1890,7 +2198,7 @@ async function startServer() {
           { label: 'message', value: cleanMessage },
           { label: 'subject', value: cleanSubject },
           { label: 'examContext', value: cleanExamContext },
-          ...history.map((h, idx) => ({ label: `history[${idx}]`, value: h.text })),
+          ...effectiveHistory.map((h, idx) => ({ label: `history[${idx}]`, value: h.text })),
         ]);
 
         const rawAttachment =
@@ -1952,8 +2260,8 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
         const systemInstruction = buildHardenedSystemInstruction(baseSystemInstruction, nonce);
 
         const historyText =
-          history.length > 0
-            ? history
+          effectiveHistory.length > 0
+            ? effectiveHistory
                 .slice(-6)
                 .map(
                   (h) =>
@@ -2088,13 +2396,13 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
           userMessageId: number;
           assistantMessageId: number;
           conversationTitle: string;
+          messageCount: number;
         } | null = null;
 
-        if (!quotaResult.idempotentReplay && conversationId) {
-          const headerIdempotencyKey =
-            typeof req.headers['idempotency-key'] === 'string'
-              ? req.headers['idempotency-key']
-              : null;
+        // Always persist with unified idempotencyKey when conversationId is provided —
+        // idempotent retries return the exact existing message pair without duplicating,
+        // and interrupted post-Gemini writes recover cleanly on retry.
+        if (conversationId) {
           const saved = await appendConversationExchange({
             uid: req.account!.uid,
             conversationId,
@@ -2104,7 +2412,7 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
             assistantContent: parsed.intro,
             structuredJson: parsed as Record<string, unknown>,
             tokenEstimate: quotaResult.data.tokenEstimate,
-            idempotencyKey: headerIdempotencyKey,
+            idempotencyKey: idempotencyKey ?? null,
           });
           if (saved) {
             persisted = {
@@ -2112,6 +2420,7 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
               userMessageId: saved.userMessage.id,
               assistantMessageId: saved.assistantMessage.id,
               conversationTitle: saved.conversation.title,
+              messageCount: saved.conversation.messageCount,
             };
           }
         }
@@ -2162,6 +2471,11 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
         }
 
         const { mode, subject, topic, dialect, conversationId } = validated.data;
+
+        if (conversationId) {
+          await assertConversationWritable(req.account!.uid, conversationId);
+        }
+
         const cleanSubject = sanitizeUntrustedPromptText(subject);
         const cleanTopic = sanitizeUntrustedPromptText(topic);
 
@@ -2303,11 +2617,7 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
 
         const artifact = quotaResult.data.artifact;
         let persisted = null;
-        if (!quotaResult.idempotentReplay && conversationId) {
-          const headerIdempotencyKey =
-            typeof req.headers['idempotency-key'] === 'string'
-              ? req.headers['idempotency-key']
-              : null;
+        if (conversationId) {
           const modeLabel =
             mode === 'QUIZ'
               ? `Générer un Quiz IA : ${cleanTopic}`
@@ -2324,7 +2634,7 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
               artifact,
             },
             tokenEstimate: quotaResult.data.tokenEstimate,
-            idempotencyKey: headerIdempotencyKey,
+            idempotencyKey: idempotencyKey ?? null,
           });
           if (saved) {
             persisted = {
@@ -2332,6 +2642,7 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
               userMessageId: saved.userMessage.id,
               assistantMessageId: saved.assistantMessage.id,
               conversationTitle: saved.conversation.title,
+              messageCount: saved.conversation.messageCount,
             };
           }
         }
@@ -2376,6 +2687,23 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
     }
   });
 
+  app.get('/api/practice/exercises/:exerciseId', requireAuth, async (req: AuthRequest, res) => {
+    const exerciseId = Number(req.params.exerciseId);
+    if (!Number.isInteger(exerciseId) || exerciseId <= 0) {
+      return res.status(400).json({ error: 'Invalid exercise ID.' });
+    }
+    try {
+      const exercise = await getPublicExerciseById(exerciseId);
+      if (!exercise) {
+        return res.status(404).json({ error: 'Exercise not found.' });
+      }
+      return res.json({ exercise });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to load practice exercise.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
   app.post(
     '/api/practice/submit-answer',
     requireAuth,
@@ -2406,9 +2734,25 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
       }
 
       try {
+        const idempotencyKey = extractAiIdempotencyKey(req) ?? null;
+
+        // Pre-Gemini idempotency check prevents duplicate grading calls and catches
+        // cross-exercise idempotency key reuse before burning AI quota.
+        if (idempotencyKey) {
+          const existingReplay = await findPracticeAttemptByIdempotencyKey({
+            uid: req.account!.uid,
+            exerciseId: validated.data.exerciseId,
+            idempotencyKey,
+          });
+          if (existingReplay) {
+            return res.json(existingReplay);
+          }
+        }
+
+        // Enforces isPublished === true by default
         const exRow = await getExerciseById(validated.data.exerciseId);
         if (!exRow) {
-          return res.status(404).json({ error: 'Exercise not found.' });
+          return res.status(404).json({ error: 'Exercise not found.', code: 'EXERCISE_NOT_FOUND' });
         }
 
         const cleanAnswer = sanitizeUntrustedPromptText(validated.data.answer);
@@ -2428,10 +2772,11 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
 
           assertNoPromptInjection([{ label: 'answer', value: cleanAnswer }]);
 
-          const authoritativeMaxPoints = Math.max(
-            0.5,
-            Math.min(20, Number(exRow.exercise.points || 2))
-          );
+          const rawPts = Number(exRow.exercise.points);
+          const authoritativeMaxPoints =
+            Number.isFinite(rawPts) && rawPts > 0
+              ? Math.max(0.25, Math.min(20, Number(rawPts.toFixed(2))))
+              : 2;
           const nonce = createPromptBoundaryNonce();
           const gradingPrompt = `Grade this Algerian student's written problem-solving answer strictly on a 0 to ${authoritativeMaxPoints} scale (0.25 pt increments).
 Official Exercise Prompt: ${exRow.exercise.promptText}
@@ -2443,7 +2788,7 @@ ${wrapUntrustedContent('STUDENT_SOLUTION', cleanAnswer, nonce)}`;
           const quotaResult = await executeWithAiQuota<{ score: number; feedback: string }>({
             uid: req.account!.uid,
             endpoint,
-            idempotencyKey: extractAiIdempotencyKey(req),
+            idempotencyKey: idempotencyKey ?? undefined,
             timeoutMs: GEMINI_TIMEOUT_TEXT_MS,
             requestPayloadForHash: {
               exerciseId: validated.data.exerciseId,
@@ -2495,10 +2840,6 @@ ${wrapUntrustedContent('STUDENT_SOLUTION', cleanAnswer, nonce)}`;
           aiIdempotentReplay = quotaResult.idempotentReplay;
         }
 
-        const headerIdempotencyKey =
-          typeof req.headers['idempotency-key'] === 'string'
-            ? req.headers['idempotency-key']
-            : null;
         const result = await gradeAndPersistExerciseAnswer({
           uid: req.account!.uid,
           exerciseId: validated.data.exerciseId,
@@ -2506,20 +2847,31 @@ ${wrapUntrustedContent('STUDENT_SOLUTION', cleanAnswer, nonce)}`;
           timeSpentSeconds: validated.data.timeSpentSeconds,
           aiGradedScore,
           aiFeedback,
-          idempotencyKey: headerIdempotencyKey,
+          idempotencyKey,
         });
 
-        void persistStudyGoalProgress({
-          uid: req.account!.uid,
-          activityType: 'EXERCISE',
-          durationMinutes: Math.max(1, Math.round(validated.data.timeSpentSeconds / 60)),
-          label: exRow.subjectName ?? 'Practice Exercise',
-          skipRecordInsert: true,
-        }).catch(() => {});
+        if (!result) {
+          return res.status(404).json({
+            error: 'Exercise not found or not published.',
+            code: 'EXERCISE_NOT_FOUND',
+          });
+        }
+
+        if (!result.idempotentReplay) {
+          void persistStudyGoalProgress({
+            uid: req.account!.uid,
+            activityType: 'EXERCISE',
+            durationMinutes: Math.max(1, Math.round(validated.data.timeSpentSeconds / 60)),
+            label: exRow.subjectName ?? 'Practice Exercise',
+            skipRecordInsert: true,
+          }).catch(() => {});
+        }
 
         return res.json({
           ...result,
-          ...(aiUsage ? { usage: aiUsage, idempotentReplay: aiIdempotentReplay } : {}),
+          ...(aiUsage
+            ? { usage: aiUsage, idempotentReplay: Boolean(result.idempotentReplay || aiIdempotentReplay) }
+            : {}),
         });
       } catch (err) {
         return handleAiRouteError(res, err, 'Unable to grade practice answer.', {
@@ -2530,33 +2882,104 @@ ${wrapUntrustedContent('STUDENT_SOLUTION', cleanAnswer, nonce)}`;
     }
   );
 
+  app.post('/api/practice/mock-sessions', requireAuth, async (req: AuthRequest, res) => {
+    const validated = validateRequestPayload(createMockSessionSchema, req.body ?? {});
+    if (!validated.ok) {
+      return res.status(400).json({ error: validated.message, code: 'INVALID_MOCK_SESSION' });
+    }
+    try {
+      const session = await createMockExamSession({
+        uid: req.account!.uid,
+        subjectName: validated.data.subjectName,
+        sujetNumber: validated.data.sujetChoice,
+        wilayaLabel: validated.data.wilayaLabel,
+        plannedDurationSeconds: validated.data.plannedDurationSeconds,
+      });
+      return res.status(201).json({ session });
+    } catch (error) {
+      if (error instanceof AssessmentError) {
+        return res.status(error.statusCode).json({ error: error.message, code: error.code });
+      }
+      const message = error instanceof Error ? error.message : 'Unable to start mock exam session.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.patch(
+    '/api/practice/mock-sessions/:sessionId/sujet',
+    requireAuth,
+    async (req: AuthRequest, res) => {
+      const sessionId = Number(req.params.sessionId);
+      if (!Number.isInteger(sessionId) || sessionId <= 0) {
+        return res.status(400).json({ error: 'Invalid mock session ID.' });
+      }
+      const validated = validateRequestPayload(updateMockSessionSujetSchema, req.body ?? {});
+      if (!validated.ok) {
+        return res.status(400).json({ error: validated.message, code: 'INVALID_SUJET_CHOICE' });
+      }
+      try {
+        const session = await updateMockExamSessionSujet({
+          uid: req.account!.uid,
+          sessionId,
+          sujetNumber: validated.data.sujetChoice,
+        });
+        return res.json({ session });
+      } catch (error) {
+        if (error instanceof AssessmentError) {
+          return res.status(error.statusCode).json({ error: error.message, code: error.code });
+        }
+        const message = error instanceof Error ? error.message : 'Unable to update mock session sujet.';
+        return res.status(500).json({ error: message });
+      }
+    }
+  );
+
   app.post('/api/practice/mock-attempts', requireAuth, async (req: AuthRequest, res) => {
-    const parsed = recordMockAttemptSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
+    const validated = validateRequestPayload(recordMockAttemptSchema, req.body ?? {});
+    if (!validated.ok) {
+      const isForbiddenGrading = validated.unrecognizedKeys.some((k) =>
+        ['score', 'maxscore', 'durationseconds', 'accuracypercent', 'weaktopics'].includes(
+          k.toLowerCase()
+        )
+      );
+      if (isForbiddenGrading) {
+        void recordAuditLog({
+          actorUid: req.account!.uid,
+          action: 'FORBIDDEN_MOCK_SCORE_FABRICATION_BLOCKED',
+          entityType: 'mock_exam',
+          entityId: req.account!.uid,
+          metadata: { unrecognizedKeys: validated.unrecognizedKeys },
+        });
+      }
       return res.status(400).json({
-        error: parsed.error.issues[0]?.message || 'Invalid mock exam attempt payload.',
+        error: validated.message,
+        code: isForbiddenGrading ? 'FORBIDDEN_GRADING_FIELD' : 'INVALID_MOCK_ATTEMPT_PAYLOAD',
       });
     }
 
     try {
-      const headerIdempotencyKey =
-        typeof req.headers['idempotency-key'] === 'string'
-          ? req.headers['idempotency-key']
-          : null;
-      const attempt = await recordMockExamAttempt({
+      const idempotencyKey = extractAiIdempotencyKey(req) ?? null;
+      const outcome = await recordMockExamAttempt({
         uid: req.account!.uid,
-        ...parsed.data,
-        idempotencyKey: headerIdempotencyKey,
+        sessionId: validated.data.sessionId,
+        idempotencyKey,
       });
-      void persistStudyGoalProgress({
-        uid: req.account!.uid,
-        activityType: 'MOCK_EXAM',
-        durationMinutes: Math.max(1, Math.round(parsed.data.durationSeconds / 60)),
-        label: `Timed Mock · ${parsed.data.subjectName}`,
-        skipRecordInsert: true,
-      }).catch(() => {});
-      return res.status(201).json({ attempt });
+
+      if (!outcome.idempotentReplay && outcome.gradedExercisesCount > 0) {
+        void persistStudyGoalProgress({
+          uid: req.account!.uid,
+          activityType: 'MOCK_EXAM',
+          durationMinutes: Math.max(1, Math.round(outcome.attempt.durationSeconds / 60)),
+          label: `Timed Mock · ${outcome.attempt.subjectName}`,
+          skipRecordInsert: true,
+        }).catch(() => {});
+      }
+
+      return res.status(outcome.idempotentReplay ? 200 : 201).json(outcome);
     } catch (error) {
+      if (error instanceof AssessmentError) {
+        return res.status(error.statusCode).json({ error: error.message, code: error.code });
+      }
       const message = error instanceof Error ? error.message : 'Failed to save mock exam attempt.';
       return res.status(500).json({ error: message });
     }
@@ -2931,8 +3354,24 @@ ${wrapUntrustedContent('STUDENT_SOLUTION', cleanAnswer, nonce)}`;
           return res.status(400).json({ error: validated.message, code: 'AI_INVALID_REQUEST' });
         }
 
-        const cleanPrompt = sanitizeUntrustedPromptText(validated.data.questionPrompt);
-        const cleanSubject = sanitizeUntrustedPromptText(validated.data.subject);
+        // If an exerciseId is supplied, resolve the authoritative published prompt
+        // server-side (and reject unpublished exercises) WITHOUT including correctAnswer.
+        let resolvedPromptText = validated.data.questionPrompt;
+        let resolvedSubject = validated.data.subject;
+        if (validated.data.exerciseId !== undefined) {
+          const pubEx = await getPublicExerciseById(validated.data.exerciseId);
+          if (!pubEx) {
+            return res.status(404).json({
+              error: 'Exercise not found.',
+              code: 'EXERCISE_NOT_FOUND',
+            });
+          }
+          resolvedPromptText = `${pubEx.promptText}${pubEx.formulaLatex ? ` $${pubEx.formulaLatex}$` : ''}`;
+          resolvedSubject = pubEx.subjectName;
+        }
+
+        const cleanPrompt = sanitizeUntrustedPromptText(resolvedPromptText);
+        const cleanSubject = sanitizeUntrustedPromptText(resolvedSubject);
         const cleanAttempt = sanitizeUntrustedPromptText(validated.data.userAttempt);
 
         assertNoPromptInjection([
@@ -2953,12 +3392,13 @@ ${wrapUntrustedContent('STUDENT_ATTEMPT', cleanAttempt || 'None yet', nonce)}`;
           idempotencyKey: extractAiIdempotencyKey(req),
           timeoutMs: GEMINI_TIMEOUT_TEXT_MS,
           requestPayloadForHash: {
+            exerciseId: validated.data.exerciseId ?? null,
             questionPrompt: cleanPrompt,
             subject: cleanSubject,
             userAttempt: cleanAttempt,
           },
           modelName: MODEL_NAME,
-          metadata: { subject: cleanSubject },
+          metadata: { subject: cleanSubject, exerciseId: validated.data.exerciseId ?? null },
           run: async () =>
             defaultGeminiConcurrencyLimiter.run(req.account!.uid, async () => {
               const ai = getAiClient();
@@ -3059,6 +3499,16 @@ ${wrapUntrustedContent('STUDENT_ATTEMPT', cleanAttempt || 'None yet', nonce)}`;
           return res.status(404).json({
             error: 'Official exam exercise not found.',
             code: 'EXERCISE_NOT_FOUND',
+          });
+        }
+
+        // If grading inside a mock exam session, verify session ownership, active status,
+        // and sujet membership BEFORE consuming Gemini quota.
+        if (validated.data.mockSessionId !== undefined) {
+          await verifyMockExamSessionForGrading({
+            uid: req.account!.uid,
+            sessionId: validated.data.mockSessionId,
+            exerciseId: authoritativeExercise.id,
           });
         }
 
@@ -3178,6 +3628,19 @@ ${wrapUntrustedContent(
             }),
         });
 
+        // Persist server-verified per-exercise grade into the active mock exam session
+        if (validated.data.mockSessionId !== undefined) {
+          await upsertMockExamSessionGrade({
+            uid: req.account!.uid,
+            sessionId: validated.data.mockSessionId,
+            exerciseId: authoritativeExercise.id,
+            score: quotaResult.data.score,
+            maxScore: authoritativeExercise.maxScore,
+            criteria: quotaResult.data.criteria,
+            feedback: quotaResult.data.feedbackDarijaFr,
+          });
+        }
+
         return res.json({
           ...quotaResult.data,
           usage: quotaResult.usage,
@@ -3189,7 +3652,18 @@ ${wrapUntrustedContent(
     }
   );
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (!runtimeConfig.isProduction) {
+    // Ensure unmatched /api/* endpoints return structured JSON 404 even in dev mode
+    app.all('/api/*', (_req, res) => {
+      const correlationId = getCorrelationId();
+      return res.status(404).json({
+        error: 'API endpoint not found.',
+        code: 'API_ROUTE_NOT_FOUND',
+        ...(correlationId ? { correlationId } : {}),
+      });
+    });
+
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -3197,57 +3671,172 @@ ${wrapUntrustedContent(
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
-    });
+    registerUnmatchedApiAndProductionStaticRoutes(app, distPath);
   }
 
-  const port = Number(process.env.PORT) || 3000;
-  app.listen(port, '0.0.0.0', () => {
-    console.log(`FAHAMNI server running at http://localhost:${port}`);
+  app.use(createGlobalErrorHandler());
 
-    // Startup & periodic reclamation of orphaned AI quota reservations, rate-limit windows & document files
-    void reclaimAllExpiredAiReservations().catch((err) => {
-      console.error('Startup AI quota reservation reclamation error:', err);
-    });
-    void cleanupExpiredRateLimitBuckets().catch((err) => {
-      console.error('Startup rate limit cleanup error:', err);
-    });
-    void reconcileOrphanedDocumentFiles().catch((err) => {
-      console.error('Startup document storage reconciliation error:', err);
-    });
-    const quotaReclaimTimer = setInterval(() => {
-      void reclaimAllExpiredAiReservations().catch((err) => {
-        console.error('Periodic AI quota reservation reclamation error:', err);
-      });
-      void cleanupExpiredRateLimitBuckets().catch((err) => {
-        console.error('Periodic rate limit cleanup error:', err);
-      });
-    }, 2 * 60 * 1000);
-    quotaReclaimTimer.unref();
+  const scheduledTimers: NodeJS.Timeout[] = [];
+  let localDocReconcileInFlight = false;
 
-    // Automated background scheduler for peak-activity-window study reminders & document reconciliation
-    const initialSweepTimer = setTimeout(() => {
-      void runAutomatedPeakReminderSweep().catch((err) => {
-        console.error('Initial peak study reminder sweep error:', err);
-      });
-    }, 15_000);
-    initialSweepTimer.unref();
+  const runDistributedMaintenanceJobs = async () => {
+    if (isShuttingDown || !runtimeConfig.schedulerEnabled) return;
 
-    const recurringSweepTimer = setInterval(() => {
-      void runAutomatedPeakReminderSweep().catch((err) => {
-        console.error('Recurring peak study reminder sweep error:', err);
+    await runWithDistributedSchedulerLock(
+      {
+        jobName: 'ai_quota_reclamation',
+        leaseTtlMs: 90_000,
+        cooldownMs: 110_000,
+      },
+      () => reclaimAllExpiredAiReservations()
+    ).catch((err) => {
+      logger.error('scheduler_ai_quota_reclamation_failed', { error: err });
+    });
+
+    await runWithDistributedSchedulerLock(
+      {
+        jobName: 'rate_limit_cleanup',
+        leaseTtlMs: 90_000,
+        cooldownMs: 110_000,
+      },
+      () => cleanupExpiredRateLimitBuckets()
+    ).catch((err) => {
+      logger.error('scheduler_rate_limit_cleanup_failed', { error: err });
+    });
+  };
+
+  const runDistributedPeakReminderJob = async () => {
+    if (isShuttingDown || !runtimeConfig.schedulerEnabled) return;
+
+    await runWithDistributedSchedulerLock(
+      {
+        jobName: 'peak_study_reminder_sweep',
+        leaseTtlMs: 5 * 60_000,
+        cooldownMs: 9 * 60_000,
+      },
+      () => runAutomatedPeakReminderSweep()
+    ).catch((err) => {
+      logger.error('scheduler_peak_reminder_sweep_failed', { error: err });
+    });
+  };
+
+  const runLocalDocumentReconciliation = async () => {
+    if (isShuttingDown || !runtimeConfig.schedulerEnabled || localDocReconcileInFlight) return;
+    localDocReconcileInFlight = true;
+    try {
+      await reconcileOrphanedDocumentFiles();
+    } catch (err) {
+      logger.error('document_storage_reconciliation_failed', { error: err });
+    } finally {
+      localDocReconcileInFlight = false;
+    }
+  };
+
+  const httpServer: Server = app.listen(runtimeConfig.port, '0.0.0.0', () => {
+    logger.info('fahamni_server_listening', {
+      port: runtimeConfig.port,
+      nodeEnv: runtimeConfig.nodeEnv,
+      instanceId: SCHEDULER_INSTANCE_ID,
+    });
+
+    if (runtimeConfig.schedulerEnabled) {
+      void runDistributedMaintenanceJobs();
+      void runLocalDocumentReconciliation();
+
+      const quotaReclaimTimer = setInterval(() => {
+        void runDistributedMaintenanceJobs();
+      }, 2 * 60 * 1000);
+      quotaReclaimTimer.unref();
+      scheduledTimers.push(quotaReclaimTimer);
+
+      const initialSweepTimer = setTimeout(() => {
+        void runDistributedPeakReminderJob();
+      }, 15_000);
+      initialSweepTimer.unref();
+      scheduledTimers.push(initialSweepTimer);
+
+      const recurringSweepTimer = setInterval(() => {
+        void runDistributedPeakReminderJob();
+        void runLocalDocumentReconciliation();
+      }, 10 * 60 * 1000);
+      recurringSweepTimer.unref();
+      scheduledTimers.push(recurringSweepTimer);
+    }
+  });
+
+  httpServer.keepAliveTimeout = 65_000;
+  httpServer.headersTimeout = 66_000;
+
+  let shutdownPromise: Promise<void> | null = null;
+  const gracefulShutdown = (signal: string) => {
+    if (shutdownPromise) return shutdownPromise;
+    isShuttingDown = true;
+
+    shutdownPromise = (async () => {
+      logger.info('graceful_shutdown_started', {
+        signal,
+        activeSseStreams: getActiveDailyGoalStreamCount(),
       });
-      void reconcileOrphanedDocumentFiles().catch((err) => {
-        console.error('Periodic document storage reconciliation error:', err);
+
+      for (const timer of scheduledTimers) {
+        clearInterval(timer);
+        clearTimeout(timer);
+      }
+
+      const closedSseStreams = closeAllDailyGoalStreams();
+
+      await new Promise<void>((resolve) => {
+        const forceTimer = setTimeout(() => {
+          logger.warn('http_server_drain_timeout_forcing_close', { signal });
+          httpServer.closeAllConnections?.();
+          resolve();
+        }, 10_000);
+        forceTimer.unref();
+
+        httpServer.close(() => {
+          clearTimeout(forceTimer);
+          resolve();
+        });
+        httpServer.closeIdleConnections?.();
       });
-    }, 10 * 60 * 1000);
-    recurringSweepTimer.unref();
+
+      await closeDatabasePool(5_000);
+
+      logger.info('graceful_shutdown_completed', {
+        signal,
+        closedSseStreams,
+      });
+      process.exit(0);
+    })();
+
+    return shutdownPromise;
+  };
+
+  process.once('SIGTERM', () => {
+    void gracefulShutdown('SIGTERM');
+  });
+  process.once('SIGINT', () => {
+    void gracefulShutdown('SIGINT');
   });
 }
 
+process.on('unhandledRejection', (reason) => {
+  logger.error('process_unhandled_rejection', { error: reason });
+});
+
+process.on('uncaughtException', (err) => {
+  logger.error('process_uncaught_exception', { error: err });
+  process.exit(1);
+});
+
 startServer().catch((err) => {
-  console.error('Failed to start FAHAMNI server:', err);
+  if (err instanceof StartupConfigError) {
+    logger.error('startup_configuration_invalid', {
+      missingOrInvalid: err.missingOrInvalid,
+      error: err.message,
+    });
+  } else {
+    logger.error('server_startup_failed', { error: err });
+  }
   process.exit(1);
 });

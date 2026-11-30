@@ -1,13 +1,21 @@
-import { and, count, desc, eq } from 'drizzle-orm';
+import { and, count, desc, eq, inArray } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   dailyStudyTasks,
+  exams,
   quizAttempts,
-  studentProfiles,
   studentProgress,
+  subjects,
 } from './schema.ts';
-import { DAILY_GOAL_CONFIG_TAG, getDailyStudyGoalTrends } from './dashboard.ts';
+import { getDailyStudyGoalTrends } from './dashboard.ts';
 import { sanitizeTzOffsetMinutes } from '../services/peakStudyReminderService.ts';
+import {
+  VERIFIED_GRADED_ATTEMPT_TYPES,
+  aggregateActivitiesByUtcDate,
+  getAccurateStreaksForUser,
+  loadUnifiedStudyActivitiesForUser,
+  resolveCanonicalSubject,
+} from '../services/learningAnalyticsService.ts';
 
 export type AchievementCategory = 'DAILY_GOALS' | 'STREAKS' | 'CONSISTENCY' | 'STUDY_HABITS';
 export type AchievementTier = 'BRONZE' | 'SILVER' | 'GOLD' | 'PLATINUM';
@@ -73,11 +81,12 @@ export interface StudentAchievementsPayload {
 
 interface StudentBadgeMetrics {
   streakDays: number;
-  bestStreak30d: number;
+  bestStreakAllTime: number;
   goalsMet30d: number;
   goalsMetDatesDesc: string[];
   goalsMetIsoDesc: string[];
   totalStudyMinutes: number;
+  verifiedGradedAttemptsCount: number;
   totalExercisesCompleted: number;
   completedTasksCount: number;
   morningSessionsCount: number;
@@ -92,7 +101,7 @@ interface StudentBadgeMetrics {
   latestWeekendIso: string | null;
   distinctExamsStudiedCount: number;
   latestExamIso: string | null;
-  latestProgressIso: string | null;
+  latestActivityIso: string | null;
 }
 
 interface BadgeBlueprint {
@@ -122,7 +131,10 @@ function formatShortUtcDateLabel(iso: string | null | undefined): string | null 
   }
 }
 
-function getLocalClockInfo(ts: Date, tzOffsetMinutes: number): {
+function getLocalClockInfo(
+  ts: Date,
+  tzOffsetMinutes: number
+): {
   hour: number;
   dayOfWeek: number;
   dateKey: string;
@@ -136,12 +148,12 @@ function getLocalClockInfo(ts: Date, tzOffsetMinutes: number): {
 }
 
 const BADGE_CATALOG: BadgeBlueprint[] = [
-  // Study Habits & Historical Patterns (from student_progress)
+  // Study Habits & Verified Activity Patterns
   {
     id: 'early-bird',
     title: 'Early Bird',
     arabicTitle: 'طائر البكور',
-    description: 'Log study activity in student_progress during morning focus hours (05:00–09:59).',
+    description: 'Complete a timed study session, lesson, or exercise during morning focus hours (05:00–09:59).',
     category: 'STUDY_HABITS',
     tier: 'BRONZE',
     iconKey: 'sunrise',
@@ -156,7 +168,7 @@ const BADGE_CATALOG: BadgeBlueprint[] = [
     id: 'marathon-session',
     title: 'Marathon',
     arabicTitle: 'ماراثون المراجعة',
-    description: 'Log at least 60 focused minutes in a single session or day in student_progress.',
+    description: 'Log at least 60 focused minutes in a single session or single UTC calendar day.',
     category: 'STUDY_HABITS',
     tier: 'GOLD',
     iconKey: 'timer',
@@ -171,7 +183,7 @@ const BADGE_CATALOG: BadgeBlueprint[] = [
     id: 'night-owl',
     title: 'Night Owl',
     arabicTitle: 'ساهر التميز',
-    description: 'Complete a late-evening revision session in student_progress (21:00–02:59).',
+    description: 'Complete a late-evening revision activity during night hours (21:00–02:59).',
     category: 'STUDY_HABITS',
     tier: 'BRONZE',
     iconKey: 'moon',
@@ -186,7 +198,7 @@ const BADGE_CATALOG: BadgeBlueprint[] = [
     id: 'weekend-warrior',
     title: 'Weekend Warrior',
     arabicTitle: 'مثابرة نهاية الأسبوع',
-    description: 'Stay ahead of the syllabus by studying on Friday or Saturday in student_progress.',
+    description: 'Stay ahead of the syllabus by completing recorded study activity on Friday or Saturday.',
     category: 'STUDY_HABITS',
     tier: 'SILVER',
     iconKey: 'calendar',
@@ -201,7 +213,7 @@ const BADGE_CATALOG: BadgeBlueprint[] = [
     id: 'subject-explorer',
     title: 'Multi-Subject Explorer',
     arabicTitle: 'مستكشف المواد',
-    description: 'Build active mastery records across at least 3 distinct subjects in student_progress.',
+    description: 'Record real learning activity across at least 3 distinct curriculum subjects.',
     category: 'STUDY_HABITS',
     tier: 'SILVER',
     iconKey: 'layers',
@@ -216,7 +228,7 @@ const BADGE_CATALOG: BadgeBlueprint[] = [
     id: 'exam-vault-scholar',
     title: 'ONEC Paper Scholar',
     arabicTitle: 'باحث المواضيع الرسمية',
-    description: 'Study or master 3 official exam papers tracked inside student_progress.',
+    description: 'Study or master 3 published official exam papers from the ONEC archive.',
     category: 'STUDY_HABITS',
     tier: 'GOLD',
     iconKey: 'file-check',
@@ -242,7 +254,7 @@ const BADGE_CATALOG: BadgeBlueprint[] = [
     unitLabel: 'goal met',
     getCurrentValue: (m) => m.goalsMet30d,
     getUnlockedDate: (m) => m.goalsMetDatesDesc[m.goalsMetDatesDesc.length - 1] ?? null,
-    getUnlockedAtIso: (m) => m.goalsMetIsoDesc[0] ?? m.latestProgressIso,
+    getUnlockedAtIso: (m) => m.goalsMetIsoDesc[0] ?? m.latestActivityIso,
   },
   {
     id: 'three-daily-goals',
@@ -260,7 +272,7 @@ const BADGE_CATALOG: BadgeBlueprint[] = [
       m.goalsMetDatesDesc.length >= 3
         ? m.goalsMetDatesDesc[m.goalsMetDatesDesc.length - 3]
         : null,
-    getUnlockedAtIso: (m) => m.goalsMetIsoDesc[0] ?? m.latestProgressIso,
+    getUnlockedAtIso: (m) => m.goalsMetIsoDesc[0] ?? m.latestActivityIso,
   },
   {
     id: 'weekly-pace-setter',
@@ -278,7 +290,7 @@ const BADGE_CATALOG: BadgeBlueprint[] = [
       m.goalsMetDatesDesc.length >= 7
         ? m.goalsMetDatesDesc[m.goalsMetDatesDesc.length - 7]
         : null,
-    getUnlockedAtIso: (m) => m.goalsMetIsoDesc[0] ?? m.latestProgressIso,
+    getUnlockedAtIso: (m) => m.goalsMetIsoDesc[0] ?? m.latestActivityIso,
   },
   {
     id: 'monthly-discipline-master',
@@ -296,7 +308,7 @@ const BADGE_CATALOG: BadgeBlueprint[] = [
       m.goalsMetDatesDesc.length >= 20
         ? m.goalsMetDatesDesc[m.goalsMetDatesDesc.length - 20]
         : null,
-    getUnlockedAtIso: (m) => m.goalsMetIsoDesc[0] ?? m.latestProgressIso,
+    getUnlockedAtIso: (m) => m.goalsMetIsoDesc[0] ?? m.latestActivityIso,
   },
 
   // Study Streak Milestone Badges
@@ -311,8 +323,8 @@ const BADGE_CATALOG: BadgeBlueprint[] = [
     points: 50,
     targetValue: 3,
     unitLabel: 'day streak',
-    getCurrentValue: (m) => Math.max(m.streakDays, m.bestStreak30d),
-    getUnlockedAtIso: (m) => m.latestProgressIso,
+    getCurrentValue: (m) => Math.max(m.streakDays, m.bestStreakAllTime),
+    getUnlockedAtIso: (m) => m.latestActivityIso,
   },
   {
     id: 'streak-7-days',
@@ -325,8 +337,8 @@ const BADGE_CATALOG: BadgeBlueprint[] = [
     points: 100,
     targetValue: 7,
     unitLabel: 'day streak',
-    getCurrentValue: (m) => Math.max(m.streakDays, m.bestStreak30d),
-    getUnlockedAtIso: (m) => m.latestProgressIso,
+    getCurrentValue: (m) => Math.max(m.streakDays, m.bestStreakAllTime),
+    getUnlockedAtIso: (m) => m.latestActivityIso,
   },
   {
     id: 'streak-14-days',
@@ -339,8 +351,8 @@ const BADGE_CATALOG: BadgeBlueprint[] = [
     points: 175,
     targetValue: 14,
     unitLabel: 'day streak',
-    getCurrentValue: (m) => Math.max(m.streakDays, m.bestStreak30d),
-    getUnlockedAtIso: (m) => m.latestProgressIso,
+    getCurrentValue: (m) => Math.max(m.streakDays, m.bestStreakAllTime),
+    getUnlockedAtIso: (m) => m.latestActivityIso,
   },
   {
     id: 'streak-30-days',
@@ -353,8 +365,8 @@ const BADGE_CATALOG: BadgeBlueprint[] = [
     points: 300,
     targetValue: 30,
     unitLabel: 'day streak',
-    getCurrentValue: (m) => Math.max(m.streakDays, m.bestStreak30d),
-    getUnlockedAtIso: (m) => m.latestProgressIso,
+    getCurrentValue: (m) => Math.max(m.streakDays, m.bestStreakAllTime),
+    getUnlockedAtIso: (m) => m.latestActivityIso,
   },
 
   // Academic Consistency & Volume Badges
@@ -362,7 +374,7 @@ const BADGE_CATALOG: BadgeBlueprint[] = [
     id: 'first-focus-hour',
     title: 'First Focus Hour',
     arabicTitle: 'ساعة التركيز الأولى',
-    description: 'Log 60 cumulative minutes of focused study sessions, lessons, or drills.',
+    description: 'Log 60 cumulative minutes of verified study sessions, lessons, or drills.',
     category: 'CONSISTENCY',
     tier: 'BRONZE',
     iconKey: 'clock',
@@ -370,7 +382,7 @@ const BADGE_CATALOG: BadgeBlueprint[] = [
     targetValue: 60,
     unitLabel: 'min logged',
     getCurrentValue: (m) => m.totalStudyMinutes,
-    getUnlockedAtIso: (m) => m.latestProgressIso,
+    getUnlockedAtIso: (m) => m.latestActivityIso,
   },
   {
     id: 'checklist-finisher',
@@ -384,7 +396,7 @@ const BADGE_CATALOG: BadgeBlueprint[] = [
     targetValue: 5,
     unitLabel: 'tasks done',
     getCurrentValue: (m) => m.completedTasksCount,
-    getUnlockedAtIso: (m) => m.latestProgressIso,
+    getUnlockedAtIso: (m) => m.latestActivityIso,
   },
   {
     id: 'exercise-sprinter',
@@ -397,8 +409,8 @@ const BADGE_CATALOG: BadgeBlueprint[] = [
     points: 150,
     targetValue: 10,
     unitLabel: 'exercises',
-    getCurrentValue: (m) => m.totalExercisesCompleted,
-    getUnlockedAtIso: (m) => m.latestProgressIso,
+    getCurrentValue: (m) => m.verifiedGradedAttemptsCount,
+    getUnlockedAtIso: (m) => m.latestActivityIso,
   },
   {
     id: 'deep-scholar-10h',
@@ -412,115 +424,136 @@ const BADGE_CATALOG: BadgeBlueprint[] = [
     targetValue: 600,
     unitLabel: 'min logged',
     getCurrentValue: (m) => m.totalStudyMinutes,
-    getUnlockedAtIso: (m) => m.latestProgressIso,
+    getUnlockedAtIso: (m) => m.latestActivityIso,
   },
 ];
 
 export async function getStudentAchievements(
   uid: string,
-  rawTzOffsetMinutes?: number
+  rawTzOffsetMinutes?: number,
+  nowOverride?: Date
 ): Promise<StudentAchievementsPayload> {
   try {
+    const now = nowOverride ?? new Date();
     const tzOffsetMinutes = sanitizeTzOffsetMinutes(rawTzOffsetMinutes);
 
-    const [profileRows, trends30d, allProgressRows, allAttemptCountRows, completedTasksRows] =
-      await Promise.all([
-        db
-          .select({
-            studyStreakDays: studentProfiles.studyStreakDays,
-          })
-          .from(studentProfiles)
-          .where(eq(studentProfiles.profileUid, uid))
-          .limit(1),
-        getDailyStudyGoalTrends(uid, 30),
-        db
-          .select({
-            subjectId: studentProgress.subjectId,
-            examId: studentProgress.examId,
-            lessonId: studentProgress.lessonId,
-            studyMinutes: studentProgress.studyMinutes,
-            weakTopicTag: studentProgress.weakTopicTag,
-            lastAccessedAt: studentProgress.lastAccessedAt,
-            updatedAt: studentProgress.updatedAt,
-          })
-          .from(studentProgress)
-          .where(eq(studentProgress.profileUid, uid))
-          .orderBy(desc(studentProgress.updatedAt)),
-        db
-          .select({
-            total: count(),
-          })
-          .from(quizAttempts)
-          .where(eq(quizAttempts.profileUid, uid)),
-        db
-          .select({
-            category: dailyStudyTasks.category,
-            estimatedMinutes: dailyStudyTasks.estimatedMinutes,
-          })
-          .from(dailyStudyTasks)
-          .where(and(eq(dailyStudyTasks.profileUid, uid), eq(dailyStudyTasks.isCompleted, true))),
-      ]);
+    const [
+      trends30d,
+      allSubjects,
+      publishedExamRows,
+      examProgressRows,
+      verifiedAttemptCountRows,
+      completedTasksRows,
+    ] = await Promise.all([
+      getDailyStudyGoalTrends(uid, 30, now),
+      db
+        .select({
+          id: subjects.id,
+          code: subjects.code,
+          name: subjects.name,
+          arabicName: subjects.arabicName,
+          coefficient: subjects.coefficient,
+          colorToken: subjects.colorToken,
+        })
+        .from(subjects),
+      db
+        .select({ id: exams.id })
+        .from(exams)
+        .where(eq(exams.publicationStatus, 'PUBLISHED')),
+      db
+        .select({
+          examId: studentProgress.examId,
+          updatedAt: studentProgress.updatedAt,
+          lastAccessedAt: studentProgress.lastAccessedAt,
+        })
+        .from(studentProgress)
+        .where(eq(studentProgress.profileUid, uid))
+        .orderBy(desc(studentProgress.updatedAt)),
+      db
+        .select({ total: count() })
+        .from(quizAttempts)
+        .where(
+          and(
+            eq(quizAttempts.profileUid, uid),
+            inArray(quizAttempts.attemptType, [...VERIFIED_GRADED_ATTEMPT_TYPES])
+          )
+        ),
+      db
+        .select({
+          id: dailyStudyTasks.id,
+          category: dailyStudyTasks.category,
+        })
+        .from(dailyStudyTasks)
+        .where(and(eq(dailyStudyTasks.profileUid, uid), eq(dailyStudyTasks.isCompleted, true))),
+    ]);
 
-    const streakDays = Math.max(0, profileRows[0]?.studyStreakDays ?? 0);
+    const publishedExamIds = new Set(publishedExamRows.map((e) => e.id));
+
+    // Authoritative deduplicated activity stream (excludes subject aggregate caches & estimated AI time)
+    const allActivities = await loadUnifiedStudyActivitiesForUser(uid, {
+      untilDate: now,
+      subjectList: allSubjects,
+    });
+
+    const streaks = await getAccurateStreaksForUser(uid, {
+      goalType: trends30d.goalType,
+      targetMinutes: trends30d.dailyGoalMinutes,
+      targetExercises: trends30d.dailyGoalExercises,
+      now,
+      preloadedActivities: allActivities,
+    });
+
+    const dailyBuckets = aggregateActivitiesByUtcDate(allActivities);
+
     const goalsMetPoints = trends30d.points.filter((pt) => pt.goalReached);
     const goalsMetDatesDesc = goalsMetPoints.map((pt) => pt.shortLabel).reverse();
     const goalsMetIsoDesc = goalsMetPoints
       .map((pt) => `${pt.dateKey}T23:59:00.000Z`)
       .reverse();
 
-    let progressMinutesAllTime = 0;
+    let totalStudyMinutes = 0;
+    let totalExercisesCompleted = 0;
     let morningSessionsCount = 0;
     let latestMorningIso: string | null = null;
     let nightSessionsCount = 0;
     let latestNightIso: string | null = null;
     let weekendSessionsCount = 0;
     let latestWeekendIso: string | null = null;
-    let maxSingleRowMinutes = 0;
-    let latestMarathonRowIso: string | null = null;
-    let latestProgressIso: string | null = null;
+    let maxSingleEventMinutes = 0;
+    let latestMarathonEventIso: string | null = null;
+    let latestActivityIso: string | null = null;
     let latestSubjectIso: string | null = null;
-    let latestExamIso: string | null = null;
 
     const distinctSubjects = new Set<number>();
-    const distinctExams = new Set<number>();
 
-    for (const row of allProgressRows) {
-      if (row.weakTopicTag === DAILY_GOAL_CONFIG_TAG) continue;
+    for (const act of allActivities) {
+      totalStudyMinutes += act.durationMinutes;
+      totalExercisesCompleted += act.exerciseCountDelta;
 
-      const mins = Math.max(0, row.studyMinutes || 0);
-      progressMinutesAllTime += mins;
-
-      const eventTs = row.updatedAt ?? row.lastAccessedAt;
-      const eventIso = eventTs ? eventTs.toISOString() : null;
-      if (!latestProgressIso && eventIso) {
-        latestProgressIso = eventIso;
+      const eventIso = act.occurredAt.toISOString();
+      if (!latestActivityIso) {
+        latestActivityIso = eventIso;
       }
 
-      if (row.subjectId !== null) {
-        distinctSubjects.add(row.subjectId);
-        if (!latestSubjectIso && eventIso) {
+      const resolvedSubId =
+        act.subjectId ?? resolveCanonicalSubject(act.label, allSubjects)?.id ?? null;
+      if (resolvedSubId !== null && (act.durationMinutes > 0 || act.exerciseCountDelta > 0)) {
+        distinctSubjects.add(resolvedSubId);
+        if (!latestSubjectIso) {
           latestSubjectIso = eventIso;
         }
       }
 
-      if (row.examId !== null) {
-        distinctExams.add(row.examId);
-        if (!latestExamIso && eventIso) {
-          latestExamIso = eventIso;
+      if (act.durationMinutes > maxSingleEventMinutes) {
+        maxSingleEventMinutes = act.durationMinutes;
+        if (act.durationMinutes >= 60) {
+          latestMarathonEventIso = eventIso;
         }
       }
 
-      if (mins > maxSingleRowMinutes) {
-        maxSingleRowMinutes = mins;
-        if (mins >= 60 && eventIso) {
-          latestMarathonRowIso = eventIso;
-        }
-      }
-
-      const hasStudySignal =
-        mins > 0 || row.lessonId !== null || row.examId !== null || row.subjectId !== null;
-      if (hasStudySignal && eventTs) {
-        const local = getLocalClockInfo(eventTs, tzOffsetMinutes);
+      // Study-habit clock badges strictly require genuine recorded study duration > 0
+      if (act.durationMinutes > 0) {
+        const local = getLocalClockInfo(act.occurredAt, tzOffsetMinutes);
         if (local.hour >= 5 && local.hour < 10) {
           morningSessionsCount += 1;
           if (!latestMorningIso) latestMorningIso = eventIso;
@@ -536,39 +569,50 @@ export async function getStudentAchievements(
       }
     }
 
-    const bestDayInTrends = trends30d.points.reduce(
-      (best, pt) => (pt.minutesLogged > best.minutesLogged ? pt : best),
-      { dateKey: '', minutesLogged: 0 }
-    );
-    const maxSessionOrDayMinutes = Math.max(maxSingleRowMinutes, bestDayInTrends.minutesLogged);
+    // Peak single UTC calendar day across all-time deduplicated activity buckets
+    let bestDayMinutes = 0;
+    let bestDayKey = '';
+    for (const [dateKey, bucket] of dailyBuckets.entries()) {
+      if (bucket.actualMinutes > bestDayMinutes) {
+        bestDayMinutes = bucket.actualMinutes;
+        bestDayKey = dateKey;
+      }
+    }
+
+    // Marathon unlocks ONLY from a true >= 60 min single event OR >= 60 min in one UTC calendar day
+    const maxSessionOrDayMinutes = Math.max(maxSingleEventMinutes, bestDayMinutes);
     const latestMarathonIso =
-      latestMarathonRowIso ??
-      (bestDayInTrends.minutesLogged >= 60 && bestDayInTrends.dateKey
-        ? `${bestDayInTrends.dateKey}T20:00:00.000Z`
-        : null);
+      maxSessionOrDayMinutes >= 60
+        ? latestMarathonEventIso ?? (bestDayKey ? `${bestDayKey}T20:00:00.000Z` : latestActivityIso)
+        : null;
 
-    const taskMinutesAllTime = completedTasksRows.reduce(
-      (sum, t) => sum + Math.max(0, t.estimatedMinutes || 0),
-      0
-    );
-    const exerciseTasksCount = completedTasksRows.filter((t) => t.category === 'EXERCISE').length;
+    // Official published exams studied (excludes DRAFT / ARCHIVED exams)
+    const distinctPublishedExams = new Set<number>();
+    let latestExamIso: string | null = null;
+    for (const row of examProgressRows) {
+      if (row.examId !== null && publishedExamIds.has(row.examId)) {
+        distinctPublishedExams.add(row.examId);
+        if (!latestExamIso) {
+          const ts = row.updatedAt ?? row.lastAccessedAt;
+          if (ts) latestExamIso = ts.toISOString();
+        }
+      }
+    }
 
-    const totalStudyMinutes = Math.max(
-      trends30d.summary.totalMinutesLogged,
-      progressMinutesAllTime + taskMinutesAllTime
-    );
-    const totalExercisesCompleted = Math.max(
-      trends30d.summary.totalExercisesCompleted,
-      Number(allAttemptCountRows[0]?.total ?? 0) + exerciseTasksCount
+    const verifiedGradedAttemptsCount = Number(verifiedAttemptCountRows[0]?.total ?? 0);
+    const bestStreakAllTime = Math.max(
+      streaks.longestStreakDays,
+      trends30d.summary.bestStreakInPeriod
     );
 
     const metrics: StudentBadgeMetrics = {
-      streakDays,
-      bestStreak30d: trends30d.summary.bestStreakInPeriod,
+      streakDays: streaks.currentStreakDays,
+      bestStreakAllTime,
       goalsMet30d: trends30d.summary.daysGoalMet,
       goalsMetDatesDesc,
       goalsMetIsoDesc,
       totalStudyMinutes,
+      verifiedGradedAttemptsCount,
       totalExercisesCompleted,
       completedTasksCount: completedTasksRows.length,
       morningSessionsCount,
@@ -581,9 +625,9 @@ export async function getStudentAchievements(
       latestSubjectIso,
       weekendSessionsCount,
       latestWeekendIso,
-      distinctExamsStudiedCount: distinctExams.size,
+      distinctExamsStudiedCount: distinctPublishedExams.size,
       latestExamIso,
-      latestProgressIso,
+      latestActivityIso,
     };
 
     const badges: AchievementBadgeItem[] = BADGE_CATALOG.map((bp) => {
@@ -593,7 +637,7 @@ export async function getStudentAchievements(
         100,
         Math.round((currentValue / Math.max(1, bp.targetValue)) * 100)
       );
-      const unlockedAtIso = unlocked ? bp.getUnlockedAtIso?.(metrics) ?? latestProgressIso : null;
+      const unlockedAtIso = unlocked ? bp.getUnlockedAtIso?.(metrics) ?? latestActivityIso : null;
       const unlockedDateLabel = unlocked
         ? bp.getUnlockedDate?.(metrics) ?? formatShortUtcDateLabel(unlockedAtIso) ?? 'Earned'
         : null;
@@ -647,8 +691,8 @@ export async function getStudentAchievements(
           badges.length > 0 ? Math.round((unlockedBadges.length / badges.length) * 100) : 0,
         totalPoints,
         maxPoints,
-        currentStreakDays: streakDays,
-        bestStreakInPeriod: trends30d.summary.bestStreakInPeriod,
+        currentStreakDays: streaks.currentStreakDays,
+        bestStreakInPeriod: bestStreakAllTime,
         goalsMetLast30Days: trends30d.summary.daysGoalMet,
         totalMinutesLogged: totalStudyMinutes,
         totalExercisesCompleted,
@@ -657,7 +701,7 @@ export async function getStudentAchievements(
         recentBadges,
       },
       badges,
-      generatedAt: new Date().toISOString(),
+      generatedAt: now.toISOString(),
     };
   } catch (error) {
     console.error('Database error in getStudentAchievements:', error);

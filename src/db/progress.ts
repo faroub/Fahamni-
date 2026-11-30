@@ -1,48 +1,81 @@
-import { and, desc, eq, gte, inArray } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lte } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
-  aiConversations,
-  aiMessages,
+  courses,
+  exams,
+  lessons,
   quizAnswers,
   quizAttempts,
   studentProgress,
   subjects,
 } from './schema.ts';
 import { HydratedUserAccount } from './users.ts';
+import {
+  ANALYTICS_METRIC_FORMULAS,
+  DAILY_GOAL_CONFIG_TAG,
+  MANUAL_EXERCISE_TAG_PREFIX,
+  STUDY_SESSION_TAG_PREFIX,
+  VERIFIED_GRADED_ATTEMPT_TYPES,
+  addUtcDays,
+  aggregateActivitiesByUtcDate,
+  computeAccurateStreaks,
+  computeSubjectMasteryAndGrade,
+  getAccurateStreaksForUser,
+  getAlgerianWeekStartUtc,
+  getInclusiveUtcWindowStart,
+  getUtcDateKey,
+  loadEstimatedAiActivityForUser,
+  loadUnifiedStudyActivitiesForUser,
+  resolveCanonicalSubject,
+  round1,
+} from '../services/learningAnalyticsService.ts';
 
 export type AnalyticsTimeframe = 'week' | 'month' | 'term2' | 'year';
 
 const DAY_LABELS = [
-  { dow: 6, day: 'Sam', ar: 'السبت' },
-  { dow: 0, day: 'Dim', ar: 'الأحد' },
-  { dow: 1, day: 'Lun', ar: 'الاثنين' },
-  { dow: 2, day: 'Mar', ar: 'الثلاثاء' },
-  { dow: 3, day: 'Mer', ar: 'الأربعاء' },
-  { dow: 4, day: 'Jeu', ar: 'الخميس' },
-  { dow: 5, day: 'Ven', ar: 'الجمعة' },
+  { offset: 0, dow: 6, day: 'Sam', ar: 'السبت' },
+  { offset: 1, dow: 0, day: 'Dim', ar: 'الأحد' },
+  { offset: 2, dow: 1, day: 'Lun', ar: 'الاثنين' },
+  { offset: 3, dow: 2, day: 'Mar', ar: 'الثلاثاء' },
+  { offset: 4, dow: 3, day: 'Mer', ar: 'الأربعاء' },
+  { offset: 5, dow: 4, day: 'Jeu', ar: 'الخميس' },
+  { offset: 6, dow: 5, day: 'Ven', ar: 'الجمعة' },
 ];
 
-function getTimeframeStartDate(timeframe: AnalyticsTimeframe): Date {
-  const now = new Date();
-  const days =
-    timeframe === 'week' ? 7 : timeframe === 'month' ? 30 : timeframe === 'term2' ? 90 : 365;
-  return new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+function getTimeframeDays(timeframe: AnalyticsTimeframe): number {
+  return timeframe === 'week' ? 7 : timeframe === 'month' ? 30 : timeframe === 'term2' ? 90 : 365;
 }
 
 export async function getStudentProgressAnalytics(
   account: HydratedUserAccount,
-  timeframe: AnalyticsTimeframe = 'year'
+  timeframe: AnalyticsTimeframe = 'year',
+  nowOverride?: Date
 ) {
   try {
-    const startDate = getTimeframeStartDate(timeframe);
+    const now = nowOverride ?? new Date();
+    const days = getTimeframeDays(timeframe);
+    const startDate = getInclusiveUtcWindowStart(days, now);
+    const weekStartUtc = getAlgerianWeekStartUtc(now);
+    const weekEndUtc = new Date(addUtcDays(weekStartUtc, 7).getTime() - 1);
 
     const [
       allSubjects,
       progressRows,
-      attemptsRows,
-      aiConvRows,
+      periodAttempts,
+      allTimeAttempts,
+      publishedExamRows,
+      publishedLessonRows,
     ] = await Promise.all([
-      db.select().from(subjects),
+      db
+        .select({
+          id: subjects.id,
+          code: subjects.code,
+          name: subjects.name,
+          arabicName: subjects.arabicName,
+          coefficient: subjects.coefficient,
+          colorToken: subjects.colorToken,
+        })
+        .from(subjects),
       db
         .select()
         .from(studentProgress)
@@ -53,202 +86,312 @@ export async function getStudentProgressAnalytics(
         .where(
           and(
             eq(quizAttempts.profileUid, account.uid),
-            gte(quizAttempts.completedAt, startDate)
+            inArray(quizAttempts.attemptType, [...VERIFIED_GRADED_ATTEMPT_TYPES]),
+            gte(quizAttempts.completedAt, startDate),
+            lte(quizAttempts.completedAt, now)
           )
         )
         .orderBy(desc(quizAttempts.completedAt)),
       db
-        .select({ id: aiConversations.id })
-        .from(aiConversations)
-        .where(eq(aiConversations.profileUid, account.uid)),
+        .select({
+          id: quizAttempts.id,
+          attemptType: quizAttempts.attemptType,
+          score: quizAttempts.score,
+          maxScore: quizAttempts.maxScore,
+        })
+        .from(quizAttempts)
+        .where(
+          and(
+            eq(quizAttempts.profileUid, account.uid),
+            inArray(quizAttempts.attemptType, [...VERIFIED_GRADED_ATTEMPT_TYPES])
+          )
+        ),
+      db
+        .select({ id: exams.id })
+        .from(exams)
+        .where(eq(exams.publicationStatus, 'PUBLISHED')),
+      db
+        .select({ id: lessons.id, subjectId: courses.subjectId })
+        .from(lessons)
+        .innerJoin(courses, eq(lessons.courseId, courses.id))
+        .where(and(eq(lessons.isPublished, true), eq(courses.isPublished, true))),
     ]);
 
-    const attemptIds = attemptsRows.map((a) => a.id);
-    const convIds = aiConvRows.map((c) => c.id);
+    const publishedExamIds = new Set(publishedExamRows.map((e) => e.id));
+    const publishedLessonMap = new Map(publishedLessonRows.map((l) => [l.id, l.subjectId]));
 
-    const [answerRows, aiMsgRows] = await Promise.all([
-      attemptIds.length > 0
+    const periodAttemptIds = periodAttempts.map((a) => a.id);
+
+    const [
+      allTimeActivities,
+      periodAiActivity,
+      allTimeAiActivity,
+      answerRows,
+    ] = await Promise.all([
+      loadUnifiedStudyActivitiesForUser(account.uid, {
+        untilDate: now,
+        subjectList: allSubjects,
+      }),
+      loadEstimatedAiActivityForUser(account.uid, {
+        sinceDate: startDate,
+        untilDate: now,
+      }),
+      loadEstimatedAiActivityForUser(account.uid, { untilDate: now }),
+      periodAttemptIds.length > 0
         ? db
             .select()
             .from(quizAnswers)
-            .where(inArray(quizAnswers.attemptId, attemptIds))
-        : Promise.resolve([]),
-      convIds.length > 0
-        ? db
-            .select({ createdAt: aiMessages.createdAt, role: aiMessages.role })
-            .from(aiMessages)
-            .where(
-              and(
-                inArray(aiMessages.conversationId, convIds),
-                eq(aiMessages.role, 'assistant'),
-                gte(aiMessages.createdAt, startDate)
-              )
-            )
+            .where(inArray(quizAnswers.attemptId, periodAttemptIds))
         : Promise.resolve([]),
     ]);
 
-    // Total study minutes across progress records + quiz attempts + AI tutor interactions (~4 min/exchange)
-    const progressMinutes = progressRows
-      .filter((p) => p.lastAccessedAt >= startDate)
-      .reduce((sum, p) => sum + p.studyMinutes, 0);
-    const quizMinutes = Math.round(
-      attemptsRows.reduce((sum, a) => sum + a.durationSeconds, 0) / 60
-    );
-    const aiTutorMinutes = aiMsgRows.length * 4;
-    const totalStudyMinutes = progressMinutes + quizMinutes + aiTutorMinutes;
-    const totalStudyHours = Number((totalStudyMinutes / 60).toFixed(1));
+    const startDateKey = getUtcDateKey(startDate);
+    const nowDateKey = getUtcDateKey(now);
 
-    // Exercise & mock exam statistics
+    const periodActivities = allTimeActivities.filter(
+      (a) => a.activityDateUtc >= startDateKey && a.activityDateUtc <= nowDateKey
+    );
+
+    // Goal config for accurate streak calculation
+    const goalCfgRow = progressRows.find((p) => p.weakTopicTag === DAILY_GOAL_CONFIG_TAG);
+    const goalType: 'TIME' | 'EXERCISES' =
+      goalCfgRow?.dailyGoalType === 'EXERCISES' ? 'EXERCISES' : 'TIME';
+    const dailyGoalMinutes = Math.max(
+      15,
+      goalCfgRow?.dailyGoalTargetMinutes ?? account.studentProfile.dailyGoalMinutes ?? 90
+    );
+    const dailyGoalExercises = Math.max(1, goalCfgRow?.dailyGoalTargetExercises ?? 5);
+
+    const streaks = await getAccurateStreaksForUser(account.uid, {
+      goalType,
+      targetMinutes: dailyGoalMinutes,
+      targetExercises: dailyGoalExercises,
+      now,
+      preloadedActivities: allTimeActivities,
+    });
+
+    // Strict separation of Actual Recorded Study Time vs Estimated AI Interaction Time
+    const actualStudyMinutes = periodActivities.reduce((sum, a) => sum + a.durationMinutes, 0);
+    const actualStudyHours = round1(actualStudyMinutes / 60);
+    const estimatedAiMinutes = periodAiActivity.estimatedMinutes;
+    const estimatedAiHours = periodAiActivity.estimatedHours;
+    const combinedStudyMinutes = actualStudyMinutes + estimatedAiMinutes;
+    const combinedStudyHours = round1(combinedStudyMinutes / 60);
+
+    // Exercise & exam milestones (published content only)
     const totalExercisesSolved = answerRows.length;
     const totalCorrectAnswers = answerRows.filter((a) => a.isCorrect).length;
-    const mockAttempts = attemptsRows.filter((a) => a.attemptType === 'TIMED_MOCK');
-
-    const avgAttemptAccuracy =
-      attemptsRows.length > 0
-        ? Math.round(
-            attemptsRows.reduce((sum, a) => sum + a.accuracyPercent, 0) / attemptsRows.length
-          )
-        : 0;
-    const accuracyPercent =
-      totalExercisesSolved > 0
-        ? Math.round((totalCorrectAnswers / totalExercisesSolved) * 100)
-        : avgAttemptAccuracy;
 
     const examsMasteredCount = progressRows.filter(
-      (p) => p.examId !== null && p.status === 'MASTERED'
+      (p) => p.examId !== null && publishedExamIds.has(p.examId) && p.status === 'MASTERED'
     ).length;
-    const examsViewedCount = progressRows.filter((p) => p.examId !== null).length;
-    const lessonsCompletedCount = progressRows.filter(
-      (p) => p.lessonId !== null && (p.status === 'COMPLETED' || p.status === 'MASTERED')
+    const examsViewedCount = progressRows.filter(
+      (p) => p.examId !== null && publishedExamIds.has(p.examId)
     ).length;
 
-    // Predicted Grade (/20) computed from real performance if attempts exist, else baseline
-    const hasPerformanceData = attemptsRows.length > 0 || examsMasteredCount > 0;
-    const predictedGrade = hasPerformanceData
-      ? Number(
-          Math.min(
-            19.75,
-            Math.max(8.5, (accuracyPercent / 100) * 18.5 + Math.min(1.5, examsMasteredCount * 0.35))
-          ).toFixed(2)
-        )
-      : Number(Math.max(10, account.studentProfile.targetGrade - 1.5).toFixed(2));
-
-    // Weekly activity distribution across Algerian week (Sam -> Ven)
-    const dayTotals = new Map<number, { totalMins: number; scienceMins: number; physMins: number; otherMins: number }>();
-    for (const d of DAY_LABELS) {
-      dayTotals.set(d.dow, { totalMins: 0, scienceMins: 0, physMins: 0, otherMins: 0 });
+    // Published lessons completed per subject
+    const totalPublishedLessonsBySubject = new Map<number, number>();
+    for (const l of publishedLessonRows) {
+      if (l.subjectId !== null) {
+        totalPublishedLessonsBySubject.set(
+          l.subjectId,
+          (totalPublishedLessonsBySubject.get(l.subjectId) ?? 0) + 1
+        );
+      }
     }
 
-    for (const att of attemptsRows) {
-      const dow = new Date(att.completedAt).getDay();
-      const bucket = dayTotals.get(dow);
+    const completedLessonIdsBySubject = new Map<number, number>();
+    let lessonsCompletedCount = 0;
+    for (const p of progressRows) {
+      if (
+        p.lessonId !== null &&
+        publishedLessonMap.has(p.lessonId) &&
+        (p.status === 'COMPLETED' || p.status === 'MASTERED')
+      ) {
+        lessonsCompletedCount += 1;
+        const subId = p.subjectId ?? publishedLessonMap.get(p.lessonId) ?? null;
+        if (subId !== null) {
+          completedLessonIdsBySubject.set(subId, (completedLessonIdsBySubject.get(subId) ?? 0) + 1);
+        }
+      }
+    }
+
+    // Stored weak topic tags per subject (excluding synthetic session/config tags)
+    const subjectWeakTags = new Map<number, string>();
+    for (const p of progressRows) {
+      if (
+        p.subjectId !== null &&
+        p.weakTopicTag &&
+        p.weakTopicTag !== DAILY_GOAL_CONFIG_TAG &&
+        !p.weakTopicTag.startsWith(STUDY_SESSION_TAG_PREFIX) &&
+        !p.weakTopicTag.startsWith(MANUAL_EXERCISE_TAG_PREFIX)
+      ) {
+        if (!subjectWeakTags.has(p.subjectId)) {
+          subjectWeakTags.set(p.subjectId, p.weakTopicTag);
+        }
+      }
+    }
+
+    // Canonical point-weighted subject mastery, overall accuracy (including TIMED_MOCK),
+    // mock exam stats, and coefficient-weighted predicted grade (/20)
+    const {
+      subjectPerformance: computedSubjects,
+      gradeSummary,
+      mockExamStats,
+    } = computeSubjectMasteryAndGrade({
+      subjectsList: allSubjects,
+      verifiedAttempts: periodAttempts,
+      activities: periodActivities,
+      completedLessonIdsBySubject,
+      totalPublishedLessonsBySubject,
+      subjectWeakTags,
+      masteredPublishedExamsCount: examsMasteredCount,
+    });
+
+    // Current Algerian week (Saturday 00:00Z -> Friday 23:59Z) activity breakdown
+    const weekDateKeys = DAY_LABELS.map((d) => getUtcDateKey(addUtcDays(weekStartUtc, d.offset)));
+    const weekStartKey = weekDateKeys[0];
+    const weekEndKey = weekDateKeys[weekDateKeys.length - 1];
+
+    const subjectNameById = new Map(allSubjects.map((s) => [s.id, s.name]));
+    const weekDayMap = new Map<
+      string,
+      {
+        actualMins: number;
+        estimatedAiMins: number;
+        scienceMins: number;
+        physMins: number;
+        otherMins: number;
+      }
+    >();
+    for (const dk of weekDateKeys) {
+      weekDayMap.set(dk, {
+        actualMins: 0,
+        estimatedAiMins: 0,
+        scienceMins: 0,
+        physMins: 0,
+        otherMins: 0,
+      });
+    }
+
+    let currentWeekActualMinutes = 0;
+    for (const act of allTimeActivities) {
+      if (act.activityDateUtc < weekStartKey || act.activityDateUtc > weekEndKey) continue;
+      const bucket = weekDayMap.get(act.activityDateUtc);
       if (!bucket) continue;
-      const mins = Math.max(3, Math.round(att.durationSeconds / 60));
-      bucket.totalMins += mins;
-      const subj = att.subjectName.toLowerCase();
+      bucket.actualMins += act.durationMinutes;
+      currentWeekActualMinutes += act.durationMinutes;
+
+      const resolvedName =
+        (act.subjectId ? subjectNameById.get(act.subjectId) : null) ??
+        resolveCanonicalSubject(act.label, allSubjects)?.name ??
+        act.label;
+      const subj = (resolvedName || '').toLowerCase();
       if (subj.includes('phys') || subj.includes('chim')) {
-        bucket.physMins += mins;
-      } else if (subj.includes('math') || subj.includes('snv') || subj.includes('sci') || subj.includes('algo') || subj.includes('anal')) {
-        bucket.scienceMins += mins;
+        bucket.physMins += act.durationMinutes;
+      } else if (
+        subj.includes('math') ||
+        subj.includes('snv') ||
+        subj.includes('sci') ||
+        subj.includes('algo') ||
+        subj.includes('info')
+      ) {
+        bucket.scienceMins += act.durationMinutes;
       } else {
-        bucket.otherMins += mins;
+        bucket.otherMins += act.durationMinutes;
       }
     }
 
-    for (const m of aiMsgRows) {
-      const dow = new Date(m.createdAt).getDay();
-      const bucket = dayTotals.get(dow);
-      if (bucket) {
-        bucket.totalMins += 4;
-        bucket.scienceMins += 4;
-      }
+    let currentWeekEstimatedAiMinutes = 0;
+    for (const ev of allTimeAiActivity.events) {
+      if (ev.dateUtc < weekStartKey || ev.dateUtc > weekEndKey) continue;
+      const bucket = weekDayMap.get(ev.dateUtc);
+      if (!bucket) continue;
+      bucket.estimatedAiMins += ev.estimatedMinutes;
+      currentWeekEstimatedAiMinutes += ev.estimatedMinutes;
     }
 
     const maxDayMins = Math.max(
       30,
-      ...Array.from(dayTotals.values()).map((v) => v.totalMins)
+      ...Array.from(weekDayMap.values()).map((v) => v.actualMins)
     );
 
-    const weeklyBars = DAY_LABELS.map((d) => {
-      const b = dayTotals.get(d.dow)!;
-      const hours = Number((b.totalMins / 60).toFixed(1));
-      const heightPct = b.totalMins > 0 ? Math.max(14, Math.round((b.totalMins / maxDayMins) * 90)) : 8;
-      const denom = Math.max(1, b.totalMins);
+    const weeklyBars = DAY_LABELS.map((d, idx) => {
+      const dateKey = weekDateKeys[idx];
+      const b = weekDayMap.get(dateKey)!;
+      const hours = round1(b.actualMins / 60);
+      const heightPct =
+        b.actualMins > 0 ? Math.max(14, Math.round((b.actualMins / maxDayMins) * 90)) : 8;
+      const denom = Math.max(1, b.actualMins);
       return {
         day: d.day,
         ar: d.ar,
-        totalMinutes: b.totalMins,
+        dateKey,
+        totalMinutes: b.actualMins,
         totalHours: hours,
+        estimatedAiMinutes: b.estimatedAiMins,
         heightPct,
-        mathPct: b.totalMins > 0 ? Math.round((b.scienceMins / denom) * 100) : 100,
-        physPct: b.totalMins > 0 ? Math.round((b.physMins / denom) * 100) : 0,
-        langPct: b.totalMins > 0 ? Math.round((b.otherMins / denom) * 100) : 0,
+        mathPct: b.actualMins > 0 ? Math.round((b.scienceMins / denom) * 100) : 100,
+        physPct: b.actualMins > 0 ? Math.round((b.physMins / denom) * 100) : 0,
+        langPct: b.actualMins > 0 ? Math.round((b.otherMins / denom) * 100) : 0,
       };
     });
 
-    // Subject Performance Matrix from real DB subjects + attempts + progress
-    const subjectPerformance = allSubjects.slice(0, 7).map((sub) => {
-      const subAttempts = attemptsRows.filter(
-        (a) => a.subjectName.toLowerCase() === sub.name.toLowerCase()
-      );
-      const subProgress = progressRows.filter((p) => p.subjectId === sub.id);
+    // Include ALL subjects that have recorded activity, plus top remaining curriculum subjects (min 7)
+    const activeSubjects = computedSubjects.filter(
+      (s) => s.attemptsCount > 0 || s.studyMinutes > 0 || s.completedLessonsCount > 0
+    );
+    const inactiveSubjects = computedSubjects.filter(
+      (s) => !(s.attemptsCount > 0 || s.studyMinutes > 0 || s.completedLessonsCount > 0)
+    );
+    const displaySubjects = [
+      ...activeSubjects,
+      ...inactiveSubjects.slice(0, Math.max(0, 7 - activeSubjects.length)),
+    ];
 
-      const attemptAcc =
-        subAttempts.length > 0
-          ? Math.round(
-              subAttempts.reduce((s, a) => s + a.accuracyPercent, 0) / subAttempts.length
-            )
-          : null;
-      const progMastery =
-        subProgress.length > 0
-          ? Math.round(
-              subProgress.reduce((s, p) => s + p.masteryPercent, 0) / subProgress.length
-            )
-          : null;
-
-      const masteryPercent = attemptAcc ?? progMastery ?? 0;
-      const estimatedGrade =
-        masteryPercent > 0 ? Number(((masteryPercent / 100) * 20).toFixed(1)) : 0;
-
-      const weakTag =
-        subAttempts.find((a) => Array.isArray(a.weakTopicsJson) && a.weakTopicsJson.length > 0)
-          ?.weakTopicsJson[0] ||
-        subProgress.find((p) => p.weakTopicTag)?.weakTopicTag ||
-        (masteryPercent === 0 ? 'Aucune session enregistrée' : 'Progression régulière');
-
-      const status =
-        masteryPercent === 0
+    const subjectPerformance = displaySubjects.map((s) => {
+      const statusLabel =
+        s.masteryPercent === 0 && s.attemptsCount === 0 && s.completedLessonsCount === 0
           ? 'À démarrer'
-          : masteryPercent >= 80
+          : s.masteryPercent >= 80
             ? 'Excellence'
-            : masteryPercent < 60
+            : s.masteryPercent < 60
               ? 'Priorité IA'
               : 'En cours';
 
       return {
-        subjectId: sub.id,
-        subjectName: sub.name,
-        arabicName: sub.arabicName,
-        coeff: sub.coefficient,
-        attemptsCount: subAttempts.length,
-        masteryPercent,
-        estimatedGrade,
-        weakPoint: weakTag,
-        status,
+        subjectId: s.id,
+        subjectName: s.name,
+        arabicName: s.arabicName,
+        coeff: s.coeff,
+        attemptsCount: s.attemptsCount,
+        studyMinutes: s.studyMinutes,
+        masteryPercent: s.masteryPercent,
+        gradedAccuracyPercent: s.gradedAccuracyPercent,
+        lessonCompletionPercent: s.lessonCompletionPercent,
+        estimatedGrade: s.gradeOn20,
+        weakPoint:
+          s.weakTopic ||
+          (s.attemptsCount === 0 && s.completedLessonsCount === 0
+            ? 'Aucune session enregistrée'
+            : 'Progression régulière'),
+        status: statusLabel,
       };
     });
 
-    // Aggregate real weak topics
+    // Aggregate real weak topics from verified attempts in timeframe
     const weakMap = new Map<string, { topic: string; subject: string; misses: number }>();
-    for (const att of attemptsRows) {
+    for (const att of periodAttempts) {
       if (Array.isArray(att.weakTopicsJson)) {
+        const canonicalSubName =
+          resolveCanonicalSubject(att.subjectName, allSubjects)?.name ?? att.subjectName;
         for (const t of att.weakTopicsJson) {
           if (!t) continue;
           const prev = weakMap.get(t);
           if (prev) {
             prev.misses += 1;
           } else {
-            weakMap.set(t, { topic: t, subject: att.subjectName, misses: 1 });
+            weakMap.set(t, { topic: t, subject: canonicalSubName, misses: 1 });
           }
         }
       }
@@ -257,26 +400,33 @@ export async function getStudentProgressAnalytics(
       .sort((a, b) => b.misses - a.misses)
       .slice(0, 6);
 
-    // Achievements computed from real user DB milestones
+    // Time-invariant all-time inline achievements (never revoked by switching UI timeframe,
+    // and strictly excluding non-AI welcome greetings!)
+    const allTimeEarned = allTimeAttempts.reduce((sum, a) => sum + Math.max(0, a.score), 0);
+    const allTimeMax = allTimeAttempts.reduce((sum, a) => sum + Math.max(0, a.maxScore), 0);
+    const allTimeAccuracyPercent =
+      allTimeMax > 0 ? Math.round((allTimeEarned / allTimeMax) * 100) : 0;
+    const allTimeMocksCount = allTimeAttempts.filter((a) => a.attemptType === 'TIMED_MOCK').length;
+
     const achievements = [
       {
         id: 'first-practice',
         title: 'Premier Exercice Validé',
         description: 'Soumettre votre premier exercice au Centre de Pratique.',
-        unlocked: attemptsRows.length >= 1,
-        progressLabel: `${Math.min(1, attemptsRows.length)}/1`,
+        unlocked: allTimeAttempts.length >= 1,
+        progressLabel: `${Math.min(1, allTimeAttempts.length)}/1`,
       },
       {
         id: 'accuracy-ace',
         title: 'Précision ONEC ≥ 80%',
-        description: 'Atteindre au moins 80% de précision sur vos sessions.',
-        unlocked: attemptsRows.length >= 1 && accuracyPercent >= 80,
-        progressLabel: `${accuracyPercent}%`,
+        description: 'Atteindre au moins 80% de précision pondérée sur vos sessions vérifiées.',
+        unlocked: allTimeAttempts.length >= 1 && allTimeAccuracyPercent >= 80,
+        progressLabel: `${allTimeAccuracyPercent}%`,
       },
       {
         id: 'exam-explorer',
         title: 'Explorateur des Annales',
-        description: 'Consulter au moins 3 sujets officiels dans l’archive.',
+        description: 'Consulter au moins 3 sujets officiels publiés dans l’archive.',
         unlocked: examsViewedCount >= 3,
         progressLabel: `${Math.min(3, examsViewedCount)}/3`,
       },
@@ -284,20 +434,32 @@ export async function getStudentProgressAnalytics(
         id: 'mock-finisher',
         title: 'Candidat BAC Blanc',
         description: 'Compléter une simulation chronométrée officielle.',
-        unlocked: mockAttempts.length >= 1,
-        progressLabel: `${Math.min(1, mockAttempts.length)}/1`,
+        unlocked: allTimeMocksCount >= 1,
+        progressLabel: `${Math.min(1, allTimeMocksCount)}/1`,
       },
       {
         id: 'ai-scholar',
         title: 'Dialogue Pédagogique IA',
-        description: 'Réaliser au moins 3 échanges avec le Tuteur Gemini FAHAMNI.',
-        unlocked: aiMsgRows.length >= 3,
-        progressLabel: `${Math.min(3, aiMsgRows.length)}/3`,
+        description: 'Réaliser au moins 3 échanges réels avec le Tuteur Gemini FAHAMNI.',
+        unlocked: allTimeAiActivity.exchangeCount >= 3,
+        progressLabel: `${Math.min(3, allTimeAiActivity.exchangeCount)}/3`,
       },
     ];
 
+    // Keep unused import clean if needed
+    void aggregateActivitiesByUtcDate;
+    void computeAccurateStreaks;
+    void weekEndUtc;
+
     return {
       timeframe,
+      dateBoundary: {
+        timezone: 'UTC' as const,
+        timeframeStartUtc: startDateKey,
+        timeframeEndUtc: nowDateKey,
+        algerianWeekStartUtc: weekStartKey,
+        algerianWeekEndUtc: weekEndKey,
+      },
       student: {
         fullName: account.fullName,
         educationLevel: account.studentProfile.educationLevel,
@@ -305,31 +467,48 @@ export async function getStudentProgressAnalytics(
         wilaya: account.studentProfile.wilaya,
         lycee: account.studentProfile.lycee,
         targetGrade: account.studentProfile.targetGrade,
-        dailyGoalMinutes: account.studentProfile.dailyGoalMinutes,
-        studyStreakDays: account.studentProfile.studyStreakDays,
+        dailyGoalMinutes,
+        studyStreakDays: streaks.currentStreakDays,
+        longestStreakDays: streaks.longestStreakDays,
       },
       summary: {
-        totalStudyMinutes,
-        totalStudyHours,
-        studyStreakDays: account.studentProfile.studyStreakDays,
-        totalAttempts: attemptsRows.length,
+        actualStudyMinutes,
+        actualStudyHours,
+        estimatedAiMinutes,
+        estimatedAiHours,
+        combinedStudyMinutes,
+        combinedStudyHours,
+        // Primary totalStudyMinutes / totalStudyHours strictly report ACTUAL recorded study time
+        totalStudyMinutes: actualStudyMinutes,
+        totalStudyHours: actualStudyHours,
+        currentWeekActualMinutes,
+        currentWeekActualHours: round1(currentWeekActualMinutes / 60),
+        currentWeekEstimatedAiMinutes,
+        studyStreakDays: streaks.currentStreakDays,
+        longestStreakDays: streaks.longestStreakDays,
+        weeklyActiveDays: streaks.weeklyActiveDays,
+        weeklyGoalMetDays: streaks.weeklyGoalMetDays,
+        totalAttempts: periodAttempts.length,
         totalExercisesSolved,
         totalCorrectAnswers,
-        accuracyPercent,
-        mockExamsCompleted: mockAttempts.length,
+        accuracyPercent: gradeSummary.overallAccuracyPercent,
+        mockExamsCompleted: mockExamStats.completedCount,
+        mockExamStats,
         examsViewedCount,
         examsMasteredCount,
         lessonsCompletedCount,
-        aiExchangesCount: aiMsgRows.length,
-        predictedGrade,
-        hasPerformanceData,
+        aiExchangesCount: periodAiActivity.exchangeCount,
+        predictedGrade: gradeSummary.predictedGrade,
+        weightedAverage20: gradeSummary.weightedAverage20,
+        masteredExamsBonus: gradeSummary.masteredExamsBonus,
+        hasPerformanceData: gradeSummary.hasPerformanceData,
       },
       weeklyBars,
       subjectPerformance,
       weakTopics,
-      recentResults: attemptsRows.slice(0, 8).map((a) => ({
+      recentResults: periodAttempts.slice(0, 8).map((a) => ({
         id: a.id,
-        subjectName: a.subjectName,
+        subjectName: resolveCanonicalSubject(a.subjectName, allSubjects)?.name ?? a.subjectName,
         attemptType: a.attemptType,
         score: a.score,
         maxScore: a.maxScore,
@@ -338,6 +517,7 @@ export async function getStudentProgressAnalytics(
         completedAt: a.completedAt,
       })),
       achievements,
+      metricFormulas: ANALYTICS_METRIC_FORMULAS,
     };
   } catch (error) {
     console.error('Database error in getStudentProgressAnalytics:', error);

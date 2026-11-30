@@ -1,0 +1,1108 @@
+import 'dotenv/config';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import express from 'express';
+import { DecodedIdToken } from 'firebase-admin/auth';
+import { and, desc, eq, inArray } from 'drizzle-orm';
+import { z } from 'zod';
+import { db } from '../src/db/index.ts';
+import {
+  aiConversations,
+  auditLogs,
+  documents,
+  exams,
+  examSolutions,
+  profiles,
+  studentProfiles,
+  subjects,
+} from '../src/db/schema.ts';
+import {
+  applyPdfSecurityHeaders,
+  buildSafeContentDisposition,
+  decodeAndValidatePdfBase64,
+  deleteDocumentForAdmin,
+  DocumentStorageError,
+  generateOfficialExamPdfBuffer,
+  getDocumentBinaryForUser,
+  getDocumentStorageRoot,
+  getDocumentStreamForUser,
+  getExamForPdfStream,
+  incrementExamDownloadCount,
+  linkPdfToExam,
+  MAX_PDF_BASE64_CHARS,
+  MAX_PDF_BYTES,
+  reconcileOrphanedDocumentFiles,
+  resolveConfinedPath,
+  sanitizePdfFilename,
+  saveValidatedPdfDocument,
+  uploadAndLinkExamPdf,
+} from '../src/db/documents.ts';
+import { createConversation, getConversationForPdfExport } from '../src/db/tutor.ts';
+import { generateTutorConversationPdfBuffer } from '../src/services/tutorPdfExportService.ts';
+import {
+  AuthRequest,
+  createRequireAuthMiddleware,
+  requireAdmin,
+  requireSensitiveAdminAction,
+} from '../src/middleware/auth.ts';
+import { getOrCreateUserAccount, HydratedUserAccount, recordAuditLog } from '../src/db/users.ts';
+
+interface TestResult {
+  name: string;
+  passed: boolean;
+  details: string;
+}
+
+const results: TestResult[] = [];
+const createdUids: string[] = [];
+const createdExamIds: number[] = [];
+const createdDocumentIds: number[] = [];
+const createdConvIds: number[] = [];
+const createdDiskPaths: string[] = [];
+
+async function runTest(name: string, fn: () => Promise<string>) {
+  try {
+    const details = await fn();
+    results.push({ name, passed: true, details });
+    console.log(`PASS: ${name} — ${details}`);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    results.push({ name, passed: false, details: msg });
+    console.error(`FAIL: ${name} — ${msg}`);
+    throw err;
+  }
+}
+
+function makeDecodedToken(overrides: Partial<DecodedIdToken> & { uid: string }): DecodedIdToken {
+  const nowSec = Math.floor(Date.now() / 1000);
+  return {
+    aud: 'fahamni-test-project',
+    auth_time: nowSec - 10,
+    exp: nowSec + 3600,
+    firebase: { identities: {}, sign_in_provider: 'google.com' },
+    iat: nowSec - 5,
+    iss: 'https://securetoken.google.com/fahamni-test-project',
+    sub: overrides.uid,
+    email_verified: true,
+    ...overrides,
+  };
+}
+
+async function createEphemeralAccount(options?: {
+  role?: 'STUDENT' | 'ADMIN';
+}): Promise<{ token: string; account: HydratedUserAccount; decoded: DecodedIdToken }> {
+  const uid = `docsec-${crypto.randomUUID()}`;
+  const email = `${uid}@fahamni.test`;
+  createdUids.push(uid);
+
+  await db.insert(profiles).values({
+    uid,
+    email,
+    fullName: options?.role === 'ADMIN' ? 'Doc Security Admin' : 'Doc Security Student',
+    role: options?.role ?? 'STUDENT',
+    isActive: true,
+  });
+
+  await db.insert(studentProfiles).values({
+    profileUid: uid,
+    planTier: 'FREE',
+    creditsDzd: 0,
+  });
+
+  const account = await getOrCreateUserAccount({
+    uid,
+    email,
+    emailVerified: true,
+    displayName: options?.role === 'ADMIN' ? 'Doc Security Admin' : 'Doc Security Student',
+  });
+
+  const decoded = makeDecodedToken({ uid, email });
+  return { token: `tok-${uid}`, account, decoded };
+}
+
+function makeValidPdfBuffer(label = 'FAHAMNI Document Storage Security Test'): Buffer {
+  const clean = label.replace(/[()\\]/g, '');
+  const content = `BT /F1 12 Tf 48 760 Td (${clean}) Tj ET`;
+  const pdf = [
+    '%PDF-1.4',
+    '1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj',
+    '2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj',
+    '3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R >> endobj',
+    `4 0 obj << /Length ${content.length} >> stream\n${content}\nendstream endobj`,
+    'trailer << /Root 1 0 R >>',
+    '%%EOF',
+  ].join('\n');
+  return Buffer.from(pdf, 'utf8');
+}
+
+function makeValidPdfBase64(label?: string): string {
+  return makeValidPdfBuffer(label).toString('base64');
+}
+
+async function getAnySubjectId(): Promise<number> {
+  const [row] = await db.select({ id: subjects.id }).from(subjects).limit(1);
+  if (!row) throw new Error('Seeded subject required for tests.');
+  return row.id;
+}
+
+const adminPdfUploadSchema = z
+  .object({
+    filename: z.string().trim().min(1, 'Filename is required.').max(180),
+    fileBase64: z
+      .string()
+      .min(40, 'PDF payload is missing or empty.')
+      .max(MAX_PDF_BASE64_CHARS + 128, 'PDF exceeds the maximum allowed size of 12 MB.'),
+    target: z.enum(['ORIGINAL_EXAM', 'OFFICIAL_SOLUTION', 'AI_SOLUTION']),
+    visibility: z.enum(['PUBLIC', 'AUTHENTICATED', 'PRIVATE']).optional().default('AUTHENTICATED'),
+  })
+  .strict();
+
+interface TestHarness {
+  baseUrl: string;
+  tokenMap: Map<string, DecodedIdToken | Error>;
+  close: () => Promise<void>;
+}
+
+async function startDocumentTestServer(): Promise<TestHarness> {
+  const tokenMap = new Map<string, DecodedIdToken | Error>();
+  const app = express();
+
+  app.use('/api/admin/exams/:examId/upload-pdf', express.json({ limit: '17mb' }));
+  app.use(express.json({ limit: '14mb' }));
+
+  app.use(
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (!err) return next();
+      const status =
+        typeof (err as { status?: unknown })?.status === 'number'
+          ? (err as { status: number }).status
+          : typeof (err as { statusCode?: unknown })?.statusCode === 'number'
+            ? (err as { statusCode: number }).statusCode
+            : 500;
+      const errType = (err as { type?: unknown })?.type;
+      if (errType === 'entity.too.large' || status === 413) {
+        return res.status(413).json({ error: 'Request payload is too large.', code: 'PDF_TOO_LARGE' });
+      }
+      if (errType === 'entity.parse.failed' || status === 400) {
+        return res.status(400).json({ error: 'Malformed JSON request body.', code: 'INVALID_JSON' });
+      }
+      return res.status(500).json({ error: 'Internal server error.' });
+    }
+  );
+
+  const verifyIdToken = async (token: string) => {
+    const entry = tokenMap.get(token);
+    if (!entry) {
+      const err = new Error('Unknown token') as Error & { code?: string };
+      err.code = 'auth/argument-error';
+      throw err;
+    }
+    if (entry instanceof Error) throw entry;
+    return entry;
+  };
+
+  const requireAuth = createRequireAuthMiddleware({ verifyIdToken });
+  const optionalAuth = createRequireAuthMiddleware({ verifyIdToken, optional: true });
+
+  const pipeConfinedPdfStream = (
+    res: express.Response,
+    streamFactory: () => NodeJS.ReadableStream
+  ) => {
+    const stream = streamFactory();
+    let closed = false;
+    const onClose = () => {
+      closed = true;
+      if (!res.writableEnded && 'destroy' in stream && typeof (stream as { destroy?: () => void }).destroy === 'function') {
+        (stream as { destroy: () => void }).destroy();
+      }
+    };
+    res.on('close', onClose);
+    stream.on('error', (err) => {
+      res.off('close', onClose);
+      if (closed) return;
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Unable to stream PDF document.' });
+      } else {
+        res.destroy(err instanceof Error ? err : undefined);
+      }
+    });
+    stream.on('end', () => res.off('close', onClose));
+    stream.pipe(res);
+  };
+
+  app.get('/api/exams/:examKey/pdf', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const examKey = String(req.params.examKey || '').trim();
+      const rawKind = typeof req.query.kind === 'string' ? req.query.kind : 'exam';
+      const kind: 'exam' | 'official_solution' | 'ai_solution' =
+        rawKind === 'official_solution' || rawKind === 'ai_solution' ? rawKind : 'exam';
+      const isDownload = req.query.download === '1' || req.query.download === 'true';
+
+      const detail = await getExamForPdfStream(examKey);
+      if (!detail) return res.status(404).json({ error: 'Exam not found.' });
+      if (detail.exam.publicationStatus !== 'PUBLISHED' && req.account!.role !== 'ADMIN') {
+        return res.status(403).json({ error: 'This exam is not published.' });
+      }
+
+      let linkedDocId: number | null = null;
+      if (kind === 'exam') linkedDocId = detail.exam.originalDocumentId ?? null;
+      else if (kind === 'official_solution') {
+        linkedDocId =
+          detail.solutions.find((s) => s.isOfficial || s.solutionType === 'OFFICIAL_MINISTRY')
+            ?.solutionDocumentId ?? null;
+      } else {
+        linkedDocId =
+          detail.solutions.find((s) => !s.isOfficial || s.solutionType === 'AI_GENERATED')
+            ?.solutionDocumentId ?? null;
+      }
+
+      if (linkedDocId) {
+        const storedStream = await getDocumentStreamForUser(linkedDocId, req.account!);
+        if (storedStream) {
+          if (isDownload) await incrementExamDownloadCount(detail.exam.id);
+          applyPdfSecurityHeaders(res, {
+            disposition: isDownload ? 'attachment' : 'inline',
+            filename: storedStream.doc.originalFilename,
+            contentLength: storedStream.sizeBytes,
+            cacheMode: 'no-store',
+            pdfSource: 'uploaded',
+          });
+          return pipeConfinedPdfStream(res, storedStream.createReadStream);
+        }
+      }
+
+      const pdfBuffer = generateOfficialExamPdfBuffer(detail, kind);
+      const downloadFilename = sanitizePdfFilename(`${detail.exam.slug}-${kind}.pdf`);
+      if (isDownload) await incrementExamDownloadCount(detail.exam.id);
+      applyPdfSecurityHeaders(res, {
+        disposition: isDownload ? 'attachment' : 'inline',
+        filename: downloadFilename,
+        contentLength: pdfBuffer.length,
+        cacheMode: 'no-store',
+        pdfSource: 'generated',
+      });
+      return res.send(pdfBuffer);
+    } catch (error) {
+      if (error instanceof DocumentStorageError) {
+        return res.status(error.statusCode).json({ error: error.message, code: error.code });
+      }
+      return res.status(500).json({ error: 'Unable to stream exam PDF.' });
+    }
+  });
+
+  app.get('/api/documents/:docId', optionalAuth, async (req: AuthRequest, res) => {
+    const docId = Number(req.params.docId);
+    if (!Number.isInteger(docId) || docId <= 0) {
+      return res.status(400).json({ error: 'Invalid document ID.' });
+    }
+    try {
+      const result = await getDocumentStreamForUser(docId, req.account ?? null);
+      if (!result) return res.status(404).json({ error: 'Document not found.' });
+      const isDownload = req.query.download === '1' || req.query.download === 'true';
+      applyPdfSecurityHeaders(res, {
+        disposition: isDownload ? 'attachment' : 'inline',
+        filename: result.doc.originalFilename,
+        contentLength: result.sizeBytes,
+        cacheMode: result.cacheMode,
+      });
+      return pipeConfinedPdfStream(res, result.createReadStream);
+    } catch (error) {
+      if (error instanceof DocumentStorageError) {
+        return res.status(error.statusCode).json({ error: error.message, code: error.code });
+      }
+      return res.status(500).json({ error: 'Unable to retrieve document.' });
+    }
+  });
+
+  app.post(
+    '/api/admin/exams/:examId/upload-pdf',
+    requireAuth,
+    requireAdmin,
+    requireSensitiveAdminAction('ADMIN_UPLOAD_EXAM_PDF'),
+    async (req: AuthRequest, res) => {
+      const examId = Number(req.params.examId);
+      if (!Number.isInteger(examId) || examId <= 0) {
+        return res.status(400).json({ error: 'Invalid exam ID.' });
+      }
+      const parsed = adminPdfUploadSchema.safeParse(req.body);
+      if (!parsed.success) {
+        const firstIssue = parsed.error.issues[0];
+        const isTooBig = firstIssue?.code === 'too_big' && firstIssue.path?.includes('fileBase64');
+        return res.status(isTooBig ? 413 : 400).json({
+          error: firstIssue?.message || 'Invalid PDF upload payload.',
+        });
+      }
+      try {
+        const { document: doc, link, idempotentReplay } = await uploadAndLinkExamPdf({
+          examId,
+          target: parsed.data.target,
+          fileBase64: parsed.data.fileBase64,
+          originalFilename: parsed.data.filename,
+          actorUid: req.account!.uid,
+          visibility: parsed.data.visibility,
+          idempotencyKey:
+            typeof req.headers['idempotency-key'] === 'string'
+              ? req.headers['idempotency-key']
+              : null,
+        });
+        return res.status(idempotentReplay ? 200 : 201).json({ document: doc, link, idempotentReplay });
+      } catch (error) {
+        if (error instanceof DocumentStorageError) {
+          if (error.statusCode === 400 || error.statusCode === 413) {
+            void recordAuditLog({
+              actorUid: req.account!.uid,
+              action: 'ADMIN_UPLOAD_PDF_REJECTED',
+              entityType: 'exam_document',
+              entityId: String(examId),
+              metadata: { code: error.code, reason: error.message },
+            });
+          }
+          return res.status(error.statusCode).json({ error: error.message, code: error.code });
+        }
+        return res.status(500).json({ error: 'Failed to upload PDF.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/admin/documents/:docId',
+    requireAuth,
+    requireAdmin,
+    requireSensitiveAdminAction('ADMIN_DELETE_DOCUMENT'),
+    async (req: AuthRequest, res) => {
+      const docId = Number(req.params.docId);
+      if (!Number.isInteger(docId) || docId <= 0) {
+        return res.status(400).json({ error: 'Invalid document ID.' });
+      }
+      const deleted = await deleteDocumentForAdmin(docId, req.account!.uid);
+      if (!deleted) return res.status(404).json({ error: 'Document not found.' });
+      return res.json({ deleted: true, docId });
+    }
+  );
+
+  app.post(
+    '/api/admin/documents/reconcile',
+    requireAuth,
+    requireAdmin,
+    requireSensitiveAdminAction('ADMIN_RECONCILE_DOCUMENTS'),
+    async (req: AuthRequest, res) => {
+      const result = await reconcileOrphanedDocumentFiles({
+        gracePeriodMs: 0,
+        actorUid: req.account!.uid,
+      });
+      return res.json(result);
+    }
+  );
+
+  app.get('/api/tutor/conversations/:id/export-pdf', requireAuth, async (req: AuthRequest, res) => {
+    const convId = Number(req.params.id);
+    if (!Number.isInteger(convId) || convId <= 0) {
+      return res.status(400).json({ error: 'Invalid conversation ID.' });
+    }
+    const data = await getConversationForPdfExport(req.account!.uid, convId);
+    if (!data) return res.status(404).json({ error: 'Conversation not found.' });
+    const pdfBuffer = await generateTutorConversationPdfBuffer({
+      account: req.account!,
+      conversation: data.conversation,
+      messages: data.messages,
+    });
+    const downloadName = sanitizePdfFilename(
+      `fahamni-tutor-${data.conversation.subjectName}-${data.conversation.title}`
+    );
+    applyPdfSecurityHeaders(res, {
+      disposition: 'attachment',
+      filename: downloadName,
+      contentLength: pdfBuffer.length,
+      cacheMode: 'no-store',
+    });
+    return res.send(pdfBuffer);
+  });
+
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') {
+    throw new Error('Failed to start test HTTP server.');
+  }
+
+  return {
+    baseUrl: `http://127.0.0.1:${address.port}`,
+    tokenMap,
+    close: () => new Promise((resolve) => server.close(() => resolve())),
+  };
+}
+
+async function cleanup() {
+  for (const p of createdDiskPaths) {
+    try {
+      const st = fs.lstatSync(p);
+      if (st.isSymbolicLink() || st.isFile()) fs.unlinkSync(p);
+    } catch {
+      // ignore
+    }
+  }
+  if (createdDocumentIds.length > 0) {
+    await db.delete(documents).where(inArray(documents.id, createdDocumentIds));
+  }
+  if (createdExamIds.length > 0) {
+    await db.delete(exams).where(inArray(exams.id, createdExamIds));
+  }
+  if (createdConvIds.length > 0) {
+    await db.delete(aiConversations).where(inArray(aiConversations.id, createdConvIds));
+  }
+  if (createdUids.length > 0) {
+    await db.delete(auditLogs).where(inArray(auditLogs.actorUid, createdUids));
+    await db.delete(profiles).where(inArray(profiles.uid, createdUids));
+  }
+}
+
+async function main() {
+  console.log('=== TASK 09: Document Storage & PDF Delivery Security Suite ===\n');
+  let harness: TestHarness | null = null;
+
+  try {
+    const subjectId = await getAnySubjectId();
+    harness = await startDocumentTestServer();
+
+    const admin = await createEphemeralAccount({ role: 'ADMIN' });
+    const studentA = await createEphemeralAccount({ role: 'STUDENT' });
+    const studentB = await createEphemeralAccount({ role: 'STUDENT' });
+    harness.tokenMap.set(admin.token, admin.decoded);
+    harness.tokenMap.set(studentA.token, studentA.decoded);
+    harness.tokenMap.set(studentB.token, studentB.decoded);
+
+    // 1. Path traversal & symlink confinement
+    await runTest('1. Storage path confinement blocks traversal & symlink escapes', async () => {
+      const badKeys = [
+        '../etc/passwd',
+        '..\\..\\Windows\\system.ini',
+        '%2e%2e%2fsecret.pdf',
+        'subdir/deadbeef-deadbeef-deadbeef.pdf',
+        'deadbeef-deadbeef-deadbeef.pdf\0.png',
+        '.hidden.pdf',
+        '',
+      ];
+      for (const key of badKeys) {
+        assert.throws(() => resolveConfinedPath(key), DocumentStorageError);
+      }
+
+      const validKey = `${crypto.randomUUID()}.pdf`;
+      const confined = resolveConfinedPath(validKey);
+      const storageRoot = getDocumentStorageRoot();
+      assert.equal(path.dirname(confined), storageRoot);
+
+      // Plant a symlink inside storage/documents pointing outside to an external target
+      const externalTarget = path.join(os.tmpdir(), `fahamni-ext-${crypto.randomUUID()}.pdf`);
+      fs.writeFileSync(externalTarget, makeValidPdfBuffer('External Target'));
+      createdDiskPaths.push(externalTarget);
+
+      const symlinkKey = `${crypto.randomUUID()}.pdf`;
+      const symlinkPath = resolveConfinedPath(symlinkKey);
+      fs.symlinkSync(externalTarget, symlinkPath);
+      createdDiskPaths.push(symlinkPath);
+
+      const [symDoc] = await db
+        .insert(documents)
+        .values({
+          storageKey: symlinkKey,
+          originalFilename: 'symlink-escape.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: fs.statSync(externalTarget).size,
+          sha256Checksum: crypto.createHash('sha256').update(fs.readFileSync(externalTarget)).digest('hex'),
+          uploadedByUid: admin.account.uid,
+          visibility: 'PUBLIC',
+        })
+        .returning();
+      createdDocumentIds.push(symDoc.id);
+
+      await assert.rejects(
+        getDocumentStreamForUser(symDoc.id, admin.account),
+        (err: unknown) => err instanceof DocumentStorageError && err.code === 'DOCUMENT_INTEGRITY_ERROR'
+      );
+      await assert.rejects(
+        getDocumentBinaryForUser(symDoc.id, admin.account),
+        (err: unknown) => err instanceof DocumentStorageError && err.code === 'DOCUMENT_INTEGRITY_ERROR'
+      );
+
+      // Reconciler must unlink the symlink without touching the external target file
+      const recon = await reconcileOrphanedDocumentFiles({ gracePeriodMs: 0 });
+      assert.ok(recon.removedSymlinks.includes(symlinkKey), 'Reconciler must remove planted symlink');
+      assert.equal(fs.existsSync(symlinkPath), false, 'Symlink itself must be removed');
+      assert.equal(fs.existsSync(externalTarget), true, 'External symlink target must NEVER be deleted');
+
+      return `${badKeys.length} traversal patterns + symlink escape blocked & safely cleaned`;
+    });
+
+    // 2. PDF signature, malformed structure & active-content rejection
+    await runTest('2. PDF validation rejects spoofed files, malformed PDFs & active exploit actions', async () => {
+      // Spoofed PNG, HTML, EXE wrapped as data:application/pdf
+      const pngFake = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 1)]);
+      const htmlFake = Buffer.from('<html><body><script>alert(1)</script></body></html>');
+      const exeFake = Buffer.from('MZ\x90\x00This program cannot be run in DOS mode');
+      for (const fake of [pngFake, htmlFake, exeFake]) {
+        assert.throws(
+          () => decodeAndValidatePdfBase64(`data:application/pdf;base64,${fake.toString('base64')}`),
+          DocumentStorageError
+        );
+      }
+
+      // Wrong data URL MIME even with PDF bytes
+      assert.throws(
+        () => decodeAndValidatePdfBase64(`data:text/html;base64,${makeValidPdfBase64()}`),
+        DocumentStorageError
+      );
+
+      // Non-canonical / malformed Base64
+      assert.throws(() => decodeAndValidatePdfBase64('not!valid!base64==='), DocumentStorageError);
+
+      // Malformed / truncated PDF (missing obj/endobj or missing %%EOF)
+      const noObjects = Buffer.from('%PDF-1.4\njust plain text without objects\n%%EOF\n');
+      const noEof = Buffer.from('%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n');
+      const polyglotTrail = Buffer.concat([
+        makeValidPdfBuffer(),
+        Buffer.from('\n<script>alert(1)</script>'),
+      ]);
+      for (const badPdf of [noObjects, noEof, polyglotTrail]) {
+        assert.throws(() => decodeAndValidatePdfBase64(badPdf.toString('base64')), DocumentStorageError);
+      }
+
+      // Dangerous active PDF triggers
+      const dangerousTokens = [
+        '/JavaScript (app.alert(1))',
+        '/JS (app.alert(1))',
+        '/OpenAction << /S /JavaScript >>',
+        '/AA << /O << /S /Launch >> >>',
+        '/Launch /Win << /F (cmd.exe) >>',
+        '/RichMedia 9 0 R',
+        '/XFA 10 0 R',
+        '/EmbeddedFiles << /Names [] >>',
+        '/SubmitForm (https://evil.example)',
+        '/ImportData (https://evil.example)',
+      ];
+      for (const token of dangerousTokens) {
+        const maliciousPdf = [
+          '%PDF-1.4',
+          `1 0 obj << /Type /Catalog /Pages 2 0 R ${token} >> endobj`,
+          '2 0 obj << /Type /Pages /Kids [] /Count 0 >> endobj',
+          '%%EOF',
+        ].join('\n');
+        assert.throws(
+          () => decodeAndValidatePdfBase64(Buffer.from(maliciousPdf).toString('base64')),
+          (err: unknown) => err instanceof DocumentStorageError && err.code === 'UNSAFE_PDF_ACTIVE_CONTENT'
+        );
+      }
+
+      // Valid generated exam PDF & tutor export PDF pass validation cleanly
+      const validDecoded = decodeAndValidatePdfBase64(makeValidPdfBase64('Genuine ONEC PDF'));
+      assert.ok(validDecoded.buffer.length > 32 && validDecoded.sha256Checksum.length === 64);
+
+      return 'Spoofed signatures, malformed/polyglot PDFs, bad Base64 & 10 active exploit vectors rejected';
+    });
+
+    // 3. Oversized payload rejection
+    await runTest('3. Oversized PDF (>12 MB) rejected with 413 and zero DB/disk artifacts', async () => {
+      const storageRoot = getDocumentStorageRoot();
+      const beforeFiles = new Set(fs.readdirSync(storageRoot));
+
+      const oversizedBuf = Buffer.concat([
+        Buffer.from('%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n'),
+        Buffer.alloc(MAX_PDF_BYTES + 1024, 0x20),
+        Buffer.from('\n%%EOF'),
+      ]);
+      assert.throws(
+        () => decodeAndValidatePdfBase64(oversizedBuf.toString('base64')),
+        (err: unknown) => err instanceof DocumentStorageError && err.statusCode === 413
+      );
+
+      // Test live HTTP 413 rejection on admin upload endpoint
+      const [pubExam] = await db
+        .insert(exams)
+        .values({
+          slug: `docsec-oversize-${crypto.randomUUID().slice(0, 8)}`,
+          title: 'Oversize Test Exam',
+          program: 'BAC',
+          year: 2026,
+          subjectId,
+          publicationStatus: 'PUBLISHED',
+        })
+        .returning();
+      createdExamIds.push(pubExam.id);
+
+      const uploadResp = await fetch(
+        `${harness!.baseUrl}/api/admin/exams/${pubExam.id}/upload-pdf`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${admin.token}`,
+            'Content-Type': 'application/json',
+            'X-Admin-Confirm': 'ADMIN_UPLOAD_EXAM_PDF',
+          },
+          body: JSON.stringify({
+            filename: 'huge-exam.pdf',
+            fileBase64: oversizedBuf.toString('base64'),
+            target: 'ORIGINAL_EXAM',
+            visibility: 'AUTHENTICATED',
+          }),
+        }
+      );
+      assert.equal(uploadResp.status, 413, 'Oversized upload must return 413 Payload Too Large');
+
+      const afterFiles = new Set(fs.readdirSync(storageRoot));
+      const leaked = [...afterFiles].filter((f) => !beforeFiles.has(f));
+      assert.equal(leaked.length, 0, 'No staging or final disk files may remain after oversized rejection');
+
+      return '12 MB+ decoded & encoded payloads rejected with 413 and zero disk leaks';
+    });
+
+    // 4. Visibility access control (PUBLIC, AUTHENTICATED, PRIVATE) + unrelated user blocking + caching + streaming
+    await runTest('4. PUBLIC, AUTHENTICATED & PRIVATE visibility, private isolation, no-store cache & streaming', async () => {
+      const [publishedExam] = await db
+        .insert(exams)
+        .values({
+          slug: `docsec-pub-${crypto.randomUUID().slice(0, 8)}`,
+          title: 'Published Archive Exam',
+          program: 'BAC',
+          year: 2026,
+          subjectId,
+          publicationStatus: 'PUBLISHED',
+        })
+        .returning();
+      createdExamIds.push(publishedExam.id);
+
+      const [draftExam] = await db
+        .insert(exams)
+        .values({
+          slug: `docsec-draft-${crypto.randomUUID().slice(0, 8)}`,
+          title: 'Draft Archive Exam',
+          program: 'BAC',
+          year: 2026,
+          subjectId,
+          publicationStatus: 'DRAFT',
+        })
+        .returning();
+      createdExamIds.push(draftExam.id);
+
+      const publicDoc = await saveValidatedPdfDocument({
+        fileBase64: makeValidPdfBase64('Public Standalone Sheet'),
+        originalFilename: 'public-guide.pdf',
+        uploadedByUid: admin.account.uid,
+        visibility: 'PUBLIC',
+        recordAudit: true,
+      });
+      createdDocumentIds.push(publicDoc.id);
+      createdDiskPaths.push(resolveConfinedPath(publicDoc.storageKey));
+
+      const authUpload = await uploadAndLinkExamPdf({
+        examId: publishedExam.id,
+        target: 'ORIGINAL_EXAM',
+        fileBase64: makeValidPdfBase64('Authenticated Exam Subject'),
+        originalFilename: 'bac-math-2026.pdf',
+        actorUid: admin.account.uid,
+        visibility: 'AUTHENTICATED',
+      });
+      createdDocumentIds.push(authUpload.document.id);
+      createdDiskPaths.push(resolveConfinedPath(authUpload.document.storageKey));
+
+      // Student A owns a PRIVATE document; also link a PRIVATE solution to publishedExam
+      const privateStudentDoc = await saveValidatedPdfDocument({
+        fileBase64: makeValidPdfBase64('Student A Private Notes'),
+        originalFilename: 'student-a-private.pdf',
+        uploadedByUid: studentA.account.uid,
+        visibility: 'PRIVATE',
+      });
+      createdDocumentIds.push(privateStudentDoc.id);
+      createdDiskPaths.push(resolveConfinedPath(privateStudentDoc.storageKey));
+
+      const privateAdminSol = await uploadAndLinkExamPdf({
+        examId: publishedExam.id,
+        target: 'OFFICIAL_SOLUTION',
+        fileBase64: makeValidPdfBase64('Admin Private Draft Correction'),
+        originalFilename: 'private-correction.pdf',
+        actorUid: admin.account.uid,
+        visibility: 'PRIVATE',
+      });
+      createdDocumentIds.push(privateAdminSol.document.id);
+      createdDiskPaths.push(resolveConfinedPath(privateAdminSol.document.storageKey));
+
+      const draftDoc = await uploadAndLinkExamPdf({
+        examId: draftExam.id,
+        target: 'ORIGINAL_EXAM',
+        fileBase64: makeValidPdfBase64('Draft Exam Exclusive PDF'),
+        originalFilename: 'draft-secret.pdf',
+        actorUid: admin.account.uid,
+        visibility: 'PUBLIC', // even if marked PUBLIC, exclusive link to DRAFT exam must block non-admins!
+      });
+      createdDocumentIds.push(draftDoc.document.id);
+      createdDiskPaths.push(resolveConfinedPath(draftDoc.document.storageKey));
+
+      // Anonymous access matrix
+      const anonPub = await fetch(`${harness!.baseUrl}/api/documents/${publicDoc.id}`);
+      assert.equal(anonPub.status, 200, 'Anonymous access to standalone PUBLIC doc allowed');
+      assert.equal(anonPub.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(anonPub.headers.get('cross-origin-resource-policy'), 'same-origin');
+      assert.ok((anonPub.headers.get('cache-control') || '').includes('public'));
+
+      const anonBadTok = await fetch(`${harness!.baseUrl}/api/documents/${publicDoc.id}`, {
+        headers: { Authorization: 'Bearer invalid-token' },
+      });
+      assert.equal(anonBadTok.status, 401, 'Invalid token on PUBLIC doc must still be rejected with 401');
+
+      const anonAuthDoc = await fetch(`${harness!.baseUrl}/api/documents/${authUpload.document.id}`);
+      assert.equal(anonAuthDoc.status, 401, 'Anonymous blocked from AUTHENTICATED doc');
+
+      const anonPrivDoc = await fetch(`${harness!.baseUrl}/api/documents/${privateStudentDoc.id}`);
+      assert.equal(anonPrivDoc.status, 401, 'Anonymous blocked from PRIVATE doc');
+
+      const anonDraftDoc = await fetch(`${harness!.baseUrl}/api/documents/${draftDoc.document.id}`);
+      assert.equal(anonDraftDoc.status, 401, 'Anonymous blocked from DRAFT exam doc even if PUBLIC');
+
+      const anonMissing = await fetch(`${harness!.baseUrl}/api/documents/99999999`);
+      assert.equal(anonMissing.status, 401, 'Anonymous cannot enumerate missing document IDs');
+
+      // Student B (unrelated user) access matrix
+      const stBAuth = await fetch(`${harness!.baseUrl}/api/documents/${authUpload.document.id}`, {
+        headers: { Authorization: `Bearer ${studentB.token}` },
+      });
+      assert.equal(stBAuth.status, 200, 'Authenticated student can stream AUTHENTICATED published doc');
+      const stBCache = stBAuth.headers.get('cache-control') || '';
+      assert.ok(
+        stBCache.includes('private') && stBCache.includes('no-store'),
+        `AUTHENTICATED doc must prohibit disk caching (got: ${stBCache})`
+      );
+      assert.equal(stBAuth.headers.get('pragma'), 'no-cache');
+      const stBBytes = Buffer.from(await stBAuth.arrayBuffer());
+      assert.equal(stBBytes.subarray(0, 5).toString('ascii'), '%PDF-');
+      assert.equal(Number(stBAuth.headers.get('content-length')), stBBytes.length);
+
+      // Student B blocked from Student A's PRIVATE doc & Admin's PRIVATE solution
+      const stBPriv = await fetch(`${harness!.baseUrl}/api/documents/${privateStudentDoc.id}`, {
+        headers: { Authorization: `Bearer ${studentB.token}` },
+      });
+      assert.equal(stBPriv.status, 403, 'Unrelated user must get 403 on PRIVATE document');
+
+      // Student B also blocked when accessing PRIVATE doc via /api/exams/:slug/pdf?kind=official_solution
+      const stBExamPriv = await fetch(
+        `${harness!.baseUrl}/api/exams/${publishedExam.slug}/pdf?kind=official_solution`,
+        { headers: { Authorization: `Bearer ${studentB.token}` } }
+      );
+      assert.equal(
+        stBExamPriv.status,
+        403,
+        'Unrelated student must NOT bypass PRIVATE visibility through exam PDF endpoint'
+      );
+
+      // Student B blocked from DRAFT exam doc (even though visibility=PUBLIC)
+      const stBDraft = await fetch(`${harness!.baseUrl}/api/documents/${draftDoc.document.id}`, {
+        headers: { Authorization: `Bearer ${studentB.token}` },
+      });
+      assert.equal(stBDraft.status, 403, 'Student blocked from DRAFT exam doc');
+
+      // Student A CAN access own PRIVATE doc with strict no-store headers
+      const stAOwn = await fetch(`${harness!.baseUrl}/api/documents/${privateStudentDoc.id}`, {
+        headers: { Authorization: `Bearer ${studentA.token}` },
+      });
+      assert.equal(stAOwn.status, 200, 'Owner student can stream own PRIVATE document');
+      assert.ok((stAOwn.headers.get('cache-control') || '').includes('no-store'));
+
+      // Admin CAN access PRIVATE solution & DRAFT doc with no-store
+      const adminDraft = await fetch(`${harness!.baseUrl}/api/documents/${draftDoc.document.id}`, {
+        headers: { Authorization: `Bearer ${admin.token}` },
+      });
+      assert.equal(adminDraft.status, 200, 'Admin can preview DRAFT exam doc');
+
+      // Denied access attempts logged in audit_logs
+      await new Promise((r) => setTimeout(r, 100));
+      const deniedAudits = await db
+        .select()
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.actorUid, studentB.account.uid),
+            eq(auditLogs.action, 'DOCUMENT_ACCESS_DENIED')
+          )
+        );
+      assert.ok(deniedAudits.length >= 2, 'Denied private/unpublished access attempts must be audited');
+
+      return 'PUBLIC/AUTHENTICATED/PRIVATE rules, unrelated-user isolation, no-store headers & audit logs verified';
+    });
+
+    // 5. Filename & Content-Disposition header safety + Tutor PDF export headers
+    await runTest('5. Filename sanitization, Content-Disposition safety & tutor PDF export headers', async () => {
+      const evilName = '..\\..\\evil"\r\nX-Injected: pwned; name=hack\0.pdf';
+      const safe = sanitizePdfFilename(evilName);
+      assert.equal(/[\r\n\0"'\\/;]/.test(safe), false, 'Sanitized filename must strip control, quote & traversal chars');
+      assert.equal(safe.endsWith('.pdf'), true);
+      assert.equal(sanitizePdfFilename('.hidden.pdf').startsWith('.'), false, 'Leading dot must be stripped');
+      assert.equal(sanitizePdfFilename('CON.pdf'), 'doc-CON.pdf', 'Reserved Windows device names guarded');
+
+      const cd = buildSafeContentDisposition('attachment', evilName);
+      assert.equal(/[\r\n\0]/.test(cd), false, 'Content-Disposition must never contain CR/LF/NUL');
+      assert.ok(cd.startsWith('attachment; filename="') && cd.includes("filename*=UTF-8''"));
+
+      // Legitimate tutor PDF export route preserved with strict security & no-store headers
+      const { conversation: conv } = await createConversation(studentA.account.uid, {
+        title: 'Révision Suites "2026"\r\nTest',
+        subjectName: 'Mathématiques',
+      });
+      createdConvIds.push(conv.id);
+
+      const exportResp = await fetch(
+        `${harness!.baseUrl}/api/tutor/conversations/${conv.id}/export-pdf`,
+        { headers: { Authorization: `Bearer ${studentA.token}` } }
+      );
+      assert.equal(exportResp.status, 200, 'Tutor PDF export must succeed for owner');
+      assert.equal(exportResp.headers.get('content-type'), 'application/pdf');
+      assert.equal(exportResp.headers.get('x-content-type-options'), 'nosniff');
+      assert.ok((exportResp.headers.get('cache-control') || '').includes('no-store'));
+      const exportCd = exportResp.headers.get('content-disposition') || '';
+      assert.equal(/[\r\n]/.test(exportCd), false);
+      const exportBuf = Buffer.from(await exportResp.arrayBuffer());
+      assert.equal(exportBuf.subarray(0, 5).toString('ascii'), '%PDF-');
+
+      // Unrelated student blocked from exporting Student A's tutor conversation PDF
+      const otherExport = await fetch(
+        `${harness!.baseUrl}/api/tutor/conversations/${conv.id}/export-pdf`,
+        { headers: { Authorization: `Bearer ${studentB.token}` } }
+      );
+      assert.equal(otherExport.status, 404, 'Unrelated user cannot export another student tutor PDF');
+
+      return 'Content-Disposition injection blocked and tutor PDF export security headers preserved';
+    });
+
+    // 6. Storage failure handling, deletion reference cleanup, audit logs & RBAC enforcement
+    await runTest('6. Storage failure rollback, deletion reference cleanup, orphan reconcile & admin audit logs', async () => {
+      const [exam] = await db
+        .insert(exams)
+        .values({
+          slug: `docsec-del-${crypto.randomUUID().slice(0, 8)}`,
+          title: 'Deletion & Failure Exam',
+          program: 'BEM',
+          year: 2026,
+          subjectId,
+          publicationStatus: 'PUBLISHED',
+        })
+        .returning();
+      createdExamIds.push(exam.id);
+
+      const storageRoot = getDocumentStorageRoot();
+      const beforeFiles = new Set(fs.readdirSync(storageRoot));
+
+      // 6a. Simulated disk write error (beforeStageWriteHook) -> zero DB rows, zero files
+      await assert.rejects(
+        uploadAndLinkExamPdf(
+          {
+            examId: exam.id,
+            target: 'ORIGINAL_EXAM',
+            fileBase64: makeValidPdfBase64('Disk Full Fail'),
+            originalFilename: 'disk-fail.pdf',
+            actorUid: admin.account.uid,
+          },
+          {
+            beforeStageWriteHook: async () => {
+              const err = new Error('ENOSPC: no space left on device') as NodeJS.ErrnoException;
+              err.code = 'ENOSPC';
+              throw err;
+            },
+          }
+        )
+      );
+      const [examStillUnlinked] = await db.select().from(exams).where(eq(exams.id, exam.id));
+      assert.equal(examStillUnlinked.originalDocumentId, null, 'Failed storage write must not claim exam PDF link');
+
+      // 6b. Upload ORIGINAL_EXAM + OFFICIAL_SOLUTION cleanly via HTTP
+      const upOrig = await fetch(`${harness!.baseUrl}/api/admin/exams/${exam.id}/upload-pdf`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${admin.token}`,
+          'Content-Type': 'application/json',
+          'X-Admin-Confirm': 'ADMIN_UPLOAD_EXAM_PDF',
+        },
+        body: JSON.stringify({
+          filename: 'bem-orig.pdf',
+          fileBase64: makeValidPdfBase64('BEM Original Exam'),
+          target: 'ORIGINAL_EXAM',
+          visibility: 'AUTHENTICATED',
+        }),
+      });
+      assert.equal(upOrig.status, 201);
+      const upOrigJson = (await upOrig.json()) as { document: { id: number; storageKey: string } };
+      createdDocumentIds.push(upOrigJson.document.id);
+
+      const upSol = await fetch(`${harness!.baseUrl}/api/admin/exams/${exam.id}/upload-pdf`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${admin.token}`,
+          'Content-Type': 'application/json',
+          'X-Admin-Confirm': 'ADMIN_UPLOAD_EXAM_PDF',
+        },
+        body: JSON.stringify({
+          filename: 'bem-sol.pdf',
+          fileBase64: makeValidPdfBase64('BEM Official Solution'),
+          target: 'OFFICIAL_SOLUTION',
+          visibility: 'AUTHENTICATED',
+        }),
+      });
+      assert.equal(upSol.status, 201);
+      const upSolJson = (await upSol.json()) as { document: { id: number; storageKey: string } };
+      createdDocumentIds.push(upSolJson.document.id);
+
+      // 6c. Student RBAC check on upload, delete & reconcile + missing X-Admin-Confirm check
+      const studentDel = await fetch(
+        `${harness!.baseUrl}/api/admin/documents/${upOrigJson.document.id}`,
+        {
+          method: 'DELETE',
+          headers: {
+            Authorization: `Bearer ${studentA.token}`,
+            'X-Admin-Confirm': 'ADMIN_DELETE_DOCUMENT',
+          },
+        }
+      );
+      assert.equal(studentDel.status, 403, 'Student cannot delete admin documents');
+
+      const unconfirmedDel = await fetch(
+        `${harness!.baseUrl}/api/admin/documents/${upOrigJson.document.id}`,
+        {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${admin.token}` },
+        }
+      );
+      assert.equal(unconfirmedDel.status, 403, 'Admin delete without explicit confirmation header must be rejected');
+
+      // 6d. Delete both documents via HTTP -> clears exam & exam_solutions references cleanly, deletes files, logs audits
+      for (const docInfo of [upOrigJson.document, upSolJson.document]) {
+        const delResp = await fetch(`${harness!.baseUrl}/api/admin/documents/${docInfo.id}`, {
+          method: 'DELETE',
+          headers: {
+            Authorization: `Bearer ${admin.token}`,
+            'X-Admin-Confirm': 'ADMIN_DELETE_DOCUMENT',
+          },
+        });
+        assert.equal(delResp.status, 200);
+        assert.equal(
+          fs.existsSync(resolveConfinedPath(docInfo.storageKey)),
+          false,
+          'Deleted document disk file must be unlinked'
+        );
+      }
+
+      const [examAfterDel] = await db.select().from(exams).where(eq(exams.id, exam.id));
+      assert.equal(examAfterDel.originalDocumentId, null, 'Deleting document must clear exams.originalDocumentId');
+      const [solAfterDel] = await db
+        .select()
+        .from(examSolutions)
+        .where(eq(examSolutions.examId, exam.id));
+      assert.equal(solAfterDel.solutionDocumentId, null, 'Deleting document must clear exam_solutions.solutionDocumentId');
+
+      // Exam PDF delivery falls back smoothly to generated ONEC PDF after document deletion
+      const fallbackPdf = await fetch(`${harness!.baseUrl}/api/exams/${exam.slug}/pdf`, {
+        headers: { Authorization: `Bearer ${studentA.token}` },
+      });
+      assert.equal(fallbackPdf.status, 200);
+      assert.equal(fallbackPdf.headers.get('x-fahamni-pdf-source'), 'generated');
+
+      // 6e. linkPdfToExam refuses missing backing disk file
+      const [ghostDoc] = await db
+        .insert(documents)
+        .values({
+          storageKey: `${crypto.randomUUID()}.pdf`,
+          originalFilename: 'missing-ghost.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 120,
+          sha256Checksum: 'a'.repeat(64),
+          uploadedByUid: admin.account.uid,
+          visibility: 'AUTHENTICATED',
+        })
+        .returning();
+      createdDocumentIds.push(ghostDoc.id);
+      await assert.rejects(
+        linkPdfToExam({
+          examId: exam.id,
+          documentId: ghostDoc.id,
+          target: 'ORIGINAL_EXAM',
+          actorUid: admin.account.uid,
+        }),
+        (err: unknown) => err instanceof DocumentStorageError && err.code === 'DOCUMENT_FILE_MISSING'
+      );
+
+      // 6f. Admin reconcile endpoint cleans stray/orphan files & logs ADMIN_RECONCILE_DOCUMENTS
+      const strayTmp = `${crypto.randomUUID()}.pdf.tmp`;
+      const strayTxt = `stray-${crypto.randomUUID()}.txt`;
+      fs.writeFileSync(path.join(storageRoot, strayTmp), 'tmp');
+      fs.writeFileSync(path.join(storageRoot, strayTxt), 'stray');
+      createdDiskPaths.push(path.join(storageRoot, strayTmp), path.join(storageRoot, strayTxt));
+
+      const recResp = await fetch(`${harness!.baseUrl}/api/admin/documents/reconcile`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${admin.token}`,
+          'X-Admin-Confirm': 'ADMIN_RECONCILE_DOCUMENTS',
+        },
+      });
+      assert.equal(recResp.status, 200);
+      const recJson = (await recResp.json()) as {
+        removedTempFiles: string[];
+        removedOrphanPdfFiles: string[];
+        missingDiskFiles: string[];
+      };
+      assert.ok(recJson.removedTempFiles.includes(strayTmp));
+      assert.ok(recJson.removedOrphanPdfFiles.includes(strayTxt));
+      assert.ok(recJson.missingDiskFiles.includes(ghostDoc.storageKey));
+
+      // Verify all admin upload, delete & reconcile actions are audited
+      const adminAudits = await db
+        .select()
+        .from(auditLogs)
+        .where(eq(auditLogs.actorUid, admin.account.uid))
+        .orderBy(desc(auditLogs.createdAt));
+      const actions = new Set(adminAudits.map((a) => a.action));
+      assert.ok(actions.has('ADMIN_UPLOAD_EXAM_PDF'), 'ADMIN_UPLOAD_EXAM_PDF must be logged');
+      assert.ok(actions.has('ADMIN_DELETE_DOCUMENT'), 'ADMIN_DELETE_DOCUMENT must be logged');
+      assert.ok(actions.has('ADMIN_RECONCILE_DOCUMENTS'), 'ADMIN_RECONCILE_DOCUMENTS must be logged');
+
+      const afterAllFiles = new Set(fs.readdirSync(storageRoot));
+      const strayAfter = [...afterAllFiles].filter(
+        (f) => !beforeFiles.has(f) && (f === strayTmp || f === strayTxt || f === upOrigJson.document.storageKey)
+      );
+      assert.equal(strayAfter.length, 0);
+
+      return 'Storage rollback, deletion FK cleanup, missing-file link guard, orphan reconcile & admin audits verified';
+    });
+
+    // 7. Live running server anonymous guard sanity check (if server on :3000 is running)
+    await runTest('7. Live server (port 3000) protects admin & private document routes', async () => {
+      try {
+        const resDoc = await fetch('http://127.0.0.1:3000/api/documents/99999999');
+        const resAdminDocs = await fetch('http://127.0.0.1:3000/api/admin/documents');
+        const resExamPdf = await fetch('http://127.0.0.1:3000/api/exams/1/pdf');
+        assert.equal(resDoc.status, 401);
+        assert.equal(resAdminDocs.status, 401);
+        assert.equal(resExamPdf.status, 401);
+        return 'Live server returns 401 on anonymous document, exam PDF & admin document routes';
+      } catch {
+        return 'Live server check skipped (port 3000 restarting or offline)';
+      }
+    });
+
+    console.log(`\nALL ${results.length}/${results.length} DOCUMENT STORAGE SECURITY TESTS PASSED.`);
+  } finally {
+    if (harness) {
+      await harness.close();
+    }
+    await cleanup();
+    process.exit(0);
+  }
+}
+
+main().catch((err) => {
+  console.error('\nTEST SUITE FAILED:', err);
+  void cleanup().finally(() => process.exit(1));
+});

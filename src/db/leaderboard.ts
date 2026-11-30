@@ -1,13 +1,21 @@
-import { and, eq, gte } from 'drizzle-orm';
+import { and, eq, gte, inArray, lte } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
-  dailyStudyTasks,
+  dailyGoalMilestones,
   profiles,
   quizAttempts,
   studentProfiles,
   studentProgress,
 } from './schema.ts';
-import { DAILY_GOAL_CONFIG_TAG } from './dashboard.ts';
+import {
+  DAILY_GOAL_CONFIG_TAG,
+  VERIFIED_GRADED_ATTEMPT_TYPES,
+  aggregateActivitiesByUtcDate,
+  computeAccurateStreaks,
+  getIsoWeekStartUtc,
+  loadUnifiedStudyActivitiesBatch,
+  round1,
+} from '../services/learningAnalyticsService.ts';
 
 export type LeaderboardScope = 'ALL' | 'LEVEL';
 export type LeaderboardSortBy = 'OVERALL' | 'HOURS' | 'QUIZZES';
@@ -40,15 +48,6 @@ export interface WeeklyLeaderboardPayload {
   generatedAt: string;
 }
 
-function getCurrentWeekStartUtc(): Date {
-  const now = new Date();
-  const day = now.getUTCDay(); // 0 = Sun, 1 = Mon, ...
-  const diffToMonday = day === 0 ? 6 : day - 1;
-  return new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - diffToMonday, 0, 0, 0, 0)
-  );
-}
-
 function formatWeekLabel(start: Date): string {
   const end = new Date(start.getTime() + 6 * 24 * 60 * 60 * 1000);
   const fmt = (d: Date) =>
@@ -70,20 +69,84 @@ function getInitials(fullName: string): string {
   return `${parts[0].charAt(0)}${parts[parts.length - 1].charAt(0)}`.toUpperCase();
 }
 
+async function computeBatchLiveStreaks(
+  students: Array<{ uid: string; dailyGoalMinutes: number }>,
+  now: Date
+): Promise<Map<string, number>> {
+  const result = new Map<string, number>();
+  const uids = students.map((s) => s.uid);
+  if (uids.length === 0) return result;
+
+  const [allActivitiesMap, allMilestones, goalConfigs] = await Promise.all([
+    loadUnifiedStudyActivitiesBatch(uids, { untilDate: now }),
+    db
+      .select({
+        profileUid: dailyGoalMilestones.profileUid,
+        milestoneDateUtc: dailyGoalMilestones.milestoneDateUtc,
+        streakAfter: dailyGoalMilestones.streakAfter,
+      })
+      .from(dailyGoalMilestones)
+      .where(inArray(dailyGoalMilestones.profileUid, uids)),
+    db
+      .select({
+        profileUid: studentProgress.profileUid,
+        dailyGoalType: studentProgress.dailyGoalType,
+        dailyGoalTargetMinutes: studentProgress.dailyGoalTargetMinutes,
+        dailyGoalTargetExercises: studentProgress.dailyGoalTargetExercises,
+      })
+      .from(studentProgress)
+      .where(
+        and(
+          inArray(studentProgress.profileUid, uids),
+          eq(studentProgress.weakTopicTag, DAILY_GOAL_CONFIG_TAG)
+        )
+      ),
+  ]);
+
+  const milestonesByUid = new Map<
+    string,
+    Array<{ milestoneDateUtc: string; streakAfter: number }>
+  >();
+  for (const m of allMilestones) {
+    const arr = milestonesByUid.get(m.profileUid) ?? [];
+    arr.push({ milestoneDateUtc: m.milestoneDateUtc, streakAfter: m.streakAfter });
+    milestonesByUid.set(m.profileUid, arr);
+  }
+
+  const configByUid = new Map(goalConfigs.map((c) => [c.profileUid, c]));
+
+  for (const s of students) {
+    const cfg = configByUid.get(s.uid);
+    const activities = allActivitiesMap.get(s.uid) ?? [];
+    const streaks = computeAccurateStreaks({
+      dailyBuckets: aggregateActivitiesByUtcDate(activities),
+      goalType: cfg?.dailyGoalType === 'EXERCISES' ? 'EXERCISES' : 'TIME',
+      targetMinutes: Math.max(15, cfg?.dailyGoalTargetMinutes ?? s.dailyGoalMinutes ?? 90),
+      targetExercises: Math.max(1, cfg?.dailyGoalTargetExercises ?? 5),
+      milestones: milestonesByUid.get(s.uid) ?? [],
+      now,
+    });
+    result.set(s.uid, streaks.currentStreakDays);
+  }
+
+  return result;
+}
+
 export async function getWeeklyTopStudentsLeaderboard(params: {
   uid: string;
   scope?: LeaderboardScope;
   sortBy?: LeaderboardSortBy;
+  now?: Date;
 }): Promise<WeeklyLeaderboardPayload> {
   const scope: LeaderboardScope = params.scope === 'LEVEL' ? 'LEVEL' : 'ALL';
   const sortBy: LeaderboardSortBy =
     params.sortBy === 'HOURS' || params.sortBy === 'QUIZZES' ? params.sortBy : 'OVERALL';
 
-  const weekStart = getCurrentWeekStartUtc();
-  const weekStartKey = weekStart.toISOString().slice(0, 10);
+  const now = params.now ?? new Date();
+  const weekStart = getIsoWeekStartUtc(now);
 
   try {
-    const [studentRows, weekAttempts, weekProgress, weekTasks] = await Promise.all([
+    const [studentRows, weekAttempts] = await Promise.all([
       db
         .select({
           uid: profiles.uid,
@@ -91,7 +154,7 @@ export async function getWeeklyTopStudentsLeaderboard(params: {
           educationLevel: studentProfiles.educationLevel,
           branch: studentProfiles.branch,
           wilaya: studentProfiles.wilaya,
-          studyStreakDays: studentProfiles.studyStreakDays,
+          dailyGoalMinutes: studentProfiles.dailyGoalMinutes,
         })
         .from(profiles)
         .innerJoin(studentProfiles, eq(profiles.uid, studentProfiles.profileUid))
@@ -99,29 +162,16 @@ export async function getWeeklyTopStudentsLeaderboard(params: {
       db
         .select({
           profileUid: quizAttempts.profileUid,
-          accuracyPercent: quizAttempts.accuracyPercent,
-          durationSeconds: quizAttempts.durationSeconds,
+          score: quizAttempts.score,
+          maxScore: quizAttempts.maxScore,
         })
         .from(quizAttempts)
-        .where(gte(quizAttempts.completedAt, weekStart)),
-      db
-        .select({
-          profileUid: studentProgress.profileUid,
-          studyMinutes: studentProgress.studyMinutes,
-          weakTopicTag: studentProgress.weakTopicTag,
-          lessonId: studentProgress.lessonId,
-          examId: studentProgress.examId,
-        })
-        .from(studentProgress)
-        .where(gte(studentProgress.updatedAt, weekStart)),
-      db
-        .select({
-          profileUid: dailyStudyTasks.profileUid,
-          estimatedMinutes: dailyStudyTasks.estimatedMinutes,
-        })
-        .from(dailyStudyTasks)
         .where(
-          and(gte(dailyStudyTasks.taskDate, weekStartKey), eq(dailyStudyTasks.isCompleted, true))
+          and(
+            inArray(quizAttempts.attemptType, [...VERIFIED_GRADED_ATTEMPT_TYPES]),
+            gte(quizAttempts.completedAt, weekStart),
+            lte(quizAttempts.completedAt, now)
+          )
         ),
     ]);
 
@@ -133,52 +183,47 @@ export async function getWeeklyTopStudentsLeaderboard(params: {
         ? studentRows.filter((r) => r.educationLevel === userLevel)
         : studentRows;
 
-    const metricsByUid = new Map<
+    const scopedUids = scopedStudents.map((s) => s.uid);
+
+    const [weekActivitiesMap, liveStreaksMap] = await Promise.all([
+      loadUnifiedStudyActivitiesBatch(scopedUids, { sinceDate: weekStart, untilDate: now }),
+      computeBatchLiveStreaks(
+        scopedStudents.map((s) => ({ uid: s.uid, dailyGoalMinutes: s.dailyGoalMinutes })),
+        now
+      ),
+    ]);
+
+    const quizMetricsByUid = new Map<
       string,
-      { minutes: number; quizzesCount: number; accuracySum: number }
+      { quizzesCount: number; earnedPoints: number; maxPoints: number }
     >();
 
     for (const s of scopedStudents) {
-      metricsByUid.set(s.uid, { minutes: 0, quizzesCount: 0, accuracySum: 0 });
+      quizMetricsByUid.set(s.uid, { quizzesCount: 0, earnedPoints: 0, maxPoints: 0 });
     }
 
     for (const att of weekAttempts) {
-      const m = metricsByUid.get(att.profileUid);
+      const m = quizMetricsByUid.get(att.profileUid);
       if (!m) continue;
-      m.minutes += Math.max(1, Math.round((att.durationSeconds || 60) / 60));
       m.quizzesCount += 1;
-      m.accuracySum += Math.max(0, Math.min(100, att.accuracyPercent || 0));
-    }
-
-    for (const row of weekProgress) {
-      if (row.weakTopicTag === DAILY_GOAL_CONFIG_TAG) continue;
-      const mins = Math.max(0, row.studyMinutes || 0);
-      if (mins <= 0) continue;
-      if (
-        row.lessonId === null &&
-        row.examId === null &&
-        !row.weakTopicTag.startsWith('STUDY_SESSION:')
-      ) {
-        continue;
-      }
-      const m = metricsByUid.get(row.profileUid);
-      if (!m) continue;
-      m.minutes += mins;
-    }
-
-    for (const task of weekTasks) {
-      const m = metricsByUid.get(task.profileUid);
-      if (!m) continue;
-      m.minutes += Math.max(1, task.estimatedMinutes || 15);
+      m.earnedPoints += Math.max(0, att.score || 0);
+      m.maxPoints += Math.max(0, att.maxScore || 0);
     }
 
     const unsorted = scopedStudents.map((s) => {
-      const m = metricsByUid.get(s.uid) ?? { minutes: 0, quizzesCount: 0, accuracySum: 0 };
+      const activities = weekActivitiesMap.get(s.uid) ?? [];
+      const weeklyMinutes = activities.reduce((sum, a) => sum + a.durationMinutes, 0);
+      const qm = quizMetricsByUid.get(s.uid) ?? {
+        quizzesCount: 0,
+        earnedPoints: 0,
+        maxPoints: 0,
+      };
       const avgAcc =
-        m.quizzesCount > 0 ? Math.round(m.accuracySum / m.quizzesCount) : 0;
-      const weeklyHours = Number((m.minutes / 60).toFixed(1));
-      // Transparent composite score: 2 pts per study minute + quiz accuracy bonus per completed quiz
-      const scorePoints = Math.round(m.minutes * 2 + m.quizzesCount * avgAcc);
+        qm.maxPoints > 0
+          ? Math.max(0, Math.min(100, Math.round((qm.earnedPoints / qm.maxPoints) * 100)))
+          : 0;
+      const weeklyHours = round1(weeklyMinutes / 60);
+      const scorePoints = Math.round(weeklyMinutes * 2 + qm.quizzesCount * avgAcc);
       const isCurrentUser = s.uid === params.uid;
 
       return {
@@ -188,10 +233,10 @@ export async function getWeeklyTopStudentsLeaderboard(params: {
         educationLevel: s.educationLevel,
         branch: s.branch,
         wilaya: s.wilaya,
-        streakDays: Math.max(0, s.studyStreakDays || 0),
-        weeklyStudyMinutes: m.minutes,
+        streakDays: liveStreaksMap.get(s.uid) ?? 0,
+        weeklyStudyMinutes: weeklyMinutes,
         weeklyStudyHours: weeklyHours,
-        weeklyQuizzesCount: m.quizzesCount,
+        weeklyQuizzesCount: qm.quizzesCount,
         weeklyAvgAccuracyPercent: avgAcc,
         weeklyScorePoints: scorePoints,
       };
@@ -240,7 +285,7 @@ export async function getWeeklyTopStudentsLeaderboard(params: {
       totalParticipants: ranked.length,
       topEntries,
       currentUserEntry,
-      generatedAt: new Date().toISOString(),
+      generatedAt: now.toISOString(),
     };
   } catch (error) {
     console.error('Database error in getWeeklyTopStudentsLeaderboard:', error);
@@ -268,8 +313,10 @@ export interface GlobalStreaksPayload {
 }
 
 export async function getGlobalLearningStreaksLeaderboard(
-  uid: string
+  uid: string,
+  nowOverride?: Date
 ): Promise<GlobalStreaksPayload> {
+  const now = nowOverride ?? new Date();
   try {
     const studentRows = await db
       .select({
@@ -277,7 +324,6 @@ export async function getGlobalLearningStreaksLeaderboard(
         fullName: profiles.fullName,
         educationLevel: studentProfiles.educationLevel,
         wilaya: studentProfiles.wilaya,
-        studyStreakDays: studentProfiles.studyStreakDays,
         dailyGoalMinutes: studentProfiles.dailyGoalMinutes,
         updatedAt: studentProfiles.updatedAt,
       })
@@ -285,8 +331,18 @@ export async function getGlobalLearningStreaksLeaderboard(
       .innerJoin(studentProfiles, eq(profiles.uid, studentProfiles.profileUid))
       .where(eq(profiles.isActive, true));
 
-    const sorted = [...studentRows].sort((a, b) => {
-      const streakDiff = (b.studyStreakDays || 0) - (a.studyStreakDays || 0);
+    const liveStreaksMap = await computeBatchLiveStreaks(
+      studentRows.map((r) => ({ uid: r.uid, dailyGoalMinutes: r.dailyGoalMinutes })),
+      now
+    );
+
+    const enriched = studentRows.map((row) => ({
+      ...row,
+      liveStreakDays: liveStreaksMap.get(row.uid) ?? 0,
+    }));
+
+    enriched.sort((a, b) => {
+      const streakDiff = b.liveStreakDays - a.liveStreakDays;
       if (streakDiff !== 0) return streakDiff;
       const goalDiff = (b.dailyGoalMinutes || 0) - (a.dailyGoalMinutes || 0);
       if (goalDiff !== 0) return goalDiff;
@@ -295,7 +351,7 @@ export async function getGlobalLearningStreaksLeaderboard(
       return b.updatedAt.getTime() - a.updatedAt.getTime();
     });
 
-    const ranked: GlobalStreakEntry[] = sorted.map((row, idx) => {
+    const ranked: GlobalStreakEntry[] = enriched.map((row, idx) => {
       const isCurrentUser = row.uid === uid;
       return {
         rank: idx + 1,
@@ -304,7 +360,7 @@ export async function getGlobalLearningStreaksLeaderboard(
         avatarInitials: getInitials(row.fullName),
         educationLevel: row.educationLevel,
         wilaya: row.wilaya,
-        streakDays: Math.max(0, row.studyStreakDays || 0),
+        streakDays: row.liveStreakDays,
         dailyGoalMinutes: Math.max(15, row.dailyGoalMinutes || 90),
         isCurrentUser,
       };
@@ -317,7 +373,7 @@ export async function getGlobalLearningStreaksLeaderboard(
       totalParticipants: ranked.length,
       topStreaks,
       currentUserEntry,
-      generatedAt: new Date().toISOString(),
+      generatedAt: now.toISOString(),
     };
   } catch (error) {
     console.error('Database error in getGlobalLearningStreaksLeaderboard:', error);

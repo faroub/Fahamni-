@@ -1,0 +1,291 @@
+import fs from 'fs';
+import path from 'path';
+import firebaseConfig from '../../firebase-applet-config.json';
+
+export class StartupConfigError extends Error {
+  missingOrInvalid: string[];
+
+  constructor(message: string, missingOrInvalid: string[]) {
+    super(message);
+    this.name = 'StartupConfigError';
+    this.missingOrInvalid = missingOrInvalid;
+  }
+}
+
+export interface AppRuntimeConfig {
+  nodeEnv: 'development' | 'production' | 'test';
+  isProduction: boolean;
+  port: number;
+  trustProxyHops: number;
+  appOrigin: string | null;
+  allowedCorsOrigins: string[];
+  frameAncestors: string[];
+  logLevel: 'debug' | 'info' | 'warn' | 'error';
+  geminiConfigured: boolean;
+  firebaseProjectId: string;
+  schedulerEnabled: boolean;
+  sqlPoolMax: number;
+  sqlConnectionTimeoutMs: number;
+  sqlIdleTimeoutMs: number;
+  sqlStatementTimeoutMs: number;
+  sqlSslMode: 'disable' | 'require';
+}
+
+const PLACEHOLDER_SECRETS = new Set([
+  'my_gemini_api_key',
+  'my_app_url',
+  'changeme',
+  'replace_me',
+  'your_api_key_here',
+  'your_secret_here',
+  'secret',
+  'placeholder',
+]);
+
+function isPlaceholderOrEmpty(value: string | undefined): boolean {
+  if (!value) return true;
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  const lower = trimmed.toLowerCase();
+  if (PLACEHOLDER_SECRETS.has(lower)) return true;
+  if (/^<[^>]+>$/.test(trimmed)) return true;
+  return false;
+}
+
+function parseBoundedInt(
+  env: NodeJS.ProcessEnv,
+  key: string,
+  fallback: number,
+  min: number,
+  max: number,
+  errors: string[]
+): number {
+  const raw = env[key];
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const parsed = Number(raw.trim());
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
+    errors.push(`${key} must be an integer between ${min} and ${max}`);
+    return fallback;
+  }
+  return parsed;
+}
+
+function normalizeOrigin(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+export function validateStartupEnvironment(
+  env: NodeJS.ProcessEnv = process.env,
+  options?: {
+    requireDistIndex?: boolean;
+    distIndexPath?: string;
+  }
+): AppRuntimeConfig {
+  const errors: string[] = [];
+  const rawEnv = (env.NODE_ENV || 'development').trim().toLowerCase();
+  const nodeEnv: 'development' | 'production' | 'test' =
+    rawEnv === 'production' ? 'production' : rawEnv === 'test' ? 'test' : 'development';
+  const isProduction = nodeEnv === 'production';
+
+  const port = parseBoundedInt(env, 'PORT', 3000, 1, 65535, errors);
+  const trustProxyHops = parseBoundedInt(env, 'TRUST_PROXY_HOPS', 1, 0, 10, errors);
+
+  // Database configuration validation (required in all environments so pool never falls back silently to localhost)
+  if (isPlaceholderOrEmpty(env.SQL_HOST)) {
+    errors.push('SQL_HOST is required');
+  }
+  if (isPlaceholderOrEmpty(env.SQL_USER)) {
+    errors.push('SQL_USER is required');
+  }
+  if (isPlaceholderOrEmpty(env.SQL_DB_NAME)) {
+    errors.push('SQL_DB_NAME is required');
+  }
+  if (isPlaceholderOrEmpty(env.SQL_PASSWORD) && env.ALLOW_EMPTY_SQL_PASSWORD !== 'true') {
+    errors.push('SQL_PASSWORD is required');
+  }
+
+  const sqlPoolMax = parseBoundedInt(env, 'SQL_POOL_MAX', 15, 2, 100, errors);
+  const sqlConnectionTimeoutMs = parseBoundedInt(
+    env,
+    'SQL_POOL_CONNECTION_TIMEOUT_MS',
+    10_000,
+    1_000,
+    60_000,
+    errors
+  );
+  const sqlIdleTimeoutMs = parseBoundedInt(
+    env,
+    'SQL_POOL_IDLE_TIMEOUT_MS',
+    30_000,
+    1_000,
+    300_000,
+    errors
+  );
+  const sqlStatementTimeoutMs = parseBoundedInt(
+    env,
+    'SQL_STATEMENT_TIMEOUT_MS',
+    30_000,
+    1_000,
+    300_000,
+    errors
+  );
+
+  const rawSsl = (env.SQL_SSL || 'disable').trim().toLowerCase();
+  if (rawSsl !== 'disable' && rawSsl !== 'false' && rawSsl !== 'require' && rawSsl !== 'true') {
+    errors.push('SQL_SSL must be one of disable, false, require, true');
+  }
+  const sqlSslMode: 'disable' | 'require' =
+    rawSsl === 'require' || rawSsl === 'true' ? 'require' : 'disable';
+
+  // AI configuration bounds
+  parseBoundedInt(env, 'AI_RATE_LIMIT_USER_PER_MIN', 12, 1, 600, errors);
+  parseBoundedInt(env, 'AI_RATE_LIMIT_IP_PER_MIN', 30, 1, 2000, errors);
+  parseBoundedInt(env, 'GEMINI_MAX_CONCURRENCY', 20, 1, 200, errors);
+  parseBoundedInt(env, 'GEMINI_MAX_USER_CONCURRENCY', 2, 1, 20, errors);
+  parseBoundedInt(env, 'GEMINI_TIMEOUT_MS', 45_000, 1_000, 120_000, errors);
+  parseBoundedInt(env, 'PAYMENT_WEBHOOK_TOLERANCE_SECONDS', 300, 30, 900, errors);
+
+  const geminiConfigured = !isPlaceholderOrEmpty(env.GEMINI_API_KEY);
+  if (isProduction && !geminiConfigured) {
+    errors.push('GEMINI_API_KEY must be set to a valid server API key in production');
+  }
+
+  // Firebase project validation
+  const firebaseProjectId =
+    (env.FIREBASE_PROJECT_ID || '').trim() ||
+    (typeof firebaseConfig?.projectId === 'string' ? firebaseConfig.projectId.trim() : '');
+  if (!firebaseProjectId) {
+    errors.push('Firebase projectId is missing in firebase-applet-config.json or FIREBASE_PROJECT_ID');
+  }
+
+  // Admin bootstrap configuration pairing check (fail fast if misconfigured)
+  const bootstrapEmail = (env.ADMIN_BOOTSTRAP_EMAIL ?? '').trim();
+  const bootstrapToken = (env.ADMIN_BOOTSTRAP_TOKEN ?? '').trim();
+  if (bootstrapEmail || bootstrapToken) {
+    if (!bootstrapEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(bootstrapEmail)) {
+      errors.push('ADMIN_BOOTSTRAP_EMAIL must be a valid email address when bootstrap is configured');
+    }
+    if (!bootstrapToken || bootstrapToken.length < 24 || isPlaceholderOrEmpty(bootstrapToken)) {
+      errors.push('ADMIN_BOOTSTRAP_TOKEN must be at least 24 characters when bootstrap is configured');
+    }
+  }
+
+  // Payment gateway configuration pairing check
+  const chargilyKey = (env.CHARGILY_API_KEY ?? '').trim();
+  const chargilyWebhookSecret = (env.CHARGILY_WEBHOOK_SECRET ?? '').trim();
+  if ((chargilyKey && !chargilyWebhookSecret) || (!chargilyKey && chargilyWebhookSecret)) {
+    errors.push('CHARGILY_API_KEY and CHARGILY_WEBHOOK_SECRET must both be configured together');
+  }
+
+  // Origin / CORS validation
+  let appOrigin: string | null = null;
+  if (!isPlaceholderOrEmpty(env.APP_URL)) {
+    appOrigin = normalizeOrigin(env.APP_URL!);
+    if (!appOrigin) {
+      errors.push('APP_URL must be a valid http:// or https:// URL');
+    } else if (isProduction && !appOrigin.startsWith('https://')) {
+      errors.push('APP_URL must use https:// in production');
+    }
+  } else if (isProduction) {
+    errors.push('APP_URL must be configured in production');
+  }
+
+  const allowedOriginsSet = new Set<string>();
+  if (appOrigin) {
+    allowedOriginsSet.add(appOrigin);
+  }
+
+  if (env.CORS_ALLOWED_ORIGINS && env.CORS_ALLOWED_ORIGINS.trim()) {
+    for (const part of env.CORS_ALLOWED_ORIGINS.split(',')) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      if (trimmed === '*') {
+        errors.push('CORS_ALLOWED_ORIGINS must never contain wildcard "*"');
+        continue;
+      }
+      const norm = normalizeOrigin(trimmed);
+      if (!norm) {
+        errors.push(`CORS_ALLOWED_ORIGINS contains invalid origin "${trimmed}"`);
+      } else {
+        allowedOriginsSet.add(norm);
+      }
+    }
+  }
+
+  if (!isProduction) {
+    allowedOriginsSet.add(`http://localhost:${port}`);
+    allowedOriginsSet.add(`http://127.0.0.1:${port}`);
+  }
+
+  // Frame-ancestors policy preserves AI Studio preview framing while blocking arbitrary clickjacking
+  const rawFrameAncestors = (env.CSP_FRAME_ANCESTORS || '').trim();
+  const frameAncestors = rawFrameAncestors
+    ? rawFrameAncestors.split(/\s+/).filter(Boolean)
+    : [
+        "'self'",
+        'https://aistudio.google.com',
+        'https://*.google.com',
+        'https://*.googleusercontent.com',
+      ];
+
+  const rawLogLevel = (env.LOG_LEVEL || (isProduction ? 'info' : 'info')).trim().toLowerCase();
+  const logLevel: 'debug' | 'info' | 'warn' | 'error' =
+    rawLogLevel === 'debug' ||
+    rawLogLevel === 'warn' ||
+    rawLogLevel === 'error'
+      ? rawLogLevel
+      : 'info';
+
+  const rawSchedulerEnabled = (env.SCHEDULER_ENABLED || 'true').trim().toLowerCase();
+  if (rawSchedulerEnabled !== 'true' && rawSchedulerEnabled !== 'false') {
+    errors.push('SCHEDULER_ENABLED must be true or false');
+  }
+  const schedulerEnabled = rawSchedulerEnabled !== 'false';
+
+  const requireDistIndex = options?.requireDistIndex ?? isProduction;
+  if (requireDistIndex) {
+    const distIndexPath =
+      options?.distIndexPath ?? path.resolve(process.cwd(), 'dist', 'index.html');
+    if (!fs.existsSync(distIndexPath)) {
+      errors.push(
+        `Built frontend bundle missing at ${distIndexPath}. Run "npm run build" before starting in production.`
+      );
+    }
+  }
+
+  if (errors.length > 0) {
+    throw new StartupConfigError(
+      `Invalid application startup configuration: ${errors.join('; ')}`,
+      errors
+    );
+  }
+
+  return {
+    nodeEnv,
+    isProduction,
+    port,
+    trustProxyHops,
+    appOrigin,
+    allowedCorsOrigins: [...allowedOriginsSet],
+    frameAncestors,
+    logLevel,
+    geminiConfigured,
+    firebaseProjectId,
+    schedulerEnabled,
+    sqlPoolMax,
+    sqlConnectionTimeoutMs,
+    sqlIdleTimeoutMs,
+    sqlStatementTimeoutMs,
+    sqlSslMode,
+  };
+}

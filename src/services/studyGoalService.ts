@@ -1,14 +1,14 @@
 import type { Response } from 'express';
-import { and, eq, gte, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   dailyGoalMilestones,
   dailyStudyTasks,
+  learningActivityEvents,
   notifications,
   quizAttempts,
   studentProfiles,
   studentProgress,
-  subjects,
 } from '../db/schema.ts';
 import {
   DAILY_GOAL_CONFIG_TAG,
@@ -17,8 +17,22 @@ import {
   DailyStudyTaskCategory,
   getDailyStudyGoalSnapshot,
   getTodayUtcDateKey,
+  MANUAL_EXERCISE_PREFIX,
 } from '../db/dashboard.ts';
 import type { DbTransaction } from '../db/users.ts';
+import {
+  AssessmentError,
+  VERIFIED_GRADED_ATTEMPT_TYPES,
+} from './gradingValidation.ts';
+import {
+  addUtcDays,
+  deleteLearningActivityEventInTx,
+  durationSecondsToRecordedMinutes,
+  getUtcDateKey,
+  getUtcDayStart,
+  parseUtcDateKey,
+  recordLearningActivityEventInTx,
+} from './learningAnalyticsService.ts';
 
 export type StudyGoalActivityType = 'EXERCISE' | 'STUDY_SESSION' | 'MOCK_EXAM' | 'LESSON';
 
@@ -28,8 +42,6 @@ export interface PersistStudyGoalProgressInput {
   durationMinutes: number;
   label: string;
   subjectName?: string;
-  score?: number;
-  maxScore?: number;
   idempotencyKey?: string | null;
   /**
    * Set to true when the caller already inserted the underlying quiz_attempts or
@@ -51,6 +63,7 @@ export interface PersistStudyGoalProgressResult {
 const STUDY_SESSION_PREFIX = 'STUDY_SESSION:';
 const DAILY_GOAL_NOTIFICATION_TITLE = 'Objectif d’étude quotidien atteint';
 const MAX_STREAMS_PER_USER = 10;
+export const MAX_MANUAL_STUDY_MINUTES_PER_DAY = 720; // 12h/day ceiling on self-logged entries
 
 const dailyGoalStreams = new Map<string, Set<Response>>();
 
@@ -123,6 +136,33 @@ export async function broadcastDailyGoalUpdate(
   return snapshot;
 }
 
+export function getActiveDailyGoalStreamCount(): number {
+  let count = 0;
+  for (const listeners of dailyGoalStreams.values()) {
+    count += listeners.size;
+  }
+  return count;
+}
+
+export function closeAllDailyGoalStreams(): number {
+  let closed = 0;
+  for (const listeners of dailyGoalStreams.values()) {
+    for (const res of Array.from(listeners)) {
+      closed += 1;
+      try {
+        if (!res.writableEnded && !res.destroyed) {
+          res.end();
+        }
+      } catch {
+        // Ignore already closed SSE streams during shutdown
+      }
+    }
+    listeners.clear();
+  }
+  dailyGoalStreams.clear();
+  return closed;
+}
+
 /**
  * Evaluates today's daily study goal progress inside an active PostgreSQL transaction
  * while holding a FOR UPDATE lock on the student's `student_profiles` row.
@@ -134,13 +174,16 @@ export async function broadcastDailyGoalUpdate(
 async function syncDailyGoalMilestoneInTx(
   tx: DbTransaction,
   uid: string,
-  lockedProfile: typeof studentProfiles.$inferSelect | undefined
+  lockedProfile: typeof studentProfiles.$inferSelect | undefined,
+  nowOverride?: Date
 ): Promise<{
   newlyReachedGoal: boolean;
   streakDays: number;
 }> {
-  const startOfToday = getStartOfTodayUtc();
-  const todayDateKey = getTodayUtcDateKey();
+  const now = nowOverride ?? new Date();
+  const startOfToday = getUtcDayStart(now);
+  const todayDateKey = getUtcDateKey(now);
+  const yesterdayDateKey = getUtcDateKey(addUtcDays(now, -1));
 
   const [goalConfig] = await tx
     .select({
@@ -157,15 +200,54 @@ async function syncDailyGoalMilestoneInTx(
     )
     .limit(1);
 
+  // Authoritative single-source-of-truth ledger events for today UTC
+  const todayLedgerEvents = await tx
+    .select({
+      sourceTable: learningActivityEvents.sourceTable,
+      sourceId: learningActivityEvents.sourceId,
+      durationMinutes: learningActivityEvents.durationMinutes,
+      exerciseCountDelta: learningActivityEvents.exerciseCountDelta,
+    })
+    .from(learningActivityEvents)
+    .where(
+      and(
+        eq(learningActivityEvents.profileUid, uid),
+        eq(learningActivityEvents.activityDateUtc, todayDateKey)
+      )
+    );
+
+  // Also check all user ledger source keys to reconcile any pre-ledger today rows without duplicating
+  const allLedgerSourceKeys = await tx
+    .select({
+      sourceTable: learningActivityEvents.sourceTable,
+      sourceId: learningActivityEvents.sourceId,
+      activityDateUtc: learningActivityEvents.activityDateUtc,
+    })
+    .from(learningActivityEvents)
+    .where(eq(learningActivityEvents.profileUid, uid));
+
+  const coveredSources = new Set(
+    allLedgerSourceKeys.map((k) => `${k.sourceTable}:${k.sourceId}`)
+  );
+
   const todayAttempts = await tx
     .select({
+      id: quizAttempts.id,
       durationSeconds: quizAttempts.durationSeconds,
     })
     .from(quizAttempts)
-    .where(and(eq(quizAttempts.profileUid, uid), gte(quizAttempts.completedAt, startOfToday)));
+    .where(
+      and(
+        eq(quizAttempts.profileUid, uid),
+        inArray(quizAttempts.attemptType, [...VERIFIED_GRADED_ATTEMPT_TYPES]),
+        gte(quizAttempts.completedAt, startOfToday)
+      )
+    );
 
   const todayProgress = await tx
     .select({
+      id: studentProgress.id,
+      subjectId: studentProgress.subjectId,
       lessonId: studentProgress.lessonId,
       examId: studentProgress.examId,
       studyMinutes: studentProgress.studyMinutes,
@@ -176,6 +258,7 @@ async function syncDailyGoalMilestoneInTx(
 
   const completedTasks = await tx
     .select({
+      id: dailyStudyTasks.id,
       category: dailyStudyTasks.category,
       estimatedMinutes: dailyStudyTasks.estimatedMinutes,
     })
@@ -199,26 +282,40 @@ async function syncDailyGoalMilestoneInTx(
   let loggedMinutesToday = 0;
   let completedExercisesToday = 0;
 
+  for (const ev of todayLedgerEvents) {
+    loggedMinutesToday += Math.max(0, ev.durationMinutes || 0);
+    completedExercisesToday += ev.exerciseCountDelta === 1 ? 1 : 0;
+  }
+
   for (const att of todayAttempts) {
-    loggedMinutesToday += Math.max(1, Math.round((att.durationSeconds || 60) / 60));
+    if (coveredSources.has(`quiz_attempts:${att.id}`)) continue;
+    loggedMinutesToday += durationSecondsToRecordedMinutes(att.durationSeconds);
     completedExercisesToday += 1;
   }
 
   for (const row of todayProgress) {
     if (row.weakTopicTag === DAILY_GOAL_CONFIG_TAG) continue;
+    // Never count subject-level aggregate cache rows (prevents 2x counting of quiz_attempts)
+    if (row.subjectId !== null && row.lessonId === null && row.examId === null) continue;
+    if (coveredSources.has(`student_progress:${row.id}`)) continue;
+
     const mins = Math.max(0, row.studyMinutes || 0);
-    if (mins <= 0) continue;
-    if (
-      row.lessonId !== null ||
-      row.examId !== null ||
-      row.weakTopicTag.startsWith(STUDY_SESSION_PREFIX)
+    if (row.weakTopicTag.startsWith(MANUAL_EXERCISE_PREFIX)) {
+      loggedMinutesToday += mins;
+      completedExercisesToday += 1;
+    } else if (
+      mins > 0 &&
+      (row.lessonId !== null ||
+        row.examId !== null ||
+        row.weakTopicTag.startsWith(STUDY_SESSION_PREFIX))
     ) {
       loggedMinutesToday += mins;
     }
   }
 
   for (const task of completedTasks) {
-    loggedMinutesToday += Math.max(1, task.estimatedMinutes || 15);
+    if (coveredSources.has(`daily_study_tasks:${task.id}`)) continue;
+    loggedMinutesToday += Math.max(0, task.estimatedMinutes || 0);
     if (task.category === 'EXERCISE') {
       completedExercisesToday += 1;
     }
@@ -229,16 +326,62 @@ async function syncDailyGoalMilestoneInTx(
       ? completedExercisesToday >= dailyGoalExercises
       : loggedMinutesToday >= dailyGoalMinutes;
 
-  let streakDays = lockedProfile?.studyStreakDays ?? 1;
+  // Query existing milestones to compute true gap-aware streak
+  const existingMilestones = await tx
+    .select({
+      milestoneDateUtc: dailyGoalMilestones.milestoneDateUtc,
+      streakAfter: dailyGoalMilestones.streakAfter,
+    })
+    .from(dailyGoalMilestones)
+    .where(eq(dailyGoalMilestones.profileUid, uid));
+
+  const milestoneDates = new Set(existingMilestones.map((m) => m.milestoneDateUtc));
+  const hasPriorLedgerActivityBeforeToday = allLedgerSourceKeys.some(
+    (k) => k.activityDateUtc < todayDateKey
+  );
+
+  // Compute current consecutive chain ending yesterday UTC from milestones
+  let chainEndingYesterday = 0;
+  if (milestoneDates.has(yesterdayDateKey)) {
+    let cursor = parseUtcDateKey(yesterdayDateKey);
+    while (milestoneDates.has(getUtcDateKey(cursor))) {
+      chainEndingYesterday += 1;
+      cursor = addUtcDays(cursor, -1);
+    }
+    // Preserve legacy baseline if yesterday itself was the sole first milestone with higher streakAfter
+    const yestMilestone = existingMilestones.find((m) => m.milestoneDateUtc === yesterdayDateKey);
+    const hasBeforeYesterday = existingMilestones.some((m) => m.milestoneDateUtc < yesterdayDateKey);
+    if (!hasBeforeYesterday && yestMilestone && yestMilestone.streakAfter > chainEndingYesterday) {
+      chainEndingYesterday = yestMilestone.streakAfter;
+    }
+  }
+
+  let streakDays = milestoneDates.has(todayDateKey)
+    ? existingMilestones.find((m) => m.milestoneDateUtc === todayDateKey)?.streakAfter ??
+      chainEndingYesterday + 1
+    : chainEndingYesterday;
   let newlyReachedGoal = false;
 
   if (goalReached && lockedProfile) {
-    const nextStreak = lockedProfile.studyStreakDays + 1;
+    // Gap-aware next streak:
+    // 1. If yesterday had a milestone, extend chainEndingYesterday + 1.
+    // 2. If zero milestones AND zero prior-day ledger events exist yet AND legacy stored streak > 0,
+    //    preserve legacy continuity (lockedProfile.studyStreakDays + 1).
+    // 3. Otherwise (missed day or brand-new 0-streak student), streak starts cleanly at 1.
+    const nextStreak =
+      chainEndingYesterday > 0
+        ? chainEndingYesterday + 1
+        : existingMilestones.length === 0 &&
+            !hasPriorLedgerActivityBeforeToday &&
+            lockedProfile.studyStreakDays > 0
+          ? lockedProfile.studyStreakDays + 1
+          : 1;
+
     const targetValue = goalType === 'EXERCISES' ? dailyGoalExercises : dailyGoalMinutes;
     const achievedValue = goalType === 'EXERCISES' ? completedExercisesToday : loggedMinutesToday;
 
     // Atomic milestone claim: only the winning transaction for (profile_uid, milestone_date_utc)
-    // inserts a row and proceeds to increment the student's streak and create the notification.
+    // inserts a row and proceeds to update the student's streak and create the notification.
     const [claimed] = await tx
       .insert(dailyGoalMilestones)
       .values({
@@ -261,8 +404,8 @@ async function syncDailyGoalMilestoneInTx(
       await tx
         .update(studentProfiles)
         .set({
-          studyStreakDays: sql`${studentProfiles.studyStreakDays} + 1`,
-          updatedAt: new Date(),
+          studyStreakDays: nextStreak,
+          updatedAt: now,
         })
         .where(eq(studentProfiles.profileUid, uid));
 
@@ -294,9 +437,8 @@ export async function persistStudyGoalProgress(
   input: PersistStudyGoalProgressInput,
   internalOptions?: { beforeCommitHook?: () => Promise<void> }
 ): Promise<PersistStudyGoalProgressResult> {
-  const safeMinutes = Math.max(1, Math.min(240, Math.round(input.durationMinutes)));
+  const safeMinutes = Math.max(1, Math.min(120, Math.round(input.durationMinutes)));
   const safeLabel = input.label.trim().slice(0, 120) || 'Focused Study Session';
-  const safeSubject = input.subjectName?.trim().slice(0, 80) || safeLabel.slice(0, 80);
   const idempotencyKey = normalizeGoalIdempotencyKey(input.idempotencyKey);
 
   try {
@@ -313,126 +455,95 @@ export async function persistStudyGoalProgress(
       let idempotentReplay = false;
 
       if (!input.skipRecordInsert) {
-        if (input.activityType === 'EXERCISE') {
-          if (idempotencyKey) {
-            const [existingAttempt] = await tx
-              .select({ id: quizAttempts.id })
-              .from(quizAttempts)
-              .where(
-                and(
-                  eq(quizAttempts.profileUid, input.uid),
-                  eq(quizAttempts.idempotencyKey, idempotencyKey)
-                )
+        if (idempotencyKey) {
+          const [existingSession] = await tx
+            .select({ id: studentProgress.id })
+            .from(studentProgress)
+            .where(
+              and(
+                eq(studentProgress.profileUid, input.uid),
+                eq(studentProgress.idempotencyKey, idempotencyKey)
               )
-              .limit(1);
-            if (existingAttempt) {
-              persistedRecordId = existingAttempt.id;
-              idempotentReplay = true;
-            }
+            )
+            .limit(1);
+          if (existingSession) {
+            persistedRecordId = existingSession.id;
+            idempotentReplay = true;
           }
+        }
 
-          if (!idempotentReplay) {
-            const safeMax = Math.max(1, Number(input.maxScore ?? 20));
-            const safeScore = Math.max(0, Math.min(safeMax, Number(input.score ?? safeMax)));
-            const accuracyPercent = Math.round((safeScore / safeMax) * 100);
-
-            const [attempt] = await tx
-              .insert(quizAttempts)
-              .values({
-                profileUid: input.uid,
-                subjectName: safeSubject,
-                attemptType: 'DASHBOARD_EXERCISE',
-                score: Number(safeScore.toFixed(2)),
-                maxScore: safeMax,
-                accuracyPercent,
-                durationSeconds: safeMinutes * 60,
-                weakTopicsJson: [],
-                idempotencyKey,
-                completedAt: new Date(),
-              })
-              .returning({ id: quizAttempts.id });
-
-            persistedRecordId = attempt?.id ?? null;
-
-            // Atomically update matching subject progress using PostgreSQL ON CONFLICT
-            const subjectPrefix = safeSubject.slice(0, 6);
-            if (subjectPrefix.length >= 3) {
-              const matchingSubject = await tx
-                .select({ id: subjects.id })
-                .from(subjects)
-                .where(sql`lower(${subjects.name}) LIKE lower(${'%' + subjectPrefix + '%'})`)
-                .limit(1);
-
-              if (matchingSubject.length > 0) {
-                const subjectId = matchingSubject[0].id;
-                const now = new Date();
-                await tx
-                  .insert(studentProgress)
-                  .values({
-                    profileUid: input.uid,
-                    subjectId,
-                    lessonId: null,
-                    examId: null,
-                    masteryPercent: 60,
-                    studyMinutes: safeMinutes,
-                    status: 'IN_PROGRESS',
-                    weakTopicTag: '',
-                    lastAccessedAt: now,
-                    updatedAt: now,
-                  })
-                  .onConflictDoUpdate({
-                    target: [studentProgress.profileUid, studentProgress.subjectId],
-                    targetWhere: sql`${studentProgress.subjectId} IS NOT NULL AND ${studentProgress.examId} IS NULL AND ${studentProgress.lessonId} IS NULL`,
-                    set: {
-                      masteryPercent: sql`LEAST(100, GREATEST(${studentProgress.masteryPercent} + 2, 50))`,
-                      studyMinutes: sql`${studentProgress.studyMinutes} + ${safeMinutes}`,
-                      status: sql`CASE WHEN LEAST(100, GREATEST(${studentProgress.masteryPercent} + 2, 50)) >= 85 THEN 'MASTERED' ELSE 'IN_PROGRESS' END`,
-                      lastAccessedAt: now,
-                      updatedAt: now,
-                    },
-                  });
-              }
-            }
-          }
-        } else {
-          // Default: STUDY_SESSION persisted into student_progress
-          if (idempotencyKey) {
-            const [existingSession] = await tx
-              .select({ id: studentProgress.id })
-              .from(studentProgress)
-              .where(
-                and(
-                  eq(studentProgress.profileUid, input.uid),
-                  eq(studentProgress.idempotencyKey, idempotencyKey)
-                )
+        if (!idempotentReplay) {
+          // Enforce a sane daily ceiling on manually logged study/exercise minutes
+          // so self-reported dashboard entries cannot fabricate extreme metrics.
+          const startOfToday = getStartOfTodayUtc();
+          const todayManualRows = await tx
+            .select({
+              studyMinutes: studentProgress.studyMinutes,
+              weakTopicTag: studentProgress.weakTopicTag,
+            })
+            .from(studentProgress)
+            .where(
+              and(
+                eq(studentProgress.profileUid, input.uid),
+                gte(studentProgress.updatedAt, startOfToday)
               )
-              .limit(1);
-            if (existingSession) {
-              persistedRecordId = existingSession.id;
-              idempotentReplay = true;
+            );
+
+          const manualMinutesToday = todayManualRows.reduce((sum, r) => {
+            if (
+              r.weakTopicTag.startsWith(STUDY_SESSION_PREFIX) ||
+              r.weakTopicTag.startsWith(MANUAL_EXERCISE_PREFIX)
+            ) {
+              return sum + Math.max(0, r.studyMinutes || 0);
             }
+            return sum;
+          }, 0);
+
+          if (manualMinutesToday + safeMinutes > MAX_MANUAL_STUDY_MINUTES_PER_DAY) {
+            throw new AssessmentError(
+              400,
+              'DAILY_MANUAL_STUDY_LIMIT_EXCEEDED',
+              `Manual study logging is capped at ${MAX_MANUAL_STUDY_MINUTES_PER_DAY} minutes per day.`
+            );
           }
 
-          if (!idempotentReplay) {
-            const now = new Date();
-            const [inserted] = await tx
-              .insert(studentProgress)
-              .values({
-                profileUid: input.uid,
-                subjectId: null,
-                lessonId: null,
-                examId: null,
-                masteryPercent: 100,
-                studyMinutes: safeMinutes,
-                status: 'COMPLETED',
-                weakTopicTag: `${STUDY_SESSION_PREFIX}${safeLabel}`,
-                idempotencyKey,
-                lastAccessedAt: now,
-                updatedAt: now,
-              })
-              .returning({ id: studentProgress.id });
+          // Store manual dashboard logs strictly in student_progress (never in quiz_attempts)
+          // so ungraded self-reported logs can never fabricate accuracy or exam scores.
+          const tagPrefix =
+            input.activityType === 'EXERCISE' ? MANUAL_EXERCISE_PREFIX : STUDY_SESSION_PREFIX;
+          const now = new Date();
+          const [inserted] = await tx
+            .insert(studentProgress)
+            .values({
+              profileUid: input.uid,
+              subjectId: null,
+              lessonId: null,
+              examId: null,
+              masteryPercent: 0,
+              studyMinutes: safeMinutes,
+              status: 'COMPLETED',
+              weakTopicTag: `${tagPrefix}${safeLabel}`,
+              idempotencyKey,
+              lastAccessedAt: now,
+              updatedAt: now,
+            })
+            .returning({ id: studentProgress.id });
 
-            persistedRecordId = inserted?.id ?? null;
+          persistedRecordId = inserted?.id ?? null;
+
+          if (inserted?.id) {
+            await recordLearningActivityEventInTx(tx, {
+              profileUid: input.uid,
+              activityType:
+                input.activityType === 'EXERCISE' ? 'MANUAL_EXERCISE' : 'STUDY_SESSION',
+              sourceTable: 'student_progress',
+              sourceId: inserted.id,
+              durationMinutes: safeMinutes,
+              exerciseCountDelta: input.activityType === 'EXERCISE' ? 1 : 0,
+              label: safeLabel,
+              idempotencyKey: `progress:${inserted.id}`,
+              occurredAt: now,
+            });
           }
         }
       }
@@ -462,6 +573,9 @@ export async function persistStudyGoalProgress(
       idempotentReplay: txOutcome.idempotentReplay,
     };
   } catch (error) {
+    if (error instanceof AssessmentError) {
+      throw error;
+    }
     console.error('Database error in persistStudyGoalProgress:', error);
     throw new Error('Unable to persist study goal progress.', { cause: error });
   }
@@ -519,12 +633,13 @@ export async function toggleDailyStudyTask(
         .where(eq(studentProfiles.profileUid, input.uid))
         .for('update');
 
+      const now = new Date();
       const [updated] = await tx
         .update(dailyStudyTasks)
         .set({
           isCompleted: input.isCompleted,
-          completedAt: input.isCompleted ? new Date() : null,
-          updatedAt: new Date(),
+          completedAt: input.isCompleted ? now : null,
+          updatedAt: now,
         })
         .where(and(eq(dailyStudyTasks.id, input.taskId), eq(dailyStudyTasks.profileUid, input.uid)))
         .returning();
@@ -533,7 +648,24 @@ export async function toggleDailyStudyTask(
         return null;
       }
 
-      const milestone = await syncDailyGoalMilestoneInTx(tx, input.uid, lockedProfile);
+      const taskEventKey = `task:${updated.id}`;
+      if (input.isCompleted) {
+        await recordLearningActivityEventInTx(tx, {
+          profileUid: input.uid,
+          activityType: 'DAILY_TASK',
+          sourceTable: 'daily_study_tasks',
+          sourceId: updated.id,
+          durationMinutes: Math.max(1, updated.estimatedMinutes || 15),
+          exerciseCountDelta: updated.category === 'EXERCISE' ? 1 : 0,
+          label: updated.title,
+          idempotencyKey: taskEventKey,
+          occurredAt: now,
+        });
+      } else {
+        await deleteLearningActivityEventInTx(tx, input.uid, taskEventKey);
+      }
+
+      const milestone = await syncDailyGoalMilestoneInTx(tx, input.uid, lockedProfile, now);
 
       if (internalOptions?.beforeCommitHook) {
         await internalOptions.beforeCommitHook();
@@ -566,10 +698,16 @@ export async function toggleDailyStudyTask(
 
 export async function deleteDailyStudyTask(input: { uid: string; taskId: number }) {
   try {
-    const [deleted] = await db
-      .delete(dailyStudyTasks)
-      .where(and(eq(dailyStudyTasks.id, input.taskId), eq(dailyStudyTasks.profileUid, input.uid)))
-      .returning({ id: dailyStudyTasks.id });
+    const deleted = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .delete(dailyStudyTasks)
+        .where(and(eq(dailyStudyTasks.id, input.taskId), eq(dailyStudyTasks.profileUid, input.uid)))
+        .returning({ id: dailyStudyTasks.id });
+
+      if (!row) return null;
+      await deleteLearningActivityEventInTx(tx, input.uid, `task:${row.id}`);
+      return row;
+    });
 
     if (!deleted) {
       return null;

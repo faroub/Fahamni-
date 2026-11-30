@@ -10,6 +10,10 @@ import {
   AiQuotaExceededError,
   AiRequestTimeoutError,
 } from './aiQuotaService.ts';
+import {
+  hasValidDecimalPrecision,
+  validateAndNormalizeAiScore,
+} from './gradingValidation.ts';
 
 // ============================================================================
 // 1. CENTRALIZED LIMITS, TIMEOUTS & ALLOWED FORMATS
@@ -295,7 +299,10 @@ export async function resolveAuthoritativeExamExercise(
   const dbRow = await getExerciseById(exerciseId);
   if (!dbRow) return null;
 
-  const maxScore = Math.max(0.5, Math.min(20, Number(dbRow.exercise.points || 4)));
+  const rawPoints = Number(dbRow.exercise.points);
+  const maxScore = Number.isFinite(rawPoints) && rawPoints > 0
+    ? Math.max(0.25, Math.min(20, Number(rawPoints.toFixed(2))))
+    : 4;
   return {
     id: String(dbRow.exercise.id),
     title: `${dbRow.subjectName ?? 'Examen'} — ${dbRow.exercise.sourceTag}`,
@@ -374,16 +381,27 @@ export const tutorGenerateArtifactRequestSchema = z
 
 export const practiceHintRequestSchema = z
   .object({
+    exerciseId: z.number().int().positive().max(2_147_483_647).optional(),
     questionPrompt: z
       .string()
       .trim()
-      .min(3, 'questionPrompt is required.')
-      .max(2500, 'questionPrompt must be 2,500 characters or fewer.'),
+      .max(2500, 'questionPrompt must be 2,500 characters or fewer.')
+      .optional()
+      .default(''),
     subject: z.string().trim().min(1).max(80).optional().default('Mathématiques'),
     userAttempt: z.string().max(2500, 'userAttempt must be 2,500 characters or fewer.').optional().default(''),
     idempotencyKey: optionalIdempotencyKeySchema,
   })
-  .strict();
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.exerciseId === undefined && data.questionPrompt.trim().length < 3) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['questionPrompt'],
+        message: 'questionPrompt or exerciseId is required.',
+      });
+    }
+  });
 
 export const practiceSubmitAnswerRequestSchema = z
   .object({
@@ -404,6 +422,7 @@ export const examGradeRequestSchema = z
       z.string().trim().min(2).max(40).regex(/^[A-Za-z0-9_-]+$/, 'Invalid exerciseId format.'),
       z.number().int().positive().max(2_147_483_647),
     ]),
+    mockSessionId: z.number().int().positive().max(2_147_483_647).optional(),
     studentAnswer: z.string().max(6000, 'Solution draft must be 6,000 characters or fewer.').optional().default(''),
     imageBase64: z.string().max(MAX_IMAGE_BASE64_CHARS, 'Uploaded image exceeds maximum allowed size.').optional(),
     imageMimeType: z.string().trim().max(100).optional(),
@@ -925,18 +944,30 @@ export const practiceHintOutputSchema = z
   })
   .strip();
 
+function unwrapNormalizedAiScore(rawScore: number, maxScore: number): number {
+  const res = validateAndNormalizeAiScore(rawScore, maxScore);
+  if (!res.ok) {
+    throw new Error(res.reason);
+  }
+  return res.normalized;
+}
+
 export function createPracticeGradeOutputSchema(maxPoints: number) {
   return z
     .object({
       score: z
         .number()
         .refine((v) => Number.isFinite(v), 'Score must be finite')
-        .refine((v) => v >= 0 && v <= maxPoints, `Score must be within [0, ${maxPoints}]`),
+        .refine((v) => v >= 0 && v <= maxPoints, `Score must be within [0, ${maxPoints}]`)
+        .refine(
+          (v) => hasValidDecimalPrecision(v, 2),
+          'Score must have at most 2 decimal places'
+        ),
       feedback: z.string().trim().min(1).max(3000),
     })
     .strip()
     .transform((data) => ({
-      score: Number((Math.round(data.score * 4) / 4).toFixed(2)),
+      score: unwrapNormalizedAiScore(data.score, maxPoints),
       feedback: data.feedback,
     }));
 }
@@ -950,6 +981,10 @@ export function createExamGradeOutputSchema(authoritativeMaxScore: number) {
         .refine(
           (v) => v >= 0 && v <= authoritativeMaxScore,
           `Score must be within [0, ${authoritativeMaxScore}]`
+        )
+        .refine(
+          (v) => hasValidDecimalPrecision(v, 2),
+          'Score must have at most 2 decimal places'
         ),
       maxScore: z.number().refine((v) => Number.isFinite(v) && v > 0, 'maxScore must be positive'),
       criteria: z
@@ -959,12 +994,20 @@ export function createExamGradeOutputSchema(authoritativeMaxScore: number) {
               label: z.string().trim().min(1).max(250),
               awarded: z
                 .number()
-                .refine((v) => Number.isFinite(v) && v >= 0, 'Criterion awarded must be >= 0'),
+                .refine((v) => Number.isFinite(v) && v >= 0, 'Criterion awarded must be >= 0')
+                .refine(
+                  (v) => hasValidDecimalPrecision(v, 2),
+                  'Criterion awarded must have at most 2 decimal places'
+                ),
               max: z
                 .number()
                 .refine(
                   (v) => Number.isFinite(v) && v > 0 && v <= authoritativeMaxScore,
                   `Criterion max must be within (0, ${authoritativeMaxScore}]`
+                )
+                .refine(
+                  (v) => hasValidDecimalPrecision(v, 2),
+                  'Criterion max must have at most 2 decimal places'
                 ),
               comment: z.string().trim().min(1).max(1000),
             })
@@ -978,6 +1021,14 @@ export function createExamGradeOutputSchema(authoritativeMaxScore: number) {
     })
     .strip()
     .superRefine((data, ctx) => {
+      const totalMax = data.criteria.reduce((sum, c) => sum + c.max, 0);
+      if (totalMax > authoritativeMaxScore + 0.01) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['criteria'],
+          message: `Sum of criteria max (${totalMax}) exceeds authoritative maxScore (${authoritativeMaxScore}).`,
+        });
+      }
       const totalAwarded = data.criteria.reduce((sum, c) => sum + c.awarded, 0);
       if (totalAwarded > authoritativeMaxScore + 0.01) {
         ctx.addIssue({
@@ -986,20 +1037,35 @@ export function createExamGradeOutputSchema(authoritativeMaxScore: number) {
           message: `Sum of awarded criteria (${totalAwarded}) exceeds authoritative maxScore (${authoritativeMaxScore}).`,
         });
       }
+      if (Math.abs(data.score - totalAwarded) > 0.25 + 1e-6) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['score'],
+          message: `Reported score (${data.score}) is inconsistent with criteria sum (${totalAwarded}).`,
+        });
+      }
     })
-    .transform((data) => ({
-      score: Number(Math.min(authoritativeMaxScore, Math.round(data.score * 4) / 4).toFixed(2)),
-      // Always enforce the server-authoritative maximum score regardless of model echo
-      maxScore: authoritativeMaxScore,
-      criteria: data.criteria.map((c) => ({
+    .transform((data) => {
+      const normalizedCriteria = data.criteria.map((c) => ({
         label: c.label,
-        awarded: Number(Math.min(c.max, Math.round(c.awarded * 4) / 4).toFixed(2)),
+        awarded: unwrapNormalizedAiScore(c.awarded, c.max),
         max: Number(c.max.toFixed(2)),
         comment: c.comment,
-      })),
-      feedbackDarijaFr: data.feedbackDarijaFr,
-      missingSteps: data.missingSteps,
-    }));
+      }));
+      const criteriaSum = normalizedCriteria.reduce((sum, c) => sum + c.awarded, 0);
+      const authoritativeScore = unwrapNormalizedAiScore(
+        Math.min(authoritativeMaxScore, criteriaSum),
+        authoritativeMaxScore
+      );
+      return {
+        score: authoritativeScore,
+        // Always enforce the server-authoritative maximum score regardless of model echo
+        maxScore: authoritativeMaxScore,
+        criteria: normalizedCriteria,
+        feedbackDarijaFr: data.feedbackDarijaFr,
+        missingSteps: data.missingSteps,
+      };
+    });
 }
 
 export const studyCompanionOutputSchema = z

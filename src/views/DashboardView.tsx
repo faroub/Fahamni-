@@ -281,7 +281,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const firstName = profile.fullName.split(' ')[0] || 'Student';
   const arabicFirst = profile.arabicName ? profile.arabicName.split(' ')[0] : firstName;
   const levelLabel = profile.educationLevel || 'BAC';
-  const streakDays = data?.stats.studyStreakDays ?? profile.studyStreakDays ?? 1;
+  const streakDays = data?.stats.studyStreakDays ?? profile.studyStreakDays ?? 0;
   const {
     reached: reachedMilestone,
     next: nextStreakMilestone,

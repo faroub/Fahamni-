@@ -214,7 +214,13 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
   const [usage, setUsage] = useState<DailyAiUsage | null>(null);
 
   const [loadingList, setLoadingList] = useState(true);
+  const [loadingMoreConvs, setLoadingMoreConvs] = useState(false);
+  const [hasMoreConversations, setHasMoreConversations] = useState(false);
+  const [nextConvCursor, setNextConvCursor] = useState<{ updatedAt: string; id: number } | null>(null);
   const [loadingMessages, setLoadingMessages] = useState(false);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
+  const [hasMoreOlderMessages, setHasMoreOlderMessages] = useState(false);
+  const [oldestMessageId, setOldestMessageId] = useState<number | null>(null);
   const [subjectFilter, setSubjectFilter] = useState('Tous les modules');
   const [savedOnly, setSavedOnly] = useState(false);
 
@@ -240,6 +246,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const skipNextAutoScrollRef = useRef(false);
   const pendingHandledRef = useRef(false);
 
   const activeConversation = conversations.find((c) => c.id === activeConvId) ?? null;
@@ -253,19 +260,102 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
 
   const loadMessagesForConversation = useCallback(async (convId: number) => {
     setLoadingMessages(true);
+    setHasMoreOlderMessages(false);
+    setOldestMessageId(null);
     try {
-      const res = await apiFetch(`/api/tutor/conversations/${convId}`);
+      const res = await apiFetch(`/api/tutor/conversations/${convId}?limit=40`);
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || 'Unable to load messages.');
       }
-      setMessages(Array.isArray(data.messages) ? data.messages : []);
+      const loadedMsgs = Array.isArray(data.messages) ? (data.messages as DbMessage[]) : [];
+      skipNextAutoScrollRef.current = false;
+      setMessages(loadedMsgs);
+      setHasMoreOlderMessages(Boolean(data.pagination?.hasMoreOlder));
+      setOldestMessageId(
+        typeof data.pagination?.oldestMessageId === 'number'
+          ? data.pagination.oldestMessageId
+          : loadedMsgs.length > 0
+            ? loadedMsgs[0].id
+            : null
+      );
+      if (data.conversation && typeof data.conversation.messageCount === 'number') {
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === convId ? { ...c, messageCount: data.conversation.messageCount } : c
+          )
+        );
+      }
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'Unable to load conversation messages.');
     } finally {
       setLoadingMessages(false);
     }
   }, []);
+
+  const loadOlderMessages = useCallback(async () => {
+    if (!activeConvId || !oldestMessageId || loadingOlderMessages || !hasMoreOlderMessages) return;
+    setLoadingOlderMessages(true);
+    try {
+      const res = await apiFetch(
+        `/api/tutor/conversations/${activeConvId}?limit=40&beforeMessageId=${oldestMessageId}`
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Unable to load older messages.');
+      }
+      const olderMsgs = Array.isArray(data.messages) ? (data.messages as DbMessage[]) : [];
+      if (olderMsgs.length > 0) {
+        skipNextAutoScrollRef.current = true;
+        setMessages((prev) => {
+          const existingIds = new Set(prev.map((m) => m.id));
+          const uniqueOlder = olderMsgs.filter((m) => !existingIds.has(m.id));
+          return [...uniqueOlder, ...prev];
+        });
+      }
+      setHasMoreOlderMessages(Boolean(data.pagination?.hasMoreOlder));
+      setOldestMessageId(
+        typeof data.pagination?.oldestMessageId === 'number'
+          ? data.pagination.oldestMessageId
+          : olderMsgs.length > 0
+            ? olderMsgs[0].id
+            : null
+      );
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'Unable to load older messages.');
+    } finally {
+      setLoadingOlderMessages(false);
+    }
+  }, [activeConvId, oldestMessageId, loadingOlderMessages, hasMoreOlderMessages]);
+
+  const loadMoreConversations = useCallback(async () => {
+    if (!nextConvCursor || loadingMoreConvs || !hasMoreConversations) return;
+    setLoadingMoreConvs(true);
+    try {
+      const params = new URLSearchParams({
+        limit: '20',
+        cursorUpdatedAt: nextConvCursor.updatedAt,
+        cursorId: String(nextConvCursor.id),
+      });
+      const res = await apiFetch(`/api/tutor/conversations?${params.toString()}`);
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Unable to load more conversations.');
+      }
+      const more = Array.isArray(data.conversations) ? (data.conversations as DbConversation[]) : [];
+      setConversations((prev) => {
+        const existingIds = new Set(prev.map((c) => c.id));
+        const unique = more.filter((c) => !existingIds.has(c.id));
+        return [...prev, ...unique];
+      });
+      setHasMoreConversations(Boolean(data.pagination?.hasMore));
+      setNextConvCursor(data.pagination?.nextCursor ?? null);
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'Unable to load more conversations.');
+    } finally {
+      setLoadingMoreConvs(false);
+    }
+  }, [nextConvCursor, loadingMoreConvs, hasMoreConversations]);
 
   const createNewSession = useCallback(
     async (opts?: { subjectName?: string; title?: string; dialect?: PedagogicDialect }) => {
@@ -296,7 +386,10 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
         const createdMsgs = Array.isArray(data.messages) ? (data.messages as DbMessage[]) : [];
         setConversations((prev) => [created, ...prev]);
         setActiveConvId(created.id);
+        skipNextAutoScrollRef.current = false;
         setMessages(createdMsgs);
+        setHasMoreOlderMessages(false);
+        setOldestMessageId(createdMsgs.length > 0 ? createdMsgs[0].id : null);
         return created;
       } catch (err) {
         setApiError(err instanceof Error ? err.message : 'Failed to create conversation.');
@@ -312,7 +405,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
     const init = async () => {
       setLoadingList(true);
       try {
-        const res = await apiFetch('/api/tutor/conversations');
+        const res = await apiFetch('/api/tutor/conversations?limit=20');
         const data = await res.json();
         if (!res.ok) {
           throw new Error(data.error || 'Unable to load AI Tutor history.');
@@ -321,6 +414,8 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
 
         const list = Array.isArray(data.conversations) ? (data.conversations as DbConversation[]) : [];
         if (data.usage) setUsage(data.usage as DailyAiUsage);
+        setHasMoreConversations(Boolean(data.pagination?.hasMore));
+        setNextConvCursor(data.pagination?.nextCursor ?? null);
 
         if (list.length > 0) {
           setConversations(list);
@@ -349,6 +444,10 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
   }, []);
 
   useEffect(() => {
+    if (skipNextAutoScrollRef.current) {
+      skipNextAutoScrollRef.current = false;
+      return;
+    }
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, isSending, generatorLoading]);
 
@@ -399,8 +498,16 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
             : m.content,
         }));
 
+        const reqRand =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
         const response = await apiFetch('/api/tutor/solve', {
           method: 'POST',
+          headers: {
+            'Idempotency-Key': `tutor-solve-${conv.id}-${reqRand}`,
+          },
           body: JSON.stringify({
             conversationId: conv.id,
             message: textToSend,
@@ -436,6 +543,10 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
         const persistedUserId = data.persisted?.userMessageId ?? tempUserMsgId;
         const persistedAssistantId = data.persisted?.assistantMessageId ?? Date.now();
         const nextTitle = data.persisted?.conversationTitle ?? conv.title;
+        const nextMessageCount =
+          typeof data.persisted?.messageCount === 'number'
+            ? data.persisted.messageCount
+            : conv.messageCount + 2;
 
         const aiMsg: DbMessage = {
           id: persistedAssistantId,
@@ -461,7 +572,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
               ? {
                   ...c,
                   title: nextTitle,
-                  messageCount: c.messageCount + 2,
+                  messageCount: nextMessageCount,
                   lastMessagePreview: optimisticUserMsg.content.slice(0, 120),
                   updatedAt: new Date().toISOString(),
                 }
@@ -587,8 +698,16 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
     setGeneratorLoading(true);
     setApiError(null);
     try {
+      const artifactRand =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
       const res = await apiFetch('/api/tutor/generate-artifact', {
         method: 'POST',
+        headers: {
+          'Idempotency-Key': `tutor-artifact-${conv.id}-${artifactRand}`,
+        },
         body: JSON.stringify({
           mode: generatorMode,
           subject: conv.subjectName,
@@ -607,14 +726,17 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
       setGeneratorOpen(false);
       setGeneratorTopic('');
       await loadMessagesForConversation(conv.id);
-      if (data.persisted?.conversationTitle) {
+      if (data.persisted?.conversationTitle || typeof data.persisted?.messageCount === 'number') {
         setConversations((prev) =>
           prev.map((c) =>
             c.id === conv!.id
               ? {
                   ...c,
-                  title: data.persisted.conversationTitle,
-                  messageCount: c.messageCount + 2,
+                  title: data.persisted?.conversationTitle ?? c.title,
+                  messageCount:
+                    typeof data.persisted?.messageCount === 'number'
+                      ? data.persisted.messageCount
+                      : c.messageCount + 2,
                   updatedAt: new Date().toISOString(),
                 }
               : c
@@ -1031,6 +1153,19 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
                   </div>
                 );
               })}
+              {hasMoreConversations && (
+                <button
+                  type="button"
+                  onClick={() => void loadMoreConversations()}
+                  disabled={loadingMoreConvs}
+                  className="w-full py-2 px-3 rounded-xl bg-surface-container-low hover:bg-surface-container text-xs font-bold text-primary transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {loadingMoreConvs ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : null}
+                  <span>{loadingMoreConvs ? 'Chargement...' : 'Charger plus'}</span>
+                </button>
+              )}
             </div>
           )}
 
@@ -1206,6 +1341,27 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
 
         {/* Conversation Stream */}
         <div className="bg-surface-container-lowest p-4 md:p-6 rounded-2xl shadow-sm flex flex-col gap-6 flex-1 overflow-y-auto max-h-[620px]">
+          {!loadingMessages && hasMoreOlderMessages && (
+            <div className="flex justify-center">
+              <button
+                type="button"
+                onClick={() => void loadOlderMessages()}
+                disabled={loadingOlderMessages}
+                className="px-4 py-1.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-xs font-bold text-primary transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {loadingOlderMessages ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <History className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {loadingOlderMessages
+                    ? 'Chargement...'
+                    : 'Charger les messages précédents'}
+                </span>
+              </button>
+            </div>
+          )}
           {loadingMessages ? (
             <div className="py-12 flex items-center justify-center gap-2 text-xs text-on-surface-variant">
               <Loader2 className="w-4 h-4 animate-spin text-primary" />

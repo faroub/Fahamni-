@@ -426,6 +426,9 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
 
       const res = await apiFetch(`/api/admin/exams/${examDetail.id}/upload-pdf`, {
         method: 'POST',
+        headers: {
+          'X-Admin-Confirm': 'ADMIN_UPLOAD_EXAM_PDF',
+        },
         body: JSON.stringify({
           filename: uploadFile.name,
           fileBase64,

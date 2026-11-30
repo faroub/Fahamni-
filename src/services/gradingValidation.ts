@@ -38,25 +38,25 @@ export const MOCK_SUJET_EXERCISES: Readonly<Record<1 | 2, readonly MockSujetExer
     1: Object.freeze([
       {
         id: 'ex1',
-        sujetNumber: 1,
+        sujetNumber: 1 as const,
         title: 'التمرين الأول — الاحتمالات والمتغيرات العشوائية',
         maxScore: 4,
       },
       {
         id: 'ex2',
-        sujetNumber: 1,
+        sujetNumber: 1 as const,
         title: 'التمرين الثاني — الأعداد المركبة والتحويلات',
         maxScore: 4,
       },
       {
         id: 'ex3',
-        sujetNumber: 1,
+        sujetNumber: 1 as const,
         title: 'التمرين الثالث — المتتاليات العددية',
         maxScore: 5,
       },
       {
         id: 'ex4',
-        sujetNumber: 1,
+        sujetNumber: 1 as const,
         title: 'التمرين الرابع — دراسة دالة أسية وحساب المساحة',
         maxScore: 7,
       },
@@ -64,25 +64,25 @@ export const MOCK_SUJET_EXERCISES: Readonly<Record<1 | 2, readonly MockSujetExer
     2: Object.freeze([
       {
         id: 's2-ex1',
-        sujetNumber: 2,
+        sujetNumber: 2 as const,
         title: 'التمرين الأول — القواسم والموافقات / الاحتمالات الشرطية',
         maxScore: 4,
       },
       {
         id: 's2-ex2',
-        sujetNumber: 2,
+        sujetNumber: 2 as const,
         title: 'التمرين الثاني — الهندسة في الفضاء',
         maxScore: 5,
       },
       {
         id: 's2-ex3',
-        sujetNumber: 2,
+        sujetNumber: 2 as const,
         title: 'التمرين الثالث — المتتاليات والتكامل',
         maxScore: 4,
       },
       {
         id: 's2-ex4',
-        sujetNumber: 2,
+        sujetNumber: 2 as const,
         title: 'التمرين الرابع — الدوال اللوغاريتمية',
         maxScore: 7,
       },

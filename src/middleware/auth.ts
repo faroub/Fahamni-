@@ -85,12 +85,26 @@ function isTokenIssuedBeforeRevocation(
  */
 export function createRequireAuthMiddleware(options?: {
   verifyIdToken?: IdTokenVerifier;
+  optional?: boolean;
 }) {
   const verifyToken = options?.verifyIdToken ?? verifyFirebaseIdToken;
+  const allowAnonymous = options?.optional === true;
 
   return async (req: AuthRequest, res: Response, next: NextFunction) => {
     const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    if (!authHeader) {
+      if (allowAnonymous) {
+        req.user = undefined;
+        req.account = undefined;
+        return next();
+      }
+      return res.status(401).json({
+        error: 'Authentication required. Please sign in.',
+        code: 'AUTH_REQUIRED',
+      });
+    }
+
+    if (!authHeader.startsWith('Bearer ')) {
       return res.status(401).json({
         error: 'Authentication required. Please sign in.',
         code: 'AUTH_REQUIRED',
@@ -198,6 +212,7 @@ export function createRequireAuthMiddleware(options?: {
 }
 
 export const requireAuth = createRequireAuthMiddleware();
+export const optionalAuth = createRequireAuthMiddleware({ optional: true });
 
 export const requireAdmin = (req: AuthRequest, res: Response, next: NextFunction) => {
   if (!req.account || !req.user) {

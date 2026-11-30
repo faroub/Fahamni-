@@ -101,6 +101,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
   const [scratchpadText, setScratchpadText] = useState('');
   const [secondsElapsed, setSecondsElapsed] = useState(0);
   const questionStartRef = useRef<number>(Date.now());
+  const submissionKeyRef = useRef<{ exerciseId: number; answer: string; key: string } | null>(null);
 
   // Hint API state
   const [hintLoading, setHintLoading] = useState(false);
@@ -204,6 +205,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
       const res = await apiFetch('/api/practice/hint', {
         method: 'POST',
         body: JSON.stringify({
+          exerciseId: currentExercise.id,
           questionPrompt: `${currentExercise.promptText} ${currentExercise.formulaLatex}`,
           subject: currentExercise.subjectName,
           userAttempt: currentExercise.exerciseType === 'PROBLEM_SOLVING' ? currentDraft : scratchpadText,
@@ -229,13 +231,34 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
     setHintError(null);
 
     const spentSec = Math.max(3, Math.round((Date.now() - questionStartRef.current) / 1000));
+    const trimmedDraft = currentDraft.trim();
+
+    if (
+      !submissionKeyRef.current ||
+      submissionKeyRef.current.exerciseId !== currentExercise.id ||
+      submissionKeyRef.current.answer !== trimmedDraft
+    ) {
+      const rand =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      submissionKeyRef.current = {
+        exerciseId: currentExercise.id,
+        answer: trimmedDraft,
+        key: `practice-${currentExercise.id}-${rand}`,
+      };
+    }
+    const idempotencyKey = submissionKeyRef.current.key;
 
     try {
       const res = await apiFetch('/api/practice/submit-answer', {
         method: 'POST',
+        headers: {
+          'Idempotency-Key': idempotencyKey,
+        },
         body: JSON.stringify({
           exerciseId: currentExercise.id,
-          answer: currentDraft.trim(),
+          answer: trimmedDraft,
           timeSpentSeconds: spentSec,
         }),
       });
@@ -245,6 +268,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
       }
 
       const outcome = data as SubmissionOutcome;
+      submissionKeyRef.current = null;
       setOutcomes((prev) => ({ ...prev, [currentExercise.id]: outcome }));
       notifyStudyProgressUpdated('exercise', Math.max(1, Math.round(spentSec / 60)));
 

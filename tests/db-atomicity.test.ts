@@ -15,6 +15,7 @@ import {
   exams,
   examSolutions,
   exercises,
+  mockExamSessions,
   notifications,
   payments,
   profiles,
@@ -45,7 +46,12 @@ import {
   uploadAndLinkExamPdf,
 } from '../src/db/documents.ts';
 import { appendConversationExchange, createConversation } from '../src/db/tutor.ts';
-import { gradeAndPersistExerciseAnswer, recordMockExamAttempt } from '../src/db/practice.ts';
+import {
+  createMockExamSession,
+  gradeAndPersistExerciseAnswer,
+  recordMockExamAttempt,
+  upsertMockExamSessionGrade,
+} from '../src/db/practice.ts';
 import {
   persistStudyGoalProgress,
   saveDailyStudyGoalConfig,
@@ -887,18 +893,30 @@ async function main() {
         .where(eq(quizAnswers.attemptId, r1.attemptId));
       assert.equal(answersForAttempt.length, 1, 'Exactly 1 quiz_answers row per attempt');
 
-      // 6d. Mid-tx failure on recordMockExamAttempt rolls back cleanly
+      // 6d. Mid-tx failure on recordMockExamAttempt rolls back cleanly (quiz_attempts + session status)
+      const mockSession = await createMockExamSession({
+        uid: student.uid,
+        sujetNumber: 1,
+        subjectName: 'Mathématiques',
+        wilayaLabel: 'Alger',
+        plannedDurationSeconds: 12600,
+      });
+      await upsertMockExamSessionGrade({
+        uid: student.uid,
+        sessionId: mockSession.id,
+        exerciseId: 'ex1',
+        score: 3.5,
+        maxScore: 4,
+        criteria: [{ label: 'Probabilités', awarded: 3.5, max: 4, comment: 'Correct' }],
+        feedback: 'Très bien.',
+      });
+
       const mockIdem = `mock-fail-${crypto.randomUUID()}`;
       await assert.rejects(
         recordMockExamAttempt(
           {
             uid: student.uid,
-            subjectName: 'Mathématiques',
-            score: 16,
-            maxScore: 20,
-            durationSeconds: 3600,
-            wilayaLabel: 'Alger',
-            weakTopics: ['Intégrales'],
+            sessionId: mockSession.id,
             idempotencyKey: mockIdem,
           },
           {
@@ -913,6 +931,13 @@ async function main() {
         .from(quizAttempts)
         .where(and(eq(quizAttempts.profileUid, student.uid), eq(quizAttempts.idempotencyKey, mockIdem)));
       assert.equal(mockAfterFail.length, 0, 'Rolled-back mock attempt must leave 0 rows');
+
+      const [sessionAfterFail] = await db
+        .select()
+        .from(mockExamSessions)
+        .where(eq(mockExamSessions.id, mockSession.id));
+      assert.equal(sessionAfterFail.status, 'IN_PROGRESS', 'Rolled-back mock session must stay IN_PROGRESS');
+      assert.equal(sessionAfterFail.attemptId, null, 'Rolled-back mock session must have null attemptId');
 
       return 'Rollback, 6x concurrent subject upsert (exact studyMinutes=18), idempotency & mock attempt rollback verified';
     });

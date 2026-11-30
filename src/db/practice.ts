@@ -18,6 +18,11 @@ import {
   findMockSujetExercise,
   getSujetExercises,
 } from '../services/gradingValidation.ts';
+import {
+  durationSecondsToRecordedMinutes,
+  recordLearningActivityEventInTx,
+  resolveCanonicalSubject,
+} from '../services/learningAnalyticsService.ts';
 
 export { AssessmentError };
 
@@ -434,8 +439,9 @@ export async function gradeAndPersistExerciseAnswer(
         aiFeedback: ex.exerciseType === 'PROBLEM_SOLVING' ? (params.aiFeedback ?? '').slice(0, 3000) : '',
       });
 
-      // Atomic UPSERT into subject-level student_progress (no read-before-write race or lost updates)
-      const addedMinutes = Math.max(1, Math.min(120, Math.round(safeDuration / 60)));
+      // Atomic UPSERT into subject-level student_progress cache (derived subject summary;
+      // NOT counted as study time in learningAnalyticsService to eliminate 2x double-counting)
+      const addedMinutes = durationSecondsToRecordedMinutes(safeDuration);
       if (ex.subjectId) {
         const initialMastery = isCorrect ? 65 : 35;
         await tx
@@ -469,6 +475,20 @@ export async function gradeAndPersistExerciseAnswer(
             },
           });
       }
+
+      // Single-source-of-truth timestamped study activity event (idempotent per attempt)
+      await recordLearningActivityEventInTx(tx, {
+        profileUid: params.uid,
+        activityType: 'EXERCISE_ATTEMPT',
+        sourceTable: 'quiz_attempts',
+        sourceId: attempt.id,
+        subjectId: ex.subjectId ?? null,
+        durationMinutes: addedMinutes,
+        exerciseCountDelta: 1,
+        label: subjectName,
+        idempotencyKey: `attempt:${attempt.id}`,
+        occurredAt: now,
+      });
 
       if (internalOptions?.beforeCommitHook) {
         await internalOptions.beforeCommitHook();
@@ -959,52 +979,65 @@ export async function recordMockExamAttempt(
         })
         .where(eq(mockExamSessions.id, session.id));
 
-      // Update subject-level student_progress ONLY when at least one exercise was genuinely graded
-      if (gradeRows.length > 0) {
-        const matchingSubject = await tx
-          .select()
-          .from(subjects)
-          .where(
-            sql`lower(${subjects.name}) LIKE lower(${'%' + session.subjectName.slice(0, 6) + '%'})`
-          )
-          .limit(1);
+      const allSubjects = await tx
+        .select({
+          id: subjects.id,
+          code: subjects.code,
+          name: subjects.name,
+          arabicName: subjects.arabicName,
+          coefficient: subjects.coefficient,
+          colorToken: subjects.colorToken,
+        })
+        .from(subjects);
+      const matchedSubject = resolveCanonicalSubject(session.subjectName, allSubjects);
+      const recordedMockMinutes = durationSecondsToRecordedMinutes(safeDuration);
 
-        if (matchingSubject.length > 0) {
-          const subId = matchingSubject[0].id;
-          const mins = Math.max(1, Math.min(240, Math.round(safeDuration / 60)));
-          const weakTag = weakTopics[0] ?? '';
+      // Update subject-level student_progress cache ONLY when at least one exercise was genuinely graded
+      if (gradeRows.length > 0 && matchedSubject) {
+        const subId = matchedSubject.id;
+        const weakTag = weakTopics[0] ?? '';
 
-          await tx
-            .insert(studentProgress)
-            .values({
-              profileUid: params.uid,
-              subjectId: subId,
-              examId: null,
-              lessonId: null,
+        await tx
+          .insert(studentProgress)
+          .values({
+            profileUid: params.uid,
+            subjectId: subId,
+            examId: null,
+            lessonId: null,
+            masteryPercent: accuracyPercent,
+            studyMinutes: recordedMockMinutes,
+            status: accuracyPercent >= 80 ? 'MASTERED' : 'IN_PROGRESS',
+            weakTopicTag: weakTag,
+            lastAccessedAt: now,
+            updatedAt: now,
+          })
+          .onConflictDoUpdate({
+            target: [studentProgress.profileUid, studentProgress.subjectId],
+            targetWhere: sql`${studentProgress.subjectId} IS NOT NULL AND ${studentProgress.examId} IS NULL AND ${studentProgress.lessonId} IS NULL`,
+            set: {
               masteryPercent: accuracyPercent,
-              studyMinutes: mins,
+              studyMinutes: sql`${studentProgress.studyMinutes} + ${recordedMockMinutes}`,
               status: accuracyPercent >= 80 ? 'MASTERED' : 'IN_PROGRESS',
-              weakTopicTag: weakTag,
+              weakTopicTag: weakTag ? weakTag : sql`${studentProgress.weakTopicTag}`,
               lastAccessedAt: now,
               updatedAt: now,
-            })
-            .onConflictDoUpdate({
-              target: [studentProgress.profileUid, studentProgress.subjectId],
-              targetWhere: sql`${studentProgress.subjectId} IS NOT NULL AND ${studentProgress.examId} IS NULL AND ${studentProgress.lessonId} IS NULL`,
-              set: {
-                masteryPercent: sql`GREATEST(${studentProgress.masteryPercent}, ${accuracyPercent})`,
-                studyMinutes: sql`${studentProgress.studyMinutes} + ${mins}`,
-                status:
-                  accuracyPercent >= 80
-                    ? 'MASTERED'
-                    : sql`CASE WHEN ${studentProgress.masteryPercent} >= 80 THEN 'MASTERED' ELSE 'IN_PROGRESS' END`,
-                weakTopicTag: weakTag ? weakTag : sql`${studentProgress.weakTopicTag}`,
-                lastAccessedAt: now,
-                updatedAt: now,
-              },
-            });
-        }
+            },
+          });
       }
+
+      // Single-source-of-truth timestamped study activity event (idempotent per attempt)
+      await recordLearningActivityEventInTx(tx, {
+        profileUid: params.uid,
+        activityType: 'MOCK_EXAM',
+        sourceTable: 'quiz_attempts',
+        sourceId: attempt.id,
+        subjectId: matchedSubject?.id ?? null,
+        durationMinutes: recordedMockMinutes,
+        exerciseCountDelta: 1,
+        label: session.subjectName,
+        idempotencyKey: `attempt:${attempt.id}`,
+        occurredAt: now,
+      });
 
       if (internalOptions?.beforeCommitHook) {
         await internalOptions.beforeCommitHook();

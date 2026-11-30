@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import type { Response } from 'express';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
@@ -16,46 +17,161 @@ import {
 } from './schema.ts';
 import { HydratedUserAccount, recordAuditLog } from './users.ts';
 
-const STORAGE_ROOT = path.resolve(process.cwd(), 'storage', 'documents');
-const MAX_PDF_BYTES = 12 * 1024 * 1024; // 12 MB
+const CONFIGURED_STORAGE_ROOT = path.resolve(
+  process.cwd(),
+  process.env.DOCUMENT_STORAGE_ROOT || path.join('storage', 'documents')
+);
+export const MAX_PDF_BYTES = 12 * 1024 * 1024; // 12 MB
+export const MAX_PDF_BASE64_CHARS = Math.ceil((MAX_PDF_BYTES * 4) / 3) + 128;
+
 const SAFE_STORAGE_KEY_RE = /^[a-f0-9-]{16,64}\.pdf$/i;
 const SAFE_STAGING_KEY_RE = /^[a-f0-9-]{16,64}\.pdf\.tmp$/i;
-const PDF_ACTIVE_CONTENT_RE = /\/(JavaScript|JS|Launch|RichMedia|XFA|EmbeddedFiles)\b/i;
+const PDF_HEADER_RE = /^%PDF-[12]\.\d/;
+const PDF_OBJECT_RE = /\b\d+\s+\d+\s+obj\b/;
+const PDF_ENDOBJ_RE = /\bendobj\b/;
+const PDF_STRUCTURE_RE = /(\/(Catalog|Root|Pages|ObjStm)\b|\bxref\b)/;
+const PDF_EOF_TAIL_RE = /%%EOF[\r\n\s]*$/;
+const PDF_ACTIVE_CONTENT_RE =
+  /\/(JavaScript|JS|Launch|RichMedia|XFA|EmbeddedFiles|OpenAction|AA|GoToR|GoToE|SubmitForm|ImportData|Sound|Movie)\b/i;
 
 export type PdfLinkTarget = 'ORIGINAL_EXAM' | 'OFFICIAL_SOLUTION' | 'AI_SOLUTION';
 export type DocumentVisibility = 'PUBLIC' | 'AUTHENTICATED' | 'PRIVATE';
+export type PdfCacheMode = 'no-store' | 'public-revalidate';
 
-function ensureStorageDir(): void {
-  if (!fs.existsSync(STORAGE_ROOT)) {
-    fs.mkdirSync(STORAGE_ROOT, { recursive: true });
+export class DocumentStorageError extends Error {
+  statusCode: number;
+  code: string;
+
+  constructor(statusCode: number, code: string, message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'DocumentStorageError';
+    this.statusCode = statusCode;
+    this.code = code;
   }
+}
+
+function ensureStorageDir(): string {
+  if (!fs.existsSync(CONFIGURED_STORAGE_ROOT)) {
+    fs.mkdirSync(CONFIGURED_STORAGE_ROOT, { recursive: true, mode: 0o750 });
+  }
+  return fs.realpathSync(CONFIGURED_STORAGE_ROOT);
 }
 
 export function getDocumentStorageRoot(): string {
-  ensureStorageDir();
-  return STORAGE_ROOT;
+  return ensureStorageDir();
 }
 
-function resolveConfinedPath(storageKey: string): string {
-  if (!SAFE_STORAGE_KEY_RE.test(storageKey)) {
-    throw new Error('Invalid document storage key.');
+export function resolveConfinedPath(storageKey: string): string {
+  if (
+    typeof storageKey !== 'string' ||
+    storageKey.includes('\0') ||
+    storageKey.includes('/') ||
+    storageKey.includes('\\') ||
+    storageKey.includes('..') ||
+    !SAFE_STORAGE_KEY_RE.test(storageKey)
+  ) {
+    throw new DocumentStorageError(400, 'INVALID_STORAGE_KEY', 'Invalid document storage key.');
   }
-  const resolved = path.resolve(STORAGE_ROOT, storageKey);
-  if (!resolved.startsWith(STORAGE_ROOT + path.sep)) {
-    throw new Error('Document path escapes confined storage directory.');
+  const realRoot = ensureStorageDir();
+  const resolved = path.resolve(realRoot, storageKey);
+  if (path.dirname(resolved) !== realRoot || !resolved.startsWith(realRoot + path.sep)) {
+    throw new DocumentStorageError(
+      400,
+      'PATH_CONFINEMENT_VIOLATION',
+      'Document path escapes confined storage directory.'
+    );
   }
   return resolved;
 }
 
 function resolveConfinedStagingPath(stagingKey: string): string {
-  if (!SAFE_STAGING_KEY_RE.test(stagingKey)) {
-    throw new Error('Invalid document staging key.');
+  if (
+    typeof stagingKey !== 'string' ||
+    stagingKey.includes('\0') ||
+    stagingKey.includes('/') ||
+    stagingKey.includes('\\') ||
+    stagingKey.includes('..') ||
+    !SAFE_STAGING_KEY_RE.test(stagingKey)
+  ) {
+    throw new DocumentStorageError(400, 'INVALID_STAGING_KEY', 'Invalid document staging key.');
   }
-  const resolved = path.resolve(STORAGE_ROOT, stagingKey);
-  if (!resolved.startsWith(STORAGE_ROOT + path.sep)) {
-    throw new Error('Document staging path escapes confined storage directory.');
+  const realRoot = ensureStorageDir();
+  const resolved = path.resolve(realRoot, stagingKey);
+  if (path.dirname(resolved) !== realRoot || !resolved.startsWith(realRoot + path.sep)) {
+    throw new DocumentStorageError(
+      400,
+      'PATH_CONFINEMENT_VIOLATION',
+      'Document staging path escapes confined storage directory.'
+    );
   }
   return resolved;
+}
+
+async function assertConfinedExistingFile(
+  filePath: string,
+  expectedSizeBytes?: number
+): Promise<{ realPath: string; sizeBytes: number }> {
+  const realRoot = ensureStorageDir();
+  let lstat: fs.Stats;
+  try {
+    lstat = await fs.promises.lstat(filePath);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+      throw new DocumentStorageError(404, 'DOCUMENT_FILE_MISSING', 'Document file not found.');
+    }
+    throw err;
+  }
+
+  if (lstat.isSymbolicLink() || !lstat.isFile()) {
+    throw new DocumentStorageError(
+      500,
+      'DOCUMENT_INTEGRITY_ERROR',
+      'Stored document is not a regular confined file.'
+    );
+  }
+
+  const realPath = await fs.promises.realpath(filePath);
+  if (path.dirname(realPath) !== realRoot || !realPath.startsWith(realRoot + path.sep)) {
+    throw new DocumentStorageError(
+      500,
+      'PATH_CONFINEMENT_VIOLATION',
+      'Stored document resolves outside the confined storage directory.'
+    );
+  }
+
+  if (lstat.size <= 0 || lstat.size > MAX_PDF_BYTES) {
+    throw new DocumentStorageError(
+      500,
+      'DOCUMENT_INTEGRITY_ERROR',
+      'Stored PDF file failed size integrity bounds.'
+    );
+  }
+
+  if (expectedSizeBytes !== undefined && lstat.size !== expectedSizeBytes) {
+    throw new DocumentStorageError(
+      500,
+      'DOCUMENT_INTEGRITY_ERROR',
+      'Stored PDF file size does not match verified database record.'
+    );
+  }
+
+  const fh = await fs.promises.open(realPath, 'r');
+  try {
+    const headerBuf = Buffer.alloc(10);
+    const { bytesRead } = await fh.read(headerBuf, 0, 10, 0);
+    const headAscii = headerBuf.subarray(0, bytesRead).toString('ascii');
+    if (bytesRead < 8 || !PDF_HEADER_RE.test(headAscii)) {
+      throw new DocumentStorageError(
+        500,
+        'DOCUMENT_INTEGRITY_ERROR',
+        'Stored file failed PDF signature verification.'
+      );
+    }
+  } finally {
+    await fh.close();
+  }
+
+  return { realPath, sizeBytes: lstat.size };
 }
 
 async function safeUnlinkFile(filePath: string): Promise<void> {
@@ -69,71 +185,190 @@ async function safeUnlinkFile(filePath: string): Promise<void> {
 }
 
 export function sanitizePdfFilename(rawFilename: string): string {
-  const base = path.basename(String(rawFilename || 'document.pdf')).trim();
+  const normalizedSlashes = String(rawFilename || 'document.pdf').replace(/\\/g, '/');
+  const base = path.posix.basename(normalizedSlashes).trim();
   const cleaned = base
-    .replace(/[\r\n\t\0"'<>|\\/:*?]/g, '_')
+    .replace(/[\x00-\x1F\x7F"'<>|/:;=?()*`]/g, '_')
+    .replace(/\.\.+/g, '.')
     .replace(/\s+/g, '_')
     .replace(/[^\x20-\x7E]/g, '')
+    .replace(/_+/g, '_')
     .slice(0, 110);
 
-  const withoutExt = cleaned.replace(/\.pdf$/i, '') || 'fahamni-document';
-  return `${withoutExt}.pdf`;
+  let stem = cleaned
+    .replace(/\.pdf$/i, '')
+    .replace(/^[._-]+/, '')
+    .replace(/[._-]+$/, '');
+
+  if (!stem || /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(stem)) {
+    stem = stem ? `doc-${stem}` : 'fahamni-document';
+  }
+
+  return `${stem}.pdf`;
 }
 
-function decodeAndValidatePdfBase64(rawBase64: string): {
+function encodeRfc5987ValueChars(input: string): string {
+  return encodeURIComponent(input).replace(
+    /['()*!]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+}
+
+export function buildSafeContentDisposition(
+  disposition: 'inline' | 'attachment',
+  rawFilename: string
+): string {
+  const safeName = sanitizePdfFilename(rawFilename).replace(/["\\;\r\n]/g, '_');
+  const encoded = encodeRfc5987ValueChars(safeName);
+  return `${disposition}; filename="${safeName}"; filename*=UTF-8''${encoded}`;
+}
+
+export function applyPdfSecurityHeaders(
+  res: Response,
+  options: {
+    disposition: 'inline' | 'attachment';
+    filename: string;
+    contentLength: number;
+    cacheMode: PdfCacheMode;
+    pdfSource?: 'uploaded' | 'generated';
+  }
+): void {
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Length', String(options.contentLength));
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  res.setHeader('Accept-Ranges', 'none');
+  res.setHeader(
+    'Content-Disposition',
+    buildSafeContentDisposition(options.disposition, options.filename)
+  );
+
+  if (options.pdfSource) {
+    res.setHeader('X-Fahamni-Pdf-Source', options.pdfSource);
+  }
+
+  if (options.cacheMode === 'public-revalidate') {
+    res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate');
+  } else {
+    res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+  }
+}
+
+export function decodeAndValidatePdfBase64(rawBase64: string): {
   buffer: Buffer;
   sha256Checksum: string;
 } {
   const trimmed = String(rawBase64 || '').trim();
   if (!trimmed) {
-    throw new Error('Empty PDF payload.');
+    throw new DocumentStorageError(400, 'EMPTY_PDF_PAYLOAD', 'Empty PDF payload.');
   }
 
   let body = trimmed;
   if (trimmed.startsWith('data:')) {
     const match = /^data:application\/pdf(?:;[^,]*)?;base64,([\s\S]+)$/i.exec(trimmed);
     if (!match) {
-      throw new Error('Invalid file format: only genuine PDF files (%PDF-) are accepted.');
+      throw new DocumentStorageError(
+        400,
+        'INVALID_PDF_FORMAT',
+        'Invalid file format: only genuine PDF files (%PDF-) are accepted.'
+      );
     }
     body = match[1];
   } else if (trimmed.includes(',')) {
-    throw new Error('Invalid file format: malformed Base64 payload.');
+    throw new DocumentStorageError(
+      400,
+      'INVALID_PDF_BASE64',
+      'Invalid file format: malformed Base64 payload.'
+    );
   }
 
   const stripped = body.replace(/[\r\n\t ]+/g, '');
-  const maxEncodedChars = Math.ceil((MAX_PDF_BYTES * 4) / 3) + 64;
-  if (stripped.length > maxEncodedChars) {
-    throw new Error('PDF exceeds the maximum allowed size of 12 MB.');
+  if (stripped.length > MAX_PDF_BASE64_CHARS) {
+    throw new DocumentStorageError(
+      413,
+      'PDF_TOO_LARGE',
+      'PDF exceeds the maximum allowed size of 12 MB.'
+    );
   }
   if (
     stripped.length < 4 ||
     stripped.length % 4 !== 0 ||
     !/^[A-Za-z0-9+/]+={0,2}$/.test(stripped)
   ) {
-    throw new Error('Invalid file format: malformed Base64 PDF payload.');
+    throw new DocumentStorageError(
+      400,
+      'INVALID_PDF_BASE64',
+      'Invalid file format: malformed Base64 PDF payload.'
+    );
   }
 
   const buffer = Buffer.from(stripped, 'base64');
   if (buffer.toString('base64') !== stripped) {
-    throw new Error('Invalid file format: non-canonical Base64 PDF payload.');
+    throw new DocumentStorageError(
+      400,
+      'INVALID_PDF_BASE64',
+      'Invalid file format: non-canonical Base64 PDF payload.'
+    );
   }
   if (buffer.length < 32) {
-    throw new Error('Uploaded file is too small to be a valid PDF document.');
+    throw new DocumentStorageError(
+      400,
+      'PDF_TOO_SMALL',
+      'Uploaded file is too small to be a valid PDF document.'
+    );
   }
   if (buffer.length > MAX_PDF_BYTES) {
-    throw new Error('PDF exceeds the maximum allowed size of 12 MB.');
+    throw new DocumentStorageError(
+      413,
+      'PDF_TOO_LARGE',
+      'PDF exceeds the maximum allowed size of 12 MB.'
+    );
   }
 
-  // Strict PDF magic-byte verification (%PDF-)
-  const magic = buffer.subarray(0, 5).toString('ascii');
-  if (magic !== '%PDF-') {
-    throw new Error('Invalid file format: only genuine PDF files (%PDF-) are accepted.');
+  // Strict PDF header signature verification (%PDF-1.x or %PDF-2.x at byte 0)
+  const headerPrefix = buffer.subarray(0, 12).toString('ascii');
+  if (!PDF_HEADER_RE.test(headerPrefix)) {
+    throw new DocumentStorageError(
+      400,
+      'INVALID_PDF_SIGNATURE',
+      'Invalid file format: only genuine PDF files (%PDF-) are accepted.'
+    );
   }
 
-  // Reject PDFs containing active script/launch/embedded exploit actions
+  // Structural verification: require PDF objects, catalog/structure, and clean trailing %%EOF
   const latin1Sample = buffer.toString('latin1');
+  if (
+    !PDF_OBJECT_RE.test(latin1Sample) ||
+    !PDF_ENDOBJ_RE.test(latin1Sample) ||
+    !PDF_STRUCTURE_RE.test(latin1Sample)
+  ) {
+    throw new DocumentStorageError(
+      400,
+      'MALFORMED_PDF_STRUCTURE',
+      'Invalid file format: malformed or incomplete PDF document structure.'
+    );
+  }
+
+  const tailWindow = buffer.subarray(Math.max(0, buffer.length - 1024)).toString('latin1');
+  if (!PDF_EOF_TAIL_RE.test(tailWindow)) {
+    throw new DocumentStorageError(
+      400,
+      'MALFORMED_PDF_EOF',
+      'Invalid file format: truncated PDF or unexpected trailing data after %%EOF.'
+    );
+  }
+
+  // Reject PDFs containing active scripts, auto-open actions, launch triggers, or embedded payloads
   if (PDF_ACTIVE_CONTENT_RE.test(latin1Sample)) {
-    throw new Error('Invalid file format: active PDF scripts or embedded executables are not permitted.');
+    throw new DocumentStorageError(
+      400,
+      'UNSAFE_PDF_ACTIVE_CONTENT',
+      'Invalid file format: active PDF scripts or embedded executables are not permitted.'
+    );
   }
 
   const sha256Checksum = crypto.createHash('sha256').update(buffer).digest('hex');
@@ -147,6 +382,52 @@ function normalizeDocIdempotencyKey(raw?: string | null): string | null {
   return trimmed;
 }
 
+async function writeAndVerifyStagingFile(stagingPath: string, buffer: Buffer): Promise<void> {
+  const fh = await fs.promises.open(stagingPath, 'wx', 0o640);
+  try {
+    let offset = 0;
+    while (offset < buffer.length) {
+      const { bytesWritten } = await fh.write(buffer, offset, buffer.length - offset, offset);
+      if (bytesWritten <= 0) {
+        throw new DocumentStorageError(
+          500,
+          'STORAGE_WRITE_INCOMPLETE',
+          'Incomplete write to document staging storage.'
+        );
+      }
+      offset += bytesWritten;
+    }
+    await fh.sync();
+  } finally {
+    await fh.close();
+  }
+
+  const st = await fs.promises.lstat(stagingPath);
+  if (st.isSymbolicLink() || !st.isFile() || st.size !== buffer.length) {
+    throw new DocumentStorageError(
+      500,
+      'STORAGE_VERIFY_FAILED',
+      'Staged PDF file failed storage size verification.'
+    );
+  }
+}
+
+async function promoteAndVerifyStagedFile(
+  stagingPath: string,
+  finalPath: string,
+  expectedSizeBytes: number
+): Promise<void> {
+  await fs.promises.rename(stagingPath, finalPath);
+  const st = await fs.promises.lstat(finalPath);
+  if (st.isSymbolicLink() || !st.isFile() || st.size !== expectedSizeBytes) {
+    throw new DocumentStorageError(
+      500,
+      'STORAGE_PROMOTE_VERIFY_FAILED',
+      'Promoted PDF file failed integrity verification.'
+    );
+  }
+}
+
 export async function saveValidatedPdfDocument(
   params: {
     fileBase64: string;
@@ -154,8 +435,12 @@ export async function saveValidatedPdfDocument(
     uploadedByUid: string;
     visibility?: DocumentVisibility;
     idempotencyKey?: string | null;
+    recordAudit?: boolean;
   },
-  internalOptions?: { beforeCommitHook?: () => Promise<void> }
+  internalOptions?: {
+    beforeStageWriteHook?: () => Promise<void>;
+    beforeCommitHook?: () => Promise<void>;
+  }
 ) {
   const { buffer, sha256Checksum } = decodeAndValidatePdfBase64(params.fileBase64);
   const safeFilename = sanitizePdfFilename(params.originalFilename);
@@ -168,8 +453,12 @@ export async function saveValidatedPdfDocument(
 
   let promoted = false;
   try {
-    // Stage validated file to disk BEFORE opening the DB transaction so disk I/O doesn't extend tx locks
-    await fs.promises.writeFile(stagingPath, buffer, { mode: 0o640 });
+    if (internalOptions?.beforeStageWriteHook) {
+      await internalOptions.beforeStageWriteHook();
+    }
+
+    // Stage and fsync validated file BEFORE opening the DB transaction
+    await writeAndVerifyStagingFile(stagingPath, buffer);
 
     const doc = await db.transaction(async (tx) => {
       if (idempotencyKey) {
@@ -184,10 +473,13 @@ export async function saveValidatedPdfDocument(
           )
           .limit(1);
         if (existing) {
+          const existingPath = resolveConfinedPath(existing.storageKey);
+          await assertConfinedExistingFile(existingPath, existing.sizeBytes);
           return existing;
         }
       }
 
+      const visibility: DocumentVisibility = params.visibility ?? 'AUTHENTICATED';
       const [inserted] = await tx
         .insert(documents)
         .values({
@@ -197,13 +489,31 @@ export async function saveValidatedPdfDocument(
           sizeBytes: buffer.length,
           sha256Checksum,
           uploadedByUid: params.uploadedByUid,
-          visibility: params.visibility ?? 'AUTHENTICATED',
+          visibility,
           idempotencyKey,
         })
         .returning();
 
-      await fs.promises.rename(stagingPath, finalPath);
+      await promoteAndVerifyStagedFile(stagingPath, finalPath, buffer.length);
       promoted = true;
+
+      if (params.recordAudit) {
+        await recordAuditLog(
+          {
+            actorUid: params.uploadedByUid,
+            action: 'ADMIN_UPLOAD_DOCUMENT',
+            entityType: 'document',
+            entityId: String(inserted.id),
+            metadata: {
+              originalFilename: inserted.originalFilename,
+              sizeBytes: inserted.sizeBytes,
+              visibility: inserted.visibility,
+              sha256Prefix: inserted.sha256Checksum.slice(0, 12),
+            },
+          },
+          tx
+        );
+      }
 
       if (internalOptions?.beforeCommitHook) {
         await internalOptions.beforeCommitHook();
@@ -212,7 +522,6 @@ export async function saveValidatedPdfDocument(
       return inserted;
     });
 
-    // If an idempotent replay returned an earlier doc, clean up our unused staging file
     if (!promoted) {
       await safeUnlinkFile(stagingPath);
     }
@@ -223,8 +532,13 @@ export async function saveValidatedPdfDocument(
     if (promoted) {
       await safeUnlinkFile(finalPath);
     }
-    console.error('Database error in saveValidatedPdfDocument:', error);
-    throw new Error('Failed to store PDF document.', { cause: error });
+    if (error instanceof DocumentStorageError) {
+      throw error;
+    }
+    console.error('Database/storage error in saveValidatedPdfDocument:', error);
+    throw new DocumentStorageError(500, 'STORAGE_PERSIST_FAILED', 'Failed to store PDF document.', {
+      cause: error,
+    });
   }
 }
 
@@ -245,6 +559,7 @@ export async function uploadAndLinkExamPdf(
     idempotencyKey?: string | null;
   },
   internalOptions?: {
+    beforeStageWriteHook?: () => Promise<void>;
     beforeFilePromoteHook?: () => Promise<void>;
     beforeCommitHook?: () => Promise<void>;
   }
@@ -260,8 +575,12 @@ export async function uploadAndLinkExamPdf(
 
   let promoted = false;
   try {
-    // Stage validated file before DB transaction to keep PostgreSQL lock duration minimal
-    await fs.promises.writeFile(stagingPath, buffer, { mode: 0o640 });
+    if (internalOptions?.beforeStageWriteHook) {
+      await internalOptions.beforeStageWriteHook();
+    }
+
+    // Stage and fsync validated file before DB transaction to keep lock duration minimal
+    await writeAndVerifyStagingFile(stagingPath, buffer);
 
     const result = await db.transaction(async (tx) => {
       // Lock the target exam row to serialize concurrent PDF uploads/links to the same exam
@@ -272,7 +591,7 @@ export async function uploadAndLinkExamPdf(
         .for('update');
 
       if (!examRow) {
-        throw new Error('Exam not found.');
+        throw new DocumentStorageError(404, 'EXAM_NOT_FOUND', 'Exam not found.');
       }
 
       // Check idempotency key inside transaction
@@ -289,6 +608,8 @@ export async function uploadAndLinkExamPdf(
           .limit(1);
 
         if (existingDoc) {
+          const existingPath = resolveConfinedPath(existingDoc.storageKey);
+          await assertConfinedExistingFile(existingPath, existingDoc.sizeBytes);
           return {
             document: existingDoc,
             link: {
@@ -302,6 +623,7 @@ export async function uploadAndLinkExamPdf(
         }
       }
 
+      const visibility: DocumentVisibility = params.visibility ?? 'AUTHENTICATED';
       const [insertedDoc] = await tx
         .insert(documents)
         .values({
@@ -311,7 +633,7 @@ export async function uploadAndLinkExamPdf(
           sizeBytes: buffer.length,
           sha256Checksum,
           uploadedByUid: params.actorUid,
-          visibility: params.visibility ?? 'AUTHENTICATED',
+          visibility,
           idempotencyKey,
         })
         .returning();
@@ -364,8 +686,10 @@ export async function uploadAndLinkExamPdf(
             examId: params.examId,
             examSlug: examRow.slug,
             target: params.target,
+            visibility: insertedDoc.visibility,
             originalFilename: insertedDoc.originalFilename,
             sizeBytes: insertedDoc.sizeBytes,
+            sha256Prefix: insertedDoc.sha256Checksum.slice(0, 12),
           },
         },
         tx
@@ -375,8 +699,8 @@ export async function uploadAndLinkExamPdf(
         await internalOptions.beforeFilePromoteHook();
       }
 
-      // Atomic POSIX rename promotes the staged PDF into its canonical path right before commit
-      await fs.promises.rename(stagingPath, finalPath);
+      // Atomic POSIX rename promotes the staged PDF right before DB commit, then verifies file
+      await promoteAndVerifyStagedFile(stagingPath, finalPath, buffer.length);
       promoted = true;
 
       if (internalOptions?.beforeCommitHook) {
@@ -406,18 +730,16 @@ export async function uploadAndLinkExamPdf(
     if (promoted) {
       await safeUnlinkFile(finalPath);
     }
-    console.error('Database error in uploadAndLinkExamPdf:', error);
-    if (
-      error instanceof Error &&
-      (error.message === 'Exam not found.' ||
-        error.message.includes('Invalid file format') ||
-        error.message.includes('maximum allowed size') ||
-        error.message.includes('too small') ||
-        error.message.includes('Empty PDF'))
-    ) {
+    if (error instanceof DocumentStorageError) {
       throw error;
     }
-    throw new Error('Failed to upload and link PDF document to exam.', { cause: error });
+    console.error('Database/storage error in uploadAndLinkExamPdf:', error);
+    throw new DocumentStorageError(
+      500,
+      'UPLOAD_LINK_FAILED',
+      'Failed to upload and link PDF document to exam.',
+      { cause: error }
+    );
   }
 }
 
@@ -439,18 +761,22 @@ export async function linkPdfToExam(
         .for('update');
 
       if (!examRow) {
-        throw new Error('Exam not found.');
+        throw new DocumentStorageError(404, 'EXAM_NOT_FOUND', 'Exam not found.');
       }
 
       const [docRow] = await tx
-        .select({ id: documents.id })
+        .select()
         .from(documents)
         .where(eq(documents.id, params.documentId))
         .limit(1);
 
       if (!docRow) {
-        throw new Error('Document not found.');
+        throw new DocumentStorageError(404, 'DOCUMENT_NOT_FOUND', 'Document not found.');
       }
+
+      // Ensure backing physical file actually exists and passes integrity before linking
+      const docPath = resolveConfinedPath(docRow.storageKey);
+      await assertConfinedExistingFile(docPath, docRow.sizeBytes);
 
       if (params.target === 'ORIGINAL_EXAM') {
         await tx
@@ -515,72 +841,220 @@ export async function linkPdfToExam(
       };
     });
   } catch (error) {
-    console.error('Database error in linkPdfToExam:', error);
-    if (
-      error instanceof Error &&
-      (error.message === 'Exam not found.' || error.message === 'Document not found.')
-    ) {
+    if (error instanceof DocumentStorageError) {
       throw error;
     }
-    throw new Error('Failed to link PDF document to exam.', { cause: error });
+    console.error('Database error in linkPdfToExam:', error);
+    throw new DocumentStorageError(500, 'LINK_FAILED', 'Failed to link PDF document to exam.', {
+      cause: error,
+    });
+  }
+}
+
+async function authorizeAndLocateDocument(
+  docId: number,
+  account: HydratedUserAccount | null
+): Promise<{
+  doc: typeof documents.$inferSelect;
+  realPath: string;
+  sizeBytes: number;
+  cacheMode: PdfCacheMode;
+} | null> {
+  const [doc] = await db.select().from(documents).where(eq(documents.id, docId)).limit(1);
+  if (!doc) {
+    if (!account) {
+      throw new DocumentStorageError(
+        401,
+        'AUTH_REQUIRED',
+        'Authentication required to access this document.'
+      );
+    }
+    return null;
+  }
+
+  const visibility = doc.visibility;
+  if (visibility !== 'PUBLIC' && visibility !== 'AUTHENTICATED' && visibility !== 'PRIVATE') {
+    throw new DocumentStorageError(403, 'INVALID_VISIBILITY', 'Forbidden: document access restricted.');
+  }
+
+  if (visibility === 'PRIVATE') {
+    if (!account) {
+      throw new DocumentStorageError(
+        401,
+        'AUTH_REQUIRED',
+        'Authentication required to access this private document.'
+      );
+    }
+    if (account.role !== 'ADMIN' && doc.uploadedByUid !== account.uid) {
+      void recordAuditLog({
+        actorUid: account.uid,
+        action: 'DOCUMENT_ACCESS_DENIED',
+        entityType: 'document',
+        entityId: String(docId),
+        metadata: {
+          visibility: doc.visibility,
+          reason: 'PRIVATE_VISIBILITY_DENIED',
+        },
+      });
+      throw new DocumentStorageError(
+        403,
+        'PRIVATE_DOCUMENT_FORBIDDEN',
+        'Forbidden: you do not have permission to access this private document.'
+      );
+    }
+  } else if (visibility === 'AUTHENTICATED') {
+    if (!account) {
+      throw new DocumentStorageError(
+        401,
+        'AUTH_REQUIRED',
+        'Authentication required to access this document.'
+      );
+    }
+  }
+
+  // Prevent non-admin/anonymous users from bypassing exam publication rules via direct document lookup
+  let hasUnpublishedOnlyLink = false;
+  if (!account || account.role !== 'ADMIN') {
+    const [directLinkedExams, solutionLinkedExams] = await Promise.all([
+      db
+        .select({ publicationStatus: exams.publicationStatus })
+        .from(exams)
+        .where(eq(exams.originalDocumentId, docId)),
+      db
+        .select({ publicationStatus: exams.publicationStatus })
+        .from(examSolutions)
+        .innerJoin(exams, eq(examSolutions.examId, exams.id))
+        .where(eq(examSolutions.solutionDocumentId, docId)),
+    ]);
+    const allLinked = [...directLinkedExams, ...solutionLinkedExams];
+    if (allLinked.length > 0 && !allLinked.some((e) => e.publicationStatus === 'PUBLISHED')) {
+      hasUnpublishedOnlyLink = true;
+      if (!account) {
+        throw new DocumentStorageError(
+          401,
+          'AUTH_REQUIRED',
+          'Authentication required to access this document.'
+        );
+      }
+      void recordAuditLog({
+        actorUid: account.uid,
+        action: 'DOCUMENT_ACCESS_DENIED',
+        entityType: 'document',
+        entityId: String(docId),
+        metadata: {
+          visibility: doc.visibility,
+          reason: 'UNPUBLISHED_EXAM_DOCUMENT',
+        },
+      });
+      throw new DocumentStorageError(
+        403,
+        'UNPUBLISHED_EXAM_DOCUMENT',
+        'Forbidden: this document belongs to an unpublished exam.'
+      );
+    }
+  }
+
+  const filePath = resolveConfinedPath(doc.storageKey);
+  let verified: { realPath: string; sizeBytes: number };
+  try {
+    verified = await assertConfinedExistingFile(filePath, doc.sizeBytes);
+  } catch (err) {
+    if (err instanceof DocumentStorageError && err.code === 'DOCUMENT_FILE_MISSING') {
+      console.warn(
+        `[Storage Integrity] Missing backing disk file for document #${doc.id} (${doc.storageKey})`
+      );
+      return null;
+    }
+    throw err;
+  }
+  const cacheMode: PdfCacheMode =
+    visibility === 'PUBLIC' && !hasUnpublishedOnlyLink ? 'public-revalidate' : 'no-store';
+
+  return {
+    doc,
+    realPath: verified.realPath,
+    sizeBytes: verified.sizeBytes,
+    cacheMode,
+  };
+}
+
+export async function getDocumentStreamForUser(
+  docId: number,
+  account: HydratedUserAccount | null
+): Promise<{
+  doc: typeof documents.$inferSelect;
+  filePath: string;
+  sizeBytes: number;
+  cacheMode: PdfCacheMode;
+  createReadStream: () => fs.ReadStream;
+} | null> {
+  try {
+    const located = await authorizeAndLocateDocument(docId, account);
+    if (!located) return null;
+
+    return {
+      doc: located.doc,
+      filePath: located.realPath,
+      sizeBytes: located.sizeBytes,
+      cacheMode: located.cacheMode,
+      createReadStream: () => fs.createReadStream(located.realPath, { highWaterMark: 64 * 1024 }),
+    };
+  } catch (error) {
+    if (error instanceof DocumentStorageError) {
+      throw error;
+    }
+    console.error('Error preparing document stream:', error);
+    throw new DocumentStorageError(
+      500,
+      'DOCUMENT_READ_FAILED',
+      'Unable to read stored PDF document.',
+      { cause: error }
+    );
   }
 }
 
 export async function getDocumentBinaryForUser(
   docId: number,
-  account: HydratedUserAccount
+  account: HydratedUserAccount | null
 ): Promise<{
   doc: typeof documents.$inferSelect;
   buffer: Buffer;
+  cacheMode: PdfCacheMode;
 } | null> {
   try {
-    const [doc] = await db.select().from(documents).where(eq(documents.id, docId)).limit(1);
-    if (!doc) return null;
+    const located = await authorizeAndLocateDocument(docId, account);
+    if (!located) return null;
 
-    if (
-      doc.visibility === 'PRIVATE' &&
-      account.role !== 'ADMIN' &&
-      doc.uploadedByUid !== account.uid
-    ) {
-      const err = new Error('Forbidden: you do not have permission to access this private document.');
-      (err as Error & { statusCode?: number }).statusCode = 403;
-      throw err;
+    const buffer = await fs.promises.readFile(located.realPath);
+    if (buffer.length !== located.doc.sizeBytes) {
+      throw new DocumentStorageError(
+        500,
+        'DOCUMENT_INTEGRITY_ERROR',
+        'Stored PDF file size does not match verified database record.'
+      );
     }
 
-    // Prevent students from bypassing exam publication rules via direct /api/documents/:docId lookup
-    if (account.role !== 'ADMIN') {
-      const [directLinkedExams, solutionLinkedExams] = await Promise.all([
-        db
-          .select({ publicationStatus: exams.publicationStatus })
-          .from(exams)
-          .where(eq(exams.originalDocumentId, docId)),
-        db
-          .select({ publicationStatus: exams.publicationStatus })
-          .from(examSolutions)
-          .innerJoin(exams, eq(examSolutions.examId, exams.id))
-          .where(eq(examSolutions.solutionDocumentId, docId)),
-      ]);
-      const allLinked = [...directLinkedExams, ...solutionLinkedExams];
-      if (allLinked.length > 0 && !allLinked.some((e) => e.publicationStatus === 'PUBLISHED')) {
-        const err = new Error('Forbidden: this document belongs to an unpublished exam.');
-        (err as Error & { statusCode?: number }).statusCode = 403;
-        throw err;
-      }
+    const actualSha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+    if (actualSha256 !== located.doc.sha256Checksum) {
+      throw new DocumentStorageError(
+        500,
+        'DOCUMENT_CHECKSUM_MISMATCH',
+        'Stored PDF failed cryptographic checksum verification.'
+      );
     }
 
-    const filePath = resolveConfinedPath(doc.storageKey);
-    if (!fs.existsSync(filePath)) {
-      return null;
-    }
-
-    const buffer = await fs.promises.readFile(filePath);
-    return { doc, buffer };
+    return { doc: located.doc, buffer, cacheMode: located.cacheMode };
   } catch (error) {
-    if (error instanceof Error && (error as Error & { statusCode?: number }).statusCode === 403) {
+    if (error instanceof DocumentStorageError) {
       throw error;
     }
     console.error('Error reading document binary:', error);
-    throw new Error('Unable to read stored PDF document.', { cause: error });
+    throw new DocumentStorageError(
+      500,
+      'DOCUMENT_READ_FAILED',
+      'Unable to read stored PDF document.',
+      { cause: error }
+    );
   }
 }
 
@@ -728,9 +1202,10 @@ export async function listDocumentsForAdmin() {
 }
 
 /**
- * Atomically deletes the document metadata row and writes the audit record inside
- * a single transaction; removes the physical PDF file only AFTER the DB commit
- * succeeds (any crash between commit and unlink is recovered by reconcileOrphanedDocumentFiles).
+ * Atomically unlinks any exam / solution references, deletes the document metadata row,
+ * and writes the audit record inside a single transaction; removes the physical PDF file
+ * strictly AFTER the DB commit succeeds (any crash between commit and unlink is recovered
+ * by reconcileOrphanedDocumentFiles).
  */
 export async function deleteDocumentForAdmin(
   docId: number,
@@ -747,6 +1222,20 @@ export async function deleteDocumentForAdmin(
 
       if (!doc) return null;
 
+      // Lock & explicitly clear all referencing rows inside the transaction so zero broken refs remain
+      const now = new Date();
+      const unlinkedExams = await tx
+        .update(exams)
+        .set({ originalDocumentId: null, updatedAt: now })
+        .where(eq(exams.originalDocumentId, docId))
+        .returning({ id: exams.id });
+
+      const unlinkedSolutions = await tx
+        .update(examSolutions)
+        .set({ solutionDocumentId: null })
+        .where(eq(examSolutions.solutionDocumentId, docId))
+        .returning({ id: examSolutions.id, examId: examSolutions.examId });
+
       await tx.delete(documents).where(eq(documents.id, docId));
 
       await recordAuditLog(
@@ -759,6 +1248,9 @@ export async function deleteDocumentForAdmin(
             originalFilename: doc.originalFilename,
             sizeBytes: doc.sizeBytes,
             storageKey: doc.storageKey,
+            visibility: doc.visibility,
+            unlinkedExamIds: unlinkedExams.map((e) => e.id),
+            unlinkedSolutionIds: unlinkedSolutions.map((s) => s.id),
           },
         },
         tx
@@ -786,44 +1278,64 @@ export async function deleteDocumentForAdmin(
 
 /**
  * Crash-recovery reconciliation between filesystem storage (`storage/documents`)
- * and PostgreSQL `documents`. Removes stale `.tmp` staging files and orphaned
- * `.pdf` files whose DB metadata row was rolled back or deleted, while reporting
- * any DB rows whose backing disk file is missing.
+ * and PostgreSQL `documents`. Removes symlinks immediately without following targets,
+ * removes stale `.tmp` staging files and orphaned `.pdf` files whose DB metadata row
+ * was rolled back or deleted, cleans unexpected stray files past the grace period,
+ * and reports any DB rows whose backing disk file is missing.
  */
 export async function reconcileOrphanedDocumentFiles(options?: {
   gracePeriodMs?: number;
+  actorUid?: string;
 }): Promise<{
   removedTempFiles: string[];
   removedOrphanPdfFiles: string[];
+  removedSymlinks: string[];
   missingDiskFiles: string[];
 }> {
-  ensureStorageDir();
+  const realRoot = ensureStorageDir();
   const gracePeriodMs = Math.max(0, options?.gracePeriodMs ?? 5 * 60 * 1000);
   const cutoffMs = Date.now() - gracePeriodMs;
 
   const dbRows = await db.select({ storageKey: documents.storageKey }).from(documents);
   const knownKeys = new Set(dbRows.map((r) => r.storageKey));
 
-  const entries = await fs.promises.readdir(STORAGE_ROOT);
+  const entries = await fs.promises.readdir(realRoot);
   const diskPdfKeys = new Set<string>();
   const removedTempFiles: string[] = [];
   const removedOrphanPdfFiles: string[] = [];
+  const removedSymlinks: string[] = [];
 
   for (const name of entries) {
-    const isTmp = SAFE_STAGING_KEY_RE.test(name);
-    const isPdf = SAFE_STORAGE_KEY_RE.test(name);
-    if (!isTmp && !isPdf) continue;
+    if (!name || name === '.' || name === '..' || name.includes('/') || name.includes('\\')) {
+      continue;
+    }
 
-    const fullPath = isTmp ? resolveConfinedStagingPath(name) : resolveConfinedPath(name);
-    let stat: fs.Stats;
+    const fullPath = path.resolve(realRoot, name);
+    if (path.dirname(fullPath) !== realRoot || !fullPath.startsWith(realRoot + path.sep)) {
+      continue;
+    }
+
+    let lstat: fs.Stats;
     try {
-      stat = await fs.promises.stat(fullPath);
+      lstat = await fs.promises.lstat(fullPath);
     } catch {
       continue;
     }
-    if (!stat.isFile()) continue;
 
-    const pastGracePeriod = gracePeriodMs === 0 || stat.mtimeMs <= cutoffMs;
+    // Never follow symlinks inside storage root — remove the symlink entry itself immediately
+    if (lstat.isSymbolicLink()) {
+      await safeUnlinkFile(fullPath);
+      removedSymlinks.push(name);
+      continue;
+    }
+
+    if (!lstat.isFile()) {
+      continue;
+    }
+
+    const isTmp = SAFE_STAGING_KEY_RE.test(name);
+    const isPdf = SAFE_STORAGE_KEY_RE.test(name);
+    const pastGracePeriod = gracePeriodMs === 0 || lstat.mtimeMs <= cutoffMs;
 
     if (isTmp) {
       if (pastGracePeriod) {
@@ -833,10 +1345,31 @@ export async function reconcileOrphanedDocumentFiles(options?: {
       continue;
     }
 
-    diskPdfKeys.add(name);
+    if (!isPdf) {
+      // Remove unexpected non-PDF stray files inside confined storage once past grace period
+      if (pastGracePeriod) {
+        await safeUnlinkFile(fullPath);
+        removedOrphanPdfFiles.push(name);
+      }
+      continue;
+    }
+
     if (!knownKeys.has(name) && pastGracePeriod) {
       await safeUnlinkFile(fullPath);
       removedOrphanPdfFiles.push(name);
+      continue;
+    }
+
+    if (knownKeys.has(name)) {
+      if (lstat.size === 0) {
+        // Zero-byte corrupted file cannot be served; mark as missing and clean up
+        if (pastGracePeriod) {
+          await safeUnlinkFile(fullPath);
+          removedOrphanPdfFiles.push(name);
+        }
+      } else {
+        diskPdfKeys.add(name);
+      }
     }
   }
 
@@ -847,9 +1380,25 @@ export async function reconcileOrphanedDocumentFiles(options?: {
     }
   }
 
+  if (options?.actorUid) {
+    await recordAuditLog({
+      actorUid: options.actorUid,
+      action: 'ADMIN_RECONCILE_DOCUMENTS',
+      entityType: 'document_storage',
+      entityId: 'storage_documents',
+      metadata: {
+        removedTempCount: removedTempFiles.length,
+        removedOrphanPdfCount: removedOrphanPdfFiles.length,
+        removedSymlinkCount: removedSymlinks.length,
+        missingDiskCount: missingDiskFiles.length,
+      },
+    });
+  }
+
   return {
     removedTempFiles,
     removedOrphanPdfFiles,
+    removedSymlinks,
     missingDiskFiles,
   };
 }

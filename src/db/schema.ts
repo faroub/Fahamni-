@@ -70,7 +70,7 @@ export const studentProfiles = pgTable(
     matricule: text('matricule').notNull().default(''),
     phone: text('phone').notNull().default(''),
     dailyGoalMinutes: integer('daily_goal_minutes').notNull().default(90),
-    studyStreakDays: integer('study_streak_days').notNull().default(1),
+    studyStreakDays: integer('study_streak_days').notNull().default(0),
     targetGrade: doublePrecision('target_grade').notNull().default(16.5),
     preferredDialect: text('preferred_dialect').notNull().default('mixte'),
     pedagogicStyle: text('pedagogic_style').notNull().default('rigorous'),
@@ -583,6 +583,56 @@ export const dailyGoalMilestones = pgTable(
   ]
 );
 
+export const learningActivityEvents = pgTable(
+  'learning_activity_events',
+  {
+    id: serial('id').primaryKey(),
+    profileUid: text('profile_uid')
+      .notNull()
+      .references(() => profiles.uid, { onDelete: 'cascade' }),
+    activityType: text('activity_type').notNull(), // 'EXERCISE_ATTEMPT' | 'MOCK_EXAM' | 'LESSON_STUDY' | 'EXAM_REVIEW' | 'STUDY_SESSION' | 'MANUAL_EXERCISE' | 'DAILY_TASK'
+    sourceTable: text('source_table').notNull(), // 'quiz_attempts' | 'student_progress' | 'daily_study_tasks'
+    sourceId: text('source_id').notNull(),
+    subjectId: integer('subject_id').references(() => subjects.id, { onDelete: 'set null' }),
+    examId: integer('exam_id').references(() => exams.id, { onDelete: 'set null' }),
+    lessonId: integer('lesson_id').references(() => lessons.id, { onDelete: 'set null' }),
+    durationMinutes: integer('duration_minutes').notNull().default(0),
+    exerciseCountDelta: integer('exercise_count_delta').notNull().default(0),
+    label: text('label').notNull().default(''),
+    idempotencyKey: text('idempotency_key').notNull(),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).defaultNow().notNull(),
+    activityDateUtc: text('activity_date_utc').notNull(), // UTC YYYY-MM-DD
+  },
+  (table) => [
+    uniqueIndex('learning_activity_events_user_idem_uidx').on(
+      table.profileUid,
+      table.idempotencyKey
+    ),
+    index('learning_activity_events_user_date_idx').on(table.profileUid, table.activityDateUtc),
+    index('learning_activity_events_user_occurred_idx').on(
+      table.profileUid,
+      table.occurredAt.desc()
+    ),
+    index('learning_activity_events_source_idx').on(
+      table.profileUid,
+      table.sourceTable,
+      table.sourceId
+    ),
+    check(
+      'learning_activity_events_valid_type',
+      sql`${table.activityType} IN ('EXERCISE_ATTEMPT', 'MOCK_EXAM', 'LESSON_STUDY', 'EXAM_REVIEW', 'STUDY_SESSION', 'MANUAL_EXERCISE', 'DAILY_TASK')`
+    ),
+    check(
+      'learning_activity_events_duration_bounds',
+      sql`${table.durationMinutes} >= 0 AND ${table.durationMinutes} <= 360`
+    ),
+    check(
+      'learning_activity_events_exercise_delta_bounds',
+      sql`${table.exerciseCountDelta} >= 0 AND ${table.exerciseCountDelta} <= 1`
+    ),
+  ]
+);
+
 export const favorites = pgTable(
   'favorites',
   {
@@ -624,6 +674,20 @@ export const aiConversations = pgTable(
   (table) => [
     index('ai_conversations_profile_idx').on(table.profileUid),
     index('ai_conversations_updated_idx').on(table.updatedAt),
+    index('ai_conversations_profile_updated_id_idx').on(
+      table.profileUid,
+      table.updatedAt.desc(),
+      table.id.desc()
+    ),
+    index('ai_conversations_profile_saved_idx')
+      .on(table.profileUid, table.updatedAt.desc(), table.id.desc())
+      .where(sql`${table.isSaved} = true`),
+    index('ai_conversations_profile_subject_idx').on(
+      table.profileUid,
+      table.subjectName,
+      table.updatedAt.desc(),
+      table.id.desc()
+    ),
     check('ai_conversations_message_count_non_negative', sql`${table.messageCount} >= 0`),
   ]
 );
@@ -648,6 +712,12 @@ export const aiMessages = pgTable(
   },
   (table) => [
     index('ai_messages_conv_idx').on(table.conversationId),
+    index('ai_messages_conv_id_desc_idx').on(table.conversationId, table.id.desc()),
+    index('ai_messages_conv_role_created_idx').on(
+      table.conversationId,
+      table.role,
+      table.createdAt
+    ),
     uniqueIndex('ai_messages_conv_role_idempotency_uidx')
       .on(table.conversationId, table.role, table.idempotencyKey)
       .where(sql`${table.idempotencyKey} IS NOT NULL`),
@@ -939,6 +1009,22 @@ export const auditLogs = pgTable(
   ]
 );
 
+export const schedulerLeases = pgTable(
+  'scheduler_leases',
+  {
+    jobName: text('job_name').primaryKey(),
+    lockedBy: text('locked_by').notNull(),
+    leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }).notNull(),
+    lastStartedAt: timestamp('last_started_at', { withTimezone: true }),
+    lastCompletedAt: timestamp('last_completed_at', { withTimezone: true }),
+    lastStatus: text('last_status').notNull().default('IDLE'), // 'IDLE' | 'RUNNING' | 'SUCCEEDED' | 'FAILED'
+    lastError: text('last_error'),
+    runCount: integer('run_count').notNull().default(0),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('scheduler_leases_expires_idx').on(table.leaseExpiresAt)]
+);
+
 // ============================================================================
 // RELATIONS
 // ============================================================================
@@ -954,6 +1040,7 @@ export const profilesRelations = relations(profiles, ({ one, many }) => ({
   quizAttempts: many(quizAttempts),
   progress: many(studentProgress),
   dailyStudyTasks: many(dailyStudyTasks),
+  learningActivityEvents: many(learningActivityEvents),
   subscriptions: many(subscriptions),
   notifications: many(notifications),
 }));

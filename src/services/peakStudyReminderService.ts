@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, ilike, isNotNull, ne, or } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, isNotNull, ne, or, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   aiConversations,
@@ -16,7 +16,6 @@ import {
   DailyStudyGoalSnapshot,
   getDailyStudyGoalSnapshot,
 } from '../db/dashboard.ts';
-import { createNotification } from '../db/notifications.ts';
 
 export type PeakWindowSource = 'LEARNED_HISTORY' | 'DEFAULT_BASELINE';
 export type PeakWindowConfidence = 'HIGH' | 'MEDIUM' | 'LOW';
@@ -285,9 +284,13 @@ async function computePeakWindowFromHistory(
   };
 }
 
-async function hasSentPeakReminderToday(uid: string, now: Date): Promise<boolean> {
+async function hasSentPeakReminderToday(
+  uid: string,
+  now: Date,
+  executor: Pick<typeof db, 'select'> = db
+): Promise<boolean> {
   const startOfToday = getStartOfTodayUtc(now);
-  const existing = await db
+  const existing = await executor
     .select({ id: notifications.id })
     .from(notifications)
     .where(
@@ -599,13 +602,42 @@ export async function evaluateAndTriggerPeakStudyReminder(
     prioritySubject,
   });
 
-  const created = await createNotification({
-    uid,
-    category: 'STUDY',
-    title: copy.title,
-    body: copy.body,
-    linkPage: copy.linkPage,
+  // Acquire per-user PostgreSQL advisory xact lock so concurrent scheduler replicas
+  // or parallel triggers can never emit duplicate daily peak study reminders.
+  const txOutcome = await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`peak_reminder:${uid}`}))`);
+
+    const sentInsideLock = await hasSentPeakReminderToday(uid, now, tx);
+    if (sentInsideLock) {
+      return { created: null as typeof notifications.$inferSelect | null, alreadySent: true };
+    }
+
+    const [inserted] = await tx
+      .insert(notifications)
+      .values({
+        profileUid: uid,
+        category: 'STUDY',
+        title: copy.title,
+        body: copy.body,
+        linkPage: copy.linkPage,
+        isRead: false,
+      })
+      .returning();
+
+    return { created: inserted ?? null, alreadySent: false };
   });
+
+  if (txOutcome.alreadySent || !txOutcome.created) {
+    return {
+      insight: {
+        ...insight,
+        nudgeSentToday: true,
+      },
+      notificationCreated: false,
+      notification: null,
+      reason: 'ALREADY_NOTIFIED_TODAY',
+    };
+  }
 
   return {
     insight: {
@@ -613,7 +645,7 @@ export async function evaluateAndTriggerPeakStudyReminder(
       nudgeSentToday: true,
     },
     notificationCreated: true,
-    notification: created,
+    notification: txOutcome.created,
     reason: 'TRIGGERED',
   };
 }

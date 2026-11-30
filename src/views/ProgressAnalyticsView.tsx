@@ -4,10 +4,12 @@ import {
   AlertTriangle,
   Award,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Download,
   Flame,
   GraduationCap,
+  Info,
   Loader2,
   Lock,
   RefreshCw,
@@ -27,6 +29,13 @@ type TimeframeKey = 'week' | 'month' | 'term2' | 'year';
 
 interface ProgressAnalyticsResponse {
   timeframe: TimeframeKey;
+  dateBoundary?: {
+    timezone: 'UTC';
+    timeframeStartUtc: string;
+    timeframeEndUtc: string;
+    algerianWeekStartUtc: string;
+    algerianWeekEndUtc: string;
+  };
   student: {
     fullName: string;
     educationLevel: string;
@@ -36,28 +45,52 @@ interface ProgressAnalyticsResponse {
     targetGrade: number;
     dailyGoalMinutes: number;
     studyStreakDays: number;
+    longestStreakDays?: number;
   };
   summary: {
+    actualStudyMinutes?: number;
+    actualStudyHours?: number;
+    estimatedAiMinutes?: number;
+    estimatedAiHours?: number;
+    combinedStudyMinutes?: number;
+    combinedStudyHours?: number;
     totalStudyMinutes: number;
     totalStudyHours: number;
+    currentWeekActualMinutes?: number;
+    currentWeekActualHours?: number;
+    currentWeekEstimatedAiMinutes?: number;
     studyStreakDays: number;
+    longestStreakDays?: number;
+    weeklyActiveDays?: number;
+    weeklyGoalMetDays?: number;
     totalAttempts: number;
     totalExercisesSolved: number;
     totalCorrectAnswers: number;
     accuracyPercent: number;
     mockExamsCompleted: number;
+    mockExamStats?: {
+      completedCount: number;
+      averageScore20: number | null;
+      bestScore20: number | null;
+      latestScore20: number | null;
+      totalMinutes: number;
+    };
     examsViewedCount: number;
     examsMasteredCount: number;
     lessonsCompletedCount: number;
     aiExchangesCount: number;
-    predictedGrade: number;
+    predictedGrade: number | null;
+    weightedAverage20?: number | null;
+    masteredExamsBonus?: number;
     hasPerformanceData: boolean;
   };
   weeklyBars: {
     day: string;
     ar: string;
+    dateKey?: string;
     totalMinutes: number;
     totalHours: number;
+    estimatedAiMinutes?: number;
     heightPct: number;
     mathPct: number;
     physPct: number;
@@ -69,8 +102,11 @@ interface ProgressAnalyticsResponse {
     arabicName: string;
     coeff: number;
     attemptsCount: number;
+    studyMinutes?: number;
     masteryPercent: number;
-    estimatedGrade: number;
+    gradedAccuracyPercent?: number | null;
+    lessonCompletionPercent?: number | null;
+    estimatedGrade: number | null;
     weakPoint: string;
     status: string;
   }[];
@@ -95,6 +131,13 @@ interface ProgressAnalyticsResponse {
     description: string;
     unlocked: boolean;
     progressLabel: string;
+  }[];
+  metricFormulas?: {
+    id: string;
+    metric: string;
+    formula: string;
+    sourceOfTruth: string;
+    dateBoundary: string;
   }[];
 }
 
@@ -122,6 +165,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [syncedAt, setSyncedAt] = useState<string>('En cours...');
+  const [showFormulas, setShowFormulas] = useState(false);
 
   const loadAnalytics = useCallback(async (tf: TimeframeKey, isManualRefresh = false) => {
     if (isManualRefresh) {
@@ -157,18 +201,27 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
   const handleExportReport = () => {
     if (!analytics) return;
     const { student, summary, subjectPerformance, weakTopics } = analytics;
+    const actualMins = summary.actualStudyMinutes ?? summary.totalStudyMinutes;
+    const actualHrs = summary.actualStudyHours ?? summary.totalStudyHours;
+    const aiMins = summary.estimatedAiMinutes ?? 0;
+    const predictedLabel =
+      summary.hasPerformanceData && summary.predictedGrade !== null
+        ? `${summary.predictedGrade.toFixed(2)} / 20 (Moyenne pondérée par coefficients)`
+        : 'Aucune tentative notée sur la période';
+
     const lines = [
       'FAHAMNI — Bulletin Analytique de Progression (Format ONEC)',
       `Candidat: ${student.fullName} | Niveau: ${student.educationLevel} | Filière: ${student.branch}`,
       `Wilaya: ${student.wilaya || 'Algérie'} | Établissement: ${student.lycee || 'Non renseigné'}`,
-      `Période: ${TIMEFRAME_LABELS[timeframe]} | Note Estimée: ${summary.predictedGrade.toFixed(2)} / 20 (${summary.hasPerformanceData ? 'Calculée sur données réelles' : 'Baseline Objectif'})`,
-      `Temps d'étude: ${summary.totalStudyHours} h (${summary.totalStudyMinutes} min) | Exercices résolus: ${summary.totalExercisesSolved} (${summary.accuracyPercent}% précision)`,
-      `BAC Blancs complétés: ${summary.mockExamsCompleted} | Annales maîtrisées: ${summary.examsMasteredCount}`,
+      `Période: ${TIMEFRAME_LABELS[timeframe]} | Note Estimée: ${predictedLabel}`,
+      `Temps d'étude réel: ${actualHrs} h (${actualMins} min) | Temps IA estimé (séparé): ${aiMins} min (${summary.aiExchangesCount} échanges)`,
+      `Tentatives vérifiées: ${summary.totalAttempts} | Exercices répondus: ${summary.totalExercisesSolved} (${summary.accuracyPercent}% précision pondérée)`,
+      `BAC Blancs complétés: ${summary.mockExamsCompleted}${summary.mockExamStats?.averageScore20 !== null && summary.mockExamStats?.averageScore20 !== undefined ? ` (Moyenne ${summary.mockExamStats.averageScore20.toFixed(2)}/20)` : ''} | Annales maîtrisées: ${summary.examsMasteredCount}`,
       '',
       'Matière | Coeff | Sessions | Maîtrise | Note Estimée | Point à renforcer',
       ...subjectPerformance.map(
         (m) =>
-          `${m.subjectName} | Coeff ${m.coeff} | ${m.attemptsCount} | ${m.masteryPercent}% | ${m.estimatedGrade > 0 ? `${m.estimatedGrade}/20` : 'N/A'} | ${m.weakPoint}`
+          `${m.subjectName} | Coeff ${m.coeff} | ${m.attemptsCount} | ${m.masteryPercent}% | ${m.estimatedGrade !== null ? `${m.estimatedGrade.toFixed(1)}/20` : 'N/A'} | ${m.weakPoint}`
       ),
       '',
       'Thèmes faibles détectés:',
@@ -223,9 +276,15 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
   const { student, summary, weeklyBars, subjectPerformance, weakTopics, recentResults, achievements } =
     analytics;
 
-  const totalWeeklyHours = Number(
-    (weeklyBars.reduce((acc, b) => acc + b.totalMinutes, 0) / 60).toFixed(1)
-  );
+  const actualStudyMinutes = summary.actualStudyMinutes ?? summary.totalStudyMinutes;
+  const actualStudyHours = summary.actualStudyHours ?? summary.totalStudyHours;
+  const estimatedAiMinutes = summary.estimatedAiMinutes ?? 0;
+  const totalWeeklyHours =
+    summary.currentWeekActualHours ??
+    Number((weeklyBars.reduce((acc, b) => acc + b.totalMinutes, 0) / 60).toFixed(1));
+  const currentWeekAiMinutes =
+    summary.currentWeekEstimatedAiMinutes ??
+    weeklyBars.reduce((acc, b) => acc + (b.estimatedAiMinutes ?? 0), 0);
   const weeklyGoalHours = Number(((student.dailyGoalMinutes * 7) / 60).toFixed(1));
   const peakDay = weeklyBars.reduce(
     (best, cur) => (cur.totalMinutes > best.totalMinutes ? cur : best),
@@ -338,11 +397,11 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
       <div className="px-6 lg:px-12 py-8 max-w-7xl mx-auto w-full space-y-8">
         {/* 4 KPI Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-          {/* Card 1: Study Hours */}
+          {/* Card 1: Recorded Study Hours (distinct from Estimated AI Time) */}
           <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col justify-between overflow-hidden">
             <div className="flex items-center justify-between">
               <span className="text-[11px] uppercase tracking-wider text-on-surface-variant font-bold">
-                Total AI Study Hours
+                Temps d&apos;Étude Réel
               </span>
               <span className="p-2 rounded-xl bg-primary-fixed text-primary">
                 <Timer className="w-4 h-4" />
@@ -351,11 +410,11 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
             <div className="my-4">
               <div className="flex items-baseline gap-2">
                 <span className="font-code-formula text-3xl font-extrabold text-on-surface">
-                  {summary.totalStudyHours.toFixed(1)}
+                  {actualStudyHours.toFixed(1)}
                 </span>
                 <span className="text-xs text-on-surface-variant">hrs</span>
                 <span className="text-[11px] font-bold text-secondary bg-secondary-container px-2 py-0.5 rounded-full ml-auto font-code-formula">
-                  {summary.totalStudyMinutes} min
+                  {actualStudyMinutes} min
                 </span>
               </div>
               <div className="mt-3 w-full h-8 flex items-end gap-1">
@@ -375,7 +434,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
               </div>
             </div>
             <div className="pt-3 bg-surface-container-low/60 -mx-6 -mb-6 px-6 py-3 text-xs text-on-surface-variant truncate">
-              Objectif quotidien : <strong className="text-on-surface">{student.dailyGoalMinutes} min/j</strong> • {summary.aiExchangesCount} échanges IA
+              IA estimé (séparé) : <strong className="text-on-surface">~{estimatedAiMinutes} min</strong> ({summary.aiExchangesCount} échanges)
             </div>
           </div>
 
@@ -409,7 +468,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
               </div>
             </div>
             <div className="pt-3 bg-surface-container-low/60 -mx-6 -mb-6 px-6 py-3 text-xs text-on-surface-variant truncate">
-              {activeDaysCount}/7 jours actifs • <strong className="text-on-surface">{student.lycee || student.wilaya || 'Algérie'}</strong>
+              {activeDaysCount}/7 jours actifs • Record : <strong className="text-on-surface">{summary.longestStreakDays ?? summary.studyStreakDays} j</strong>
             </div>
           </div>
 
@@ -426,9 +485,9 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
             <div className="my-4">
               <div className="flex items-baseline gap-2">
                 <span className="font-code-formula text-3xl font-extrabold text-on-surface">
-                  {summary.totalExercisesSolved}
+                  {summary.totalAttempts}
                 </span>
-                <span className="text-xs text-on-surface-variant">Exercices</span>
+                <span className="text-xs text-on-surface-variant">Sessions notées</span>
               </div>
               <div className="mt-3 flex items-center gap-2">
                 <div className="flex-1 h-2 bg-surface-container-highest rounded-full overflow-hidden">
@@ -443,7 +502,11 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
               </div>
             </div>
             <div className="pt-3 bg-surface-container-low/60 -mx-6 -mb-6 px-6 py-3 text-xs text-on-surface-variant truncate">
-              {summary.mockExamsCompleted} BAC Blanc(s) • <strong className="text-on-surface">{summary.examsMasteredCount} annale(s) maîtrisée(s)</strong>
+              {summary.mockExamsCompleted} BAC Blanc(s)
+              {summary.mockExamStats?.averageScore20 !== null &&
+              summary.mockExamStats?.averageScore20 !== undefined
+                ? ` • Moy. ${summary.mockExamStats.averageScore20.toFixed(1)}/20`
+                : ` • ${summary.examsMasteredCount} annale(s) maîtrisée(s)`}
             </div>
           </div>
 
@@ -460,16 +523,22 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
             <div className="my-4">
               <div className="flex items-baseline gap-2">
                 <span className="font-code-formula text-3xl font-extrabold text-primary">
-                  {summary.predictedGrade.toFixed(2)}
+                  {summary.hasPerformanceData && summary.predictedGrade !== null
+                    ? summary.predictedGrade.toFixed(2)
+                    : '—'}
                 </span>
                 <span className="text-xs text-on-surface-variant">/ 20</span>
                 <span className="text-[10px] font-bold text-primary bg-primary-fixed px-2 py-0.5 rounded-full ml-auto">
-                  {summary.hasPerformanceData ? 'Calculé Live' : 'Baseline Objectif'}
+                  {summary.hasPerformanceData ? 'Pondéré Coeff' : 'En attente'}
                 </span>
               </div>
               <div className="mt-2 text-xs font-bold text-on-surface flex items-center gap-1.5">
                 <Trophy className="w-4 h-4 text-tertiary" />
-                <span>{getMentionLabel(summary.predictedGrade)}</span>
+                <span>
+                  {summary.hasPerformanceData && summary.predictedGrade !== null
+                    ? getMentionLabel(summary.predictedGrade)
+                    : 'Complétez un exercice noté'}
+                </span>
               </div>
             </div>
             <div className="pt-3 bg-primary-container text-on-primary -mx-6 -mb-6 px-6 py-3 text-xs font-medium truncate">
@@ -514,15 +583,17 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
                 <TrendingUp className="w-6 h-6 text-secondary shrink-0" />
                 <div>
                   <p className="text-sm font-bold text-on-surface">
-                    {totalWeeklyHours} hrs enregistrées{' '}
+                    {totalWeeklyHours} hrs réelles cette semaine{' '}
                     <span className="text-on-surface-variant font-normal">
-                      / Objectif {weeklyGoalHours}h ({TIMEFRAME_LABELS[timeframe]})
+                      / Objectif {weeklyGoalHours}h (Sam – Ven UTC)
                     </span>
                   </p>
                   <p className="text-xs text-secondary font-medium">
                     {totalWeeklyHours >= weeklyGoalHours
                       ? 'Objectif hebdomadaire atteint — excellent rythme de préparation.'
-                      : 'Continuez vos exercices et sessions IA pour compléter votre objectif.'}
+                      : currentWeekAiMinutes > 0
+                        ? `+ ~${currentWeekAiMinutes} min estimées avec le Tuteur IA cette semaine (comptées séparément).`
+                        : 'Continuez vos exercices, leçons et sessions chronométrées pour compléter votre objectif.'}
                   </p>
                 </div>
               </div>
@@ -599,7 +670,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
                       </td>
                       <td className="py-2.5 font-code-formula font-bold text-primary">×{row.coeff}</td>
                       <td className="py-2.5 font-code-formula font-bold text-on-surface">
-                        {row.estimatedGrade > 0 ? row.estimatedGrade.toFixed(1) : '—'}
+                        {row.estimatedGrade !== null ? row.estimatedGrade.toFixed(1) : '—'}
                       </td>
                       <td className="py-2.5 text-right">
                         <span
@@ -805,6 +876,45 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Documented Metric Formulas Disclosure */}
+        {analytics.metricFormulas && analytics.metricFormulas.length > 0 && (
+          <div className="bg-surface-container-lowest rounded-2xl p-5 shadow-sm">
+            <button
+              type="button"
+              onClick={() => setShowFormulas((prev) => !prev)}
+              className="w-full flex items-center justify-between gap-3 text-left cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5">
+                <Info className="w-4 h-4 text-primary shrink-0" />
+                <span className="text-xs font-bold text-on-surface">
+                  Méthodologie &amp; Formules de Calcul (Source unique UTC)
+                </span>
+              </div>
+              <ChevronDown
+                className={`w-4 h-4 text-on-surface-variant transition-transform ${
+                  showFormulas ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+            {showFormulas && (
+              <div className="mt-4 pt-4 border-t border-surface-container grid grid-cols-1 md:grid-cols-2 gap-3">
+                {analytics.metricFormulas.map((item) => (
+                  <div
+                    key={item.id}
+                    className="p-3 rounded-xl bg-surface-container-low text-xs space-y-1"
+                  >
+                    <p className="font-bold text-on-surface">{item.metric}</p>
+                    <p className="text-on-surface-variant leading-relaxed">{item.formula}</p>
+                    <p className="text-[11px] text-primary font-medium">
+                      Référence : {item.dateBoundary}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
