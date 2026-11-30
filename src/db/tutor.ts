@@ -1,68 +1,18 @@
-import { and, asc, desc, eq, gte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { db } from './index.ts';
-import { aiConversations, aiMessages, subscriptions } from './schema.ts';
+import { aiConversations, aiMessages } from './schema.ts';
 import { HydratedUserAccount } from './users.ts';
+import {
+  AiQuotaExceededError,
+  DailyAiUsage,
+  getCentralizedDailyAiUsage,
+} from '../services/aiQuotaService.ts';
 
-export interface DailyAiUsage {
-  usedToday: number;
-  dailyLimit: number;
-  remaining: number;
-  planTier: 'FREE' | 'STUDENT_PRO' | 'PREMIUM';
-  resetsAtIso: string;
-}
-
-const PLAN_DAILY_LIMITS: Record<'FREE' | 'STUDENT_PRO' | 'PREMIUM', number> = {
-  FREE: 15,
-  STUDENT_PRO: 100,
-  PREMIUM: 500,
-};
-
-function getStartOfUtcDay(): { start: Date; nextReset: Date } {
-  const now = new Date();
-  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0));
-  const nextReset = new Date(start.getTime() + 24 * 60 * 60 * 1000);
-  return { start, nextReset };
-}
+export type { DailyAiUsage };
 
 export async function getDailyAiUsage(account: HydratedUserAccount): Promise<DailyAiUsage> {
   try {
-    const { start, nextReset } = getStartOfUtcDay();
-
-    const [activeSubRows, countRows] = await Promise.all([
-      db
-        .select()
-        .from(subscriptions)
-        .where(and(eq(subscriptions.profileUid, account.uid), eq(subscriptions.status, 'ACTIVE')))
-        .orderBy(desc(subscriptions.createdAt))
-        .limit(1),
-      db
-        .select({ total: sql<number>`count(*)::int` })
-        .from(aiMessages)
-        .innerJoin(aiConversations, eq(aiMessages.conversationId, aiConversations.id))
-        .where(
-          and(
-            eq(aiConversations.profileUid, account.uid),
-            eq(aiMessages.role, 'assistant'),
-            eq(aiMessages.isAiGenerated, true),
-            gte(aiMessages.createdAt, start)
-          )
-        ),
-    ]);
-
-    const sub = activeSubRows[0];
-    const planTier = account.studentProfile.planTier;
-    const baseLimit = sub?.aiDailyLimit ?? PLAN_DAILY_LIMITS[planTier] ?? 15;
-    const dailyLimit = account.role === 'ADMIN' ? Math.max(baseLimit, 1000) : baseLimit;
-    const usedToday = Number(countRows[0]?.total ?? 0);
-    const remaining = Math.max(0, dailyLimit - usedToday);
-
-    return {
-      usedToday,
-      dailyLimit,
-      remaining,
-      planTier,
-      resetsAtIso: nextReset.toISOString(),
-    };
+    return await getCentralizedDailyAiUsage(account.uid);
   } catch (error) {
     console.error('Database error in getDailyAiUsage:', error);
     throw new Error('Unable to check AI usage quota.', { cause: error });
@@ -70,14 +20,9 @@ export async function getDailyAiUsage(account: HydratedUserAccount): Promise<Dai
 }
 
 export async function assertAiQuotaAvailable(account: HydratedUserAccount): Promise<DailyAiUsage> {
-  const usage = await getDailyAiUsage(account);
-  if (usage.remaining <= 0) {
-    const err = new Error(
-      `Daily AI Tutor limit reached (${usage.usedToday}/${usage.dailyLimit} requests for your ${usage.planTier} plan). Resets at midnight UTC or upgrade your plan for higher daily limits.`
-    );
-    (err as Error & { statusCode?: number; usage?: DailyAiUsage }).statusCode = 429;
-    (err as Error & { statusCode?: number; usage?: DailyAiUsage }).usage = usage;
-    throw err;
+  const usage = await getCentralizedDailyAiUsage(account.uid);
+  if (!usage.isUnlimited && usage.remaining <= 0) {
+    throw new AiQuotaExceededError(usage);
   }
   return usage;
 }

@@ -55,7 +55,6 @@ import {
 } from './src/db/documents.ts';
 import {
   appendConversationExchange,
-  assertAiQuotaAvailable,
   createConversation,
   deleteConversation,
   getConversationWithMessages,
@@ -64,6 +63,16 @@ import {
   setMessageFeedback,
   updateConversation,
 } from './src/db/tutor.ts';
+import {
+  AiQuotaError,
+  AiQuotaExceededError,
+  AiRequestTimeoutError,
+  DailyAiUsage,
+  executeWithAiQuota,
+  getAdminAiQuotaOverride,
+  reclaimAllExpiredAiReservations,
+  upsertAdminAiQuotaOverride,
+} from './src/services/aiQuotaService.ts';
 import {
   getExerciseById,
   gradeAndPersistExerciseAnswer,
@@ -78,10 +87,16 @@ import {
   updateLessonProgress,
 } from './src/db/learning.ts';
 import {
-  activateSubscriptionPlan,
+  cancelPendingPayment,
+  FinancialError,
   getSubscriptionOverview,
-  topUpWalletCredits,
+  initiateWalletTopUp,
+  requestSubscriptionPlanChange,
+  settleVerifiedPaymentEvent,
 } from './src/db/subscriptions.ts';
+import { verifyAndParsePaymentWebhook } from './src/services/paymentGateway.ts';
+import { db } from './src/db/index.ts';
+import { auditLogs } from './src/db/schema.ts';
 import {
   listUserNotifications,
   markAllNotificationsRead,
@@ -238,15 +253,41 @@ const learningGoalsSchema = z.object({
   targetGrade: z.number().min(10).max(20),
 });
 
-const changeSubscriptionSchema = z.object({
-  planTier: z.enum(['FREE', 'STUDENT_PRO', 'PREMIUM']),
-  billingCycle: z.enum(['MONTHLY', 'YEARLY']),
-  paymentMethod: z.enum(['EDAHABIA', 'CIB', 'BARIDIMOB', 'WALLET_DZD', 'FREE_TIER']),
-});
+const idempotencyKeySchema = z
+  .string()
+  .trim()
+  .min(8, 'Idempotency key must be at least 8 characters.')
+  .max(128, 'Idempotency key must be at most 128 characters.')
+  .regex(/^[A-Za-z0-9._:-]+$/, 'Idempotency key contains unsupported characters.');
+
+const changeSubscriptionSchema = z
+  .object({
+    planTier: z.enum(['FREE', 'STUDENT_PRO', 'PREMIUM']),
+    billingCycle: z.enum(['MONTHLY', 'YEARLY']),
+    paymentMethod: z.enum(['EDAHABIA', 'CIB', 'BARIDIMOB', 'WALLET_DZD', 'FREE_TIER']),
+    idempotencyKey: idempotencyKeySchema.optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.planTier !== 'FREE' && data.paymentMethod === 'FREE_TIER') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['paymentMethod'],
+        message: 'FREE_TIER cannot be used to authorize a paid subscription plan.',
+      });
+    }
+    if (data.planTier === 'FREE' && data.paymentMethod !== 'FREE_TIER') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['paymentMethod'],
+        message: 'Switching to the FREE plan must use paymentMethod FREE_TIER.',
+      });
+    }
+  });
 
 const topUpWalletSchema = z.object({
   amountDzd: z.union([z.literal(500), z.literal(1000), z.literal(2000), z.literal(5000)]),
   paymentMethod: z.enum(['EDAHABIA', 'CIB', 'BARIDIMOB']),
+  idempotencyKey: idempotencyKeySchema.optional(),
 });
 
 const adminUserPatchSchema = z.object({
@@ -347,7 +388,20 @@ const ALLOWED_TUTOR_ATTACHMENT_MIMES = new Set([
   'image/gif',
   'application/pdf',
 ]);
+const ALLOWED_EXAM_GRADE_IMAGE_MIMES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+]);
 const MAX_TUTOR_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB
+
+const adminAiQuotaOverrideSchema = z.object({
+  overrideDailyLimit: z.number().int().min(1).max(100000).nullable().optional(),
+  isUnlimited: z.boolean().optional().default(false),
+  reason: z.string().trim().max(300).optional().default(''),
+  expiresAtIso: z.string().datetime().nullable().optional(),
+});
 
 function getAiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -369,9 +423,61 @@ function cleanBase64(raw: string): string {
   return idx !== -1 ? raw.slice(idx + 1) : raw;
 }
 
+function extractAiIdempotencyKey(req: express.Request): string | undefined {
+  const headerVal = req.headers['idempotency-key'];
+  if (typeof headerVal === 'string' && headerVal.trim()) {
+    return headerVal.trim();
+  }
+  const bodyKey = (req.body as { idempotencyKey?: unknown } | undefined)?.idempotencyKey;
+  if (typeof bodyKey === 'string' && bodyKey.trim()) {
+    return bodyKey.trim();
+  }
+  return undefined;
+}
+
+function handleAiRouteError(
+  res: express.Response,
+  err: unknown,
+  fallbackMessage: string
+) {
+  if (err instanceof AiQuotaExceededError) {
+    res.setHeader('Retry-After', String(err.usage.retryAfterSeconds));
+    return res.status(429).json({
+      error: err.message,
+      code: err.code,
+      usage: err.usage,
+      resetsAtIso: err.usage.resetsAtIso,
+      retryAfterSeconds: err.usage.retryAfterSeconds,
+    });
+  }
+  if (err instanceof AiQuotaError) {
+    return res.status(err.statusCode).json({
+      error: err.message,
+      code: err.code,
+      ...(err.usage ? { usage: err.usage } : {}),
+    });
+  }
+  if (err instanceof AiRequestTimeoutError) {
+    return res.status(err.statusCode).json({
+      error: err.message,
+      code: err.code,
+    });
+  }
+  const message = err instanceof Error ? err.message : fallbackMessage;
+  const status = message.includes('GEMINI_API_KEY') ? 500 : 502;
+  return res.status(status).json({ error: message });
+}
+
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '20mb' }));
+  app.use(
+    express.json({
+      limit: '20mb',
+      verify: (req, _res, buf) => {
+        (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
+      },
+    })
+  );
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -523,18 +629,18 @@ async function startServer() {
       const payload = await generateStudyCompanionRecommendation({
         uid: req.account!.uid,
         forceRefresh,
+        idempotencyKey: extractAiIdempotencyKey(req),
       });
       return res.json(payload);
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Unable to generate Study Companion focus topic.';
-      const status =
-        message === 'Student profile not found.'
-          ? 404
-          : message.includes('GEMINI_API_KEY')
-            ? 500
-            : 502;
-      return res.status(status).json({ error: message });
+      if (error instanceof Error && error.message === 'Student profile not found.') {
+        return res.status(404).json({ error: error.message });
+      }
+      return handleAiRouteError(
+        res,
+        error,
+        'Unable to generate Study Companion focus topic.'
+      );
     }
   });
 
@@ -1057,6 +1163,55 @@ async function startServer() {
     }
   });
 
+  app.get(
+    '/api/admin/users/:uid/ai-quota-override',
+    requireAuth,
+    requireAdmin,
+    async (req: AuthRequest, res) => {
+      const targetUid = String(req.params.uid || '').trim();
+      if (!targetUid || targetUid.length > 128) {
+        return res.status(400).json({ error: 'Invalid user uid.' });
+      }
+      try {
+        const result = await getAdminAiQuotaOverride(targetUid);
+        return res.json(result);
+      } catch (err) {
+        return handleAiRouteError(res, err, 'Unable to load AI quota override.');
+      }
+    }
+  );
+
+  app.put(
+    '/api/admin/users/:uid/ai-quota-override',
+    requireAuth,
+    requireAdmin,
+    async (req: AuthRequest, res) => {
+      const targetUid = String(req.params.uid || '').trim();
+      if (!targetUid || targetUid.length > 128) {
+        return res.status(400).json({ error: 'Invalid user uid.' });
+      }
+      const parsed = adminAiQuotaOverrideSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Invalid AI quota override payload.',
+        });
+      }
+      try {
+        const result = await upsertAdminAiQuotaOverride({
+          actorUid: req.account!.uid,
+          targetUid,
+          overrideDailyLimit: parsed.data.overrideDailyLimit ?? null,
+          isUnlimited: parsed.data.isUnlimited,
+          reason: parsed.data.reason,
+          expiresAt: parsed.data.expiresAtIso ? new Date(parsed.data.expiresAtIso) : null,
+        });
+        return res.json(result);
+      } catch (err) {
+        return handleAiRouteError(res, err, 'Unable to update AI quota override.');
+      }
+    }
+  );
+
   app.get('/api/admin/content', requireAuth, requireAdmin, async (_req: AuthRequest, res) => {
     try {
       const catalog = await listAdminContentCatalog();
@@ -1427,13 +1582,12 @@ async function startServer() {
           .json({ error: 'Please provide a question or upload an exercise image/PDF.' });
       }
 
-      // Enforce daily plan quota server-side
-      await assertAiQuotaAvailable(req.account!);
-
       const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
       let validatedAttachmentName: string | null = null;
       let validatedAttachmentMime: string | null = null;
+      let cleanedAttachmentData: string | null = null;
 
+      // Validate attachment BEFORE reserving quota so invalid payloads never consume slots
       if (rawAttachment) {
         if (!ALLOWED_TUTOR_ATTACHMENT_MIMES.has(rawMime)) {
           return res.status(400).json({
@@ -1455,6 +1609,7 @@ async function startServer() {
             });
           }
         }
+        cleanedAttachmentData = cleaned;
         parts.push({
           inlineData: {
             mimeType: rawMime,
@@ -1470,7 +1625,6 @@ async function startServer() {
         validatedAttachmentMime = rawMime;
       }
 
-      const ai = getAiClient();
       const studentLevel = req.account?.studentProfile.educationLevel ?? 'BAC';
       const studentBranch = req.account?.studentProfile.branch ?? 'Sciences Expérimentales';
       const targetGrade = req.account?.studentProfile.targetGrade ?? 16;
@@ -1524,66 +1678,107 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
 
       parts.push({ text: promptText });
 
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
-        contents: { parts },
-        config: {
-          systemInstruction,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              intro: {
-                type: Type.STRING,
-                description: 'Warm bilingual opening acknowledging the exact concept or transcribed problem.',
-              },
-              expressionLatex: {
-                type: Type.STRING,
-                description: 'Main target formula or equation in pure LaTeX without $ delimiters.',
-              },
-              steps: {
-                type: Type.ARRAY,
-                description: '2 to 4 structured ONEC teaching steps.',
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    title: { type: Type.STRING },
-                    badge: { type: Type.STRING },
-                    explanation: { type: Type.STRING },
-                    formulaLatex: {
-                      type: Type.STRING,
-                      description: 'Key calculation line in pure LaTeX without $ delimiters.',
+      const idempotencyKey = extractAiIdempotencyKey(req);
+      const quotaResult = await executeWithAiQuota<{
+        parsed: Record<string, unknown>;
+        tokenEstimate: number;
+      }>({
+        uid: req.account!.uid,
+        endpoint: '/api/tutor/solve',
+        idempotencyKey,
+        requestPayloadForHash: {
+          conversationId: conversationId ?? null,
+          userDisplayPrompt,
+          subject,
+          dialect,
+          tone,
+          examContext: examContext ?? null,
+          attachmentMime: validatedAttachmentMime,
+          attachmentLen: cleanedAttachmentData?.length ?? 0,
+          attachmentPrefix: cleanedAttachmentData?.slice(0, 64) ?? '',
+        },
+        modelName: MODEL_NAME,
+        metadata: {
+          subject: String(subject).slice(0, 120),
+          dialect: String(dialect).slice(0, 16),
+          tone: String(tone).slice(0, 32),
+          hasAttachment: Boolean(validatedAttachmentMime),
+        },
+        run: async () => {
+          const ai = getAiClient();
+          const response = await ai.models.generateContent({
+            model: MODEL_NAME,
+            contents: { parts },
+            config: {
+              systemInstruction,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  intro: {
+                    type: Type.STRING,
+                    description:
+                      'Warm bilingual opening acknowledging the exact concept or transcribed problem.',
+                  },
+                  expressionLatex: {
+                    type: Type.STRING,
+                    description: 'Main target formula or equation in pure LaTeX without $ delimiters.',
+                  },
+                  steps: {
+                    type: Type.ARRAY,
+                    description: '2 to 4 structured ONEC teaching steps.',
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        title: { type: Type.STRING },
+                        badge: { type: Type.STRING },
+                        explanation: { type: Type.STRING },
+                        formulaLatex: {
+                          type: Type.STRING,
+                          description: 'Key calculation line in pure LaTeX without $ delimiters.',
+                        },
+                      },
+                      required: ['title', 'badge', 'explanation', 'formulaLatex'],
                     },
                   },
-                  required: ['title', 'badge', 'explanation', 'formulaLatex'],
+                  geometricNote: {
+                    type: Type.STRING,
+                    description:
+                      'Graphical, physical, or conceptual interpretation aligned with curriculum standards.',
+                  },
+                  trapWarning: {
+                    type: Type.STRING,
+                    description: 'Common exam mistake or barème point-loss trap to avoid.',
+                  },
+                  followUpPrompt: {
+                    type: Type.STRING,
+                    description: 'Short suggested next question or checkpoint for the student.',
+                  },
                 },
-              },
-              geometricNote: {
-                type: Type.STRING,
-                description: 'Graphical, physical, or conceptual interpretation aligned with curriculum standards.',
-              },
-              trapWarning: {
-                type: Type.STRING,
-                description: 'Common exam mistake or barème point-loss trap to avoid.',
-              },
-              followUpPrompt: {
-                type: Type.STRING,
-                description: 'Short suggested next question or checkpoint for the student.',
+                required: [
+                  'intro',
+                  'expressionLatex',
+                  'steps',
+                  'geometricNote',
+                  'trapWarning',
+                  'followUpPrompt',
+                ],
               },
             },
-            required: ['intro', 'expressionLatex', 'steps', 'geometricNote', 'trapWarning', 'followUpPrompt'],
-          },
+          });
+
+          const rawText = response.text;
+          if (!rawText) {
+            throw new Error('Empty response returned by Gemini API.');
+          }
+          const parsed = JSON.parse(rawText) as Record<string, unknown>;
+          const tokenEstimate = Math.ceil((promptText.length + rawText.length) / 4);
+          return { data: { parsed, tokenEstimate }, tokenEstimate };
         },
       });
 
-      const rawText = response.text;
-      if (!rawText) {
-        return res.status(502).json({ error: 'Empty response returned by Gemini API.' });
-      }
-
-      const parsed = JSON.parse(rawText) as Record<string, unknown>;
-
+      const parsed = quotaResult.data.parsed;
       let persisted: {
         conversationId: number;
         userMessageId: number;
@@ -1592,7 +1787,7 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
       } | null = null;
 
       const numericConvId = Number(conversationId);
-      if (Number.isInteger(numericConvId) && numericConvId > 0) {
+      if (!quotaResult.idempotentReplay && Number.isInteger(numericConvId) && numericConvId > 0) {
         const saved = await appendConversationExchange({
           uid: req.account!.uid,
           conversationId: numericConvId,
@@ -1601,7 +1796,7 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
           attachmentMimeType: validatedAttachmentMime,
           assistantContent: String(parsed.intro ?? ''),
           structuredJson: parsed,
-          tokenEstimate: Math.ceil((promptText.length + rawText.length) / 4),
+          tokenEstimate: quotaResult.data.tokenEstimate,
         });
         if (saved) {
           persisted = {
@@ -1613,23 +1808,14 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
         }
       }
 
-      const usage = await getDailyAiUsage(req.account!);
-
       return res.json({
         ...parsed,
         persisted,
-        usage,
+        usage: quotaResult.usage,
+        idempotentReplay: quotaResult.idempotentReplay,
       });
     } catch (err) {
-      if (err instanceof Error && (err as Error & { statusCode?: number }).statusCode === 429) {
-        return res.status(429).json({
-          error: err.message,
-          usage: (err as Error & { usage?: unknown }).usage,
-        });
-      }
-      const message = err instanceof Error ? err.message : 'Failed to generate AI tutor response.';
-      const status = message.includes('GEMINI_API_KEY') ? 500 : 502;
-      return res.status(status).json({ error: message });
+      return handleAiRouteError(res, err, 'Failed to generate AI tutor response.');
     }
   });
 
@@ -1642,10 +1828,7 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
     }
 
     try {
-      await assertAiQuotaAvailable(req.account!);
-
       const { mode, subject, topic, dialect, conversationId } = parsedReq.data;
-      const ai = getAiClient();
       const sp = req.account!.studentProfile;
 
       const langDesc =
@@ -1730,27 +1913,50 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
         };
       }
 
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
-        contents: prompt,
-        config: {
-          systemInstruction:
-            'You are FAHAMNI AI Educational Generator for Algerian students. Produce rigorous, curriculum-accurate structured study materials.',
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          responseMimeType: 'application/json',
-          responseSchema,
+      const idempotencyKey = extractAiIdempotencyKey(req);
+      const quotaResult = await executeWithAiQuota<{
+        artifact: Record<string, unknown>;
+        tokenEstimate: number;
+      }>({
+        uid: req.account!.uid,
+        endpoint: '/api/tutor/generate-artifact',
+        idempotencyKey,
+        requestPayloadForHash: {
+          mode,
+          subject,
+          topic,
+          dialect,
+          conversationId: conversationId ?? null,
+        },
+        modelName: MODEL_NAME,
+        metadata: { mode, subject, dialect },
+        run: async () => {
+          const ai = getAiClient();
+          const response = await ai.models.generateContent({
+            model: MODEL_NAME,
+            contents: prompt,
+            config: {
+              systemInstruction:
+                'You are FAHAMNI AI Educational Generator for Algerian students. Produce rigorous, curriculum-accurate structured study materials.',
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseMimeType: 'application/json',
+              responseSchema,
+            },
+          });
+
+          const rawText = response.text;
+          if (!rawText) {
+            throw new Error('Empty response from Gemini API.');
+          }
+          const artifact = JSON.parse(rawText) as Record<string, unknown>;
+          const tokenEstimate = Math.ceil((prompt.length + rawText.length) / 4);
+          return { data: { artifact, tokenEstimate }, tokenEstimate };
         },
       });
 
-      const rawText = response.text;
-      if (!rawText) {
-        return res.status(502).json({ error: 'Empty response from Gemini API.' });
-      }
-
-      const artifact = JSON.parse(rawText) as Record<string, unknown>;
-
+      const artifact = quotaResult.data.artifact;
       let persisted = null;
-      if (conversationId) {
+      if (!quotaResult.idempotentReplay && conversationId) {
         const modeLabel =
           mode === 'QUIZ'
             ? `Générer un Quiz IA : ${topic}`
@@ -1766,7 +1972,7 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
             artifactType: mode,
             artifact,
           },
-          tokenEstimate: Math.ceil((prompt.length + rawText.length) / 4),
+          tokenEstimate: quotaResult.data.tokenEstimate,
         });
         if (saved) {
           persisted = {
@@ -1778,18 +1984,15 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
         }
       }
 
-      const usage = await getDailyAiUsage(req.account!);
-      return res.json({ mode, artifact, persisted, usage });
+      return res.json({
+        mode,
+        artifact,
+        persisted,
+        usage: quotaResult.usage,
+        idempotentReplay: quotaResult.idempotentReplay,
+      });
     } catch (err) {
-      if (err instanceof Error && (err as Error & { statusCode?: number }).statusCode === 429) {
-        return res.status(429).json({
-          error: err.message,
-          usage: (err as Error & { usage?: unknown }).usage,
-        });
-      }
-      const message = err instanceof Error ? err.message : 'Failed to generate educational content.';
-      const status = message.includes('GEMINI_API_KEY') ? 500 : 502;
-      return res.status(status).json({ error: message });
+      return handleAiRouteError(res, err, 'Failed to generate educational content.');
     }
   });
 
@@ -1833,37 +2036,64 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
 
       let aiGradedScore: number | undefined;
       let aiFeedback: string | undefined;
+      let aiUsage: DailyAiUsage | undefined;
+      let aiIdempotentReplay = false;
 
+      // Enforce centralized AI quota ONLY when AI grading is invoked (PROBLEM_SOLVING)
       if (exRow.exercise.exerciseType === 'PROBLEM_SOLVING') {
-        await assertAiQuotaAvailable(req.account!);
-        const ai = getAiClient();
-        const gradeResp = await ai.models.generateContent({
-          model: MODEL_NAME,
-          contents: `Grade this Algerian student's written problem-solving answer strictly on a 0 to ${exRow.exercise.points} scale (0.25 pt increments).
+        const gradingPrompt = `Grade this Algerian student's written problem-solving answer strictly on a 0 to ${exRow.exercise.points} scale (0.25 pt increments).
 Prompt: ${exRow.exercise.promptText}
 Expected reference result: ${exRow.exercise.correctAnswer}
-Student written solution: ${parsed.data.answer}`,
-          config: {
-            systemInstruction:
-              'You are FAHAMNI ONEC Problem-Solving Grader AI. Evaluate the mathematical/scientific validity of the student solution fairly and return concise constructive feedback in French + Arabic terms.',
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                score: { type: Type.NUMBER },
-                feedback: { type: Type.STRING },
+Student written solution: ${parsed.data.answer}`;
+
+        const quotaResult = await executeWithAiQuota<{ score: number; feedback: string }>({
+          uid: req.account!.uid,
+          endpoint: '/api/practice/submit-answer',
+          idempotencyKey: extractAiIdempotencyKey(req),
+          requestPayloadForHash: {
+            exerciseId: parsed.data.exerciseId,
+            answer: parsed.data.answer,
+          },
+          modelName: MODEL_NAME,
+          metadata: {
+            exerciseId: parsed.data.exerciseId,
+            exerciseType: 'PROBLEM_SOLVING',
+          },
+          run: async () => {
+            const ai = getAiClient();
+            const gradeResp = await ai.models.generateContent({
+              model: MODEL_NAME,
+              contents: gradingPrompt,
+              config: {
+                systemInstruction:
+                  'You are FAHAMNI ONEC Problem-Solving Grader AI. Evaluate the mathematical/scientific validity of the student solution fairly and return concise constructive feedback in French + Arabic terms.',
+                thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+                responseMimeType: 'application/json',
+                responseSchema: {
+                  type: Type.OBJECT,
+                  properties: {
+                    score: { type: Type.NUMBER },
+                    feedback: { type: Type.STRING },
+                  },
+                  required: ['score', 'feedback'],
+                },
               },
-              required: ['score', 'feedback'],
-            },
+            });
+            if (!gradeResp.text) {
+              throw new Error('Empty grading response from Gemini API.');
+            }
+            const graded = JSON.parse(gradeResp.text) as { score: number; feedback: string };
+            return {
+              data: graded,
+              tokenEstimate: Math.ceil((gradingPrompt.length + gradeResp.text.length) / 4),
+            };
           },
         });
-        if (!gradeResp.text) {
-          return res.status(502).json({ error: 'Empty grading response from Gemini API.' });
-        }
-        const graded = JSON.parse(gradeResp.text) as { score: number; feedback: string };
-        aiGradedScore = graded.score;
-        aiFeedback = graded.feedback;
+
+        aiGradedScore = quotaResult.data.score;
+        aiFeedback = quotaResult.data.feedback;
+        aiUsage = quotaResult.usage;
+        aiIdempotentReplay = quotaResult.idempotentReplay;
       }
 
       const result = await gradeAndPersistExerciseAnswer({
@@ -1883,10 +2113,17 @@ Student written solution: ${parsed.data.answer}`,
         skipRecordInsert: true,
       }).catch(() => {});
 
-      return res.json(result);
+      return res.json({
+        ...result,
+        ...(aiUsage ? { usage: aiUsage, idempotentReplay: aiIdempotentReplay } : {}),
+      });
     } catch (err) {
-      if (err instanceof Error && (err as Error & { statusCode?: number }).statusCode === 429) {
-        return res.status(429).json({ error: err.message });
+      if (
+        err instanceof AiQuotaExceededError ||
+        err instanceof AiQuotaError ||
+        err instanceof AiRequestTimeoutError
+      ) {
+        return handleAiRouteError(res, err, 'Unable to grade practice answer.');
       }
       const message = err instanceof Error ? err.message : 'Unable to grade practice answer.';
       return res.status(500).json({ error: message });
@@ -2028,19 +2265,36 @@ Student written solution: ${parsed.data.answer}`,
       });
     }
 
+    const headerKey =
+      typeof req.headers['idempotency-key'] === 'string'
+        ? req.headers['idempotency-key']
+        : undefined;
+    const idempotencyKey = headerKey ?? parsed.data.idempotencyKey;
+
     try {
-      const result = await activateSubscriptionPlan({
+      const result = await requestSubscriptionPlanChange({
         uid: req.account!.uid,
         planTier: parsed.data.planTier,
         billingCycle: parsed.data.billingCycle,
         paymentMethod: parsed.data.paymentMethod,
+        idempotencyKey,
       });
-      return res.status(201).json(result);
+      const statusCode = result.settlementRequired
+        ? 202
+        : result.idempotentReplay
+          ? 200
+          : 201;
+      return res.status(statusCode).json(result);
     } catch (err) {
-      if (err instanceof Error && (err as Error & { statusCode?: number }).statusCode === 400) {
-        return res.status(400).json({ error: err.message });
+      if (err instanceof FinancialError) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
       }
-      const message = err instanceof Error ? err.message : 'Unable to activate subscription.';
+      if (err instanceof Error && (err as Error & { statusCode?: number }).statusCode) {
+        return res
+          .status((err as Error & { statusCode?: number }).statusCode!)
+          .json({ error: err.message });
+      }
+      const message = err instanceof Error ? err.message : 'Unable to process subscription change.';
       return res.status(500).json({ error: message });
     }
   });
@@ -2053,16 +2307,103 @@ Student written solution: ${parsed.data.answer}`,
       });
     }
 
+    const headerKey =
+      typeof req.headers['idempotency-key'] === 'string'
+        ? req.headers['idempotency-key']
+        : undefined;
+    const idempotencyKey = headerKey ?? parsed.data.idempotencyKey;
+
     try {
-      const result = await topUpWalletCredits({
+      const result = await initiateWalletTopUp({
         uid: req.account!.uid,
         amountDzd: parsed.data.amountDzd,
         paymentMethod: parsed.data.paymentMethod,
+        idempotencyKey,
       });
-      return res.status(201).json(result);
+      return res.status(result.idempotentReplay ? 200 : 202).json(result);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to complete wallet top-up.';
+      if (error instanceof FinancialError) {
+        return res.status(error.statusCode).json({ error: error.message, code: error.code });
+      }
+      const message = error instanceof Error ? error.message : 'Unable to initiate wallet top-up.';
       return res.status(500).json({ error: message });
+    }
+  });
+
+  app.post(
+    '/api/subscriptions/payments/:referenceCode/cancel',
+    requireAuth,
+    async (req: AuthRequest, res) => {
+      const referenceCode = String(req.params.referenceCode || '').trim();
+      if (!referenceCode || referenceCode.length > 120) {
+        return res.status(400).json({ error: 'Invalid payment reference code.' });
+      }
+
+      try {
+        const result = await cancelPendingPayment({
+          uid: req.account!.uid,
+          referenceCode,
+        });
+        return res.json(result);
+      } catch (error) {
+        if (error instanceof FinancialError) {
+          return res.status(error.statusCode).json({ error: error.message, code: error.code });
+        }
+        const message =
+          error instanceof Error ? error.message : 'Unable to cancel pending payment.';
+        return res.status(500).json({ error: message });
+      }
+    }
+  );
+
+  app.post('/api/payments/webhook', async (req, res) => {
+    const rawBody = (req as express.Request & { rawBody?: Buffer }).rawBody;
+    const verification = verifyAndParsePaymentWebhook({
+      rawBody: rawBody ?? Buffer.alloc(0),
+      headers: req.headers,
+    });
+
+    if (!verification.ok) {
+      if (verification.statusCode === 401) {
+        await db
+          .insert(auditLogs)
+          .values({
+            actorUid: null,
+            action: 'WEBHOOK_SIGNATURE_REJECTED',
+            entityType: 'payment_webhook',
+            entityId: verification.code,
+            metadata: {
+              code: verification.code,
+              reason: verification.error,
+              hasChargilySignature: Boolean(req.headers['signature']),
+              hasFahamniSignature: Boolean(req.headers['x-fahamni-signature']),
+            },
+          })
+          .catch(() => {});
+      }
+      return res
+        .status(verification.statusCode)
+        .json({ error: verification.error, code: verification.code });
+    }
+
+    try {
+      const outcome = await settleVerifiedPaymentEvent(verification.event);
+      if (
+        outcome.outcome === 'VERIFICATION_FAILED' ||
+        outcome.outcome === 'INVALID_TRANSITION'
+      ) {
+        return res.status(422).json(outcome);
+      }
+      if (outcome.outcome === 'NOT_FOUND') {
+        return res.status(404).json(outcome);
+      }
+      return res.status(200).json(outcome);
+    } catch (error) {
+      if (error instanceof FinancialError) {
+        return res.status(error.statusCode).json({ error: error.message, code: error.code });
+      }
+      console.error('Error processing verified payment webhook:', error);
+      return res.status(500).json({ error: 'Unable to process payment settlement webhook.' });
     }
   });
 
@@ -2158,39 +2499,69 @@ Student written solution: ${parsed.data.answer}`,
   app.post('/api/practice/hint', requireAuth, async (req: AuthRequest, res) => {
     try {
       const { questionPrompt, subject = 'Mathématiques', userAttempt = '' } = req.body ?? {};
-      if (!questionPrompt || typeof questionPrompt !== 'string') {
+      if (!questionPrompt || typeof questionPrompt !== 'string' || !questionPrompt.trim()) {
         return res.status(400).json({ error: 'questionPrompt is required.' });
       }
 
-      const ai = getAiClient();
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
-        contents: `Question (${subject}): ${questionPrompt}\nStudent draft attempt: ${userAttempt || 'None yet'}\nGive a concise Socratic hint in French + Arabic mathematical terms WITHOUT revealing the final answer letter or final numeric result.`,
-        config: {
-          systemInstruction:
-            'You are FAHAMNI Practice Hint Engine for Algerian students. Guide the student toward the right theorem or formula without giving away the final answer.',
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              hint: { type: Type.STRING },
-              keyConcept: { type: Type.STRING },
-              trapToAvoid: { type: Type.STRING },
+      const cleanPrompt = questionPrompt.trim().slice(0, 4000);
+      const cleanSubject =
+        typeof subject === 'string' && subject.trim() ? subject.trim().slice(0, 120) : 'Mathématiques';
+      const cleanAttempt =
+        typeof userAttempt === 'string' ? userAttempt.trim().slice(0, 4000) : '';
+
+      const promptContent = `Question (${cleanSubject}): ${cleanPrompt}\nStudent draft attempt: ${cleanAttempt || 'None yet'}\nGive a concise Socratic hint in French + Arabic mathematical terms WITHOUT revealing the final answer letter or final numeric result.`;
+
+      const quotaResult = await executeWithAiQuota<Record<string, unknown>>({
+        uid: req.account!.uid,
+        endpoint: '/api/practice/hint',
+        idempotencyKey: extractAiIdempotencyKey(req),
+        requestPayloadForHash: {
+          questionPrompt: cleanPrompt,
+          subject: cleanSubject,
+          userAttempt: cleanAttempt,
+        },
+        modelName: MODEL_NAME,
+        metadata: { subject: cleanSubject },
+        run: async () => {
+          const ai = getAiClient();
+          const response = await ai.models.generateContent({
+            model: MODEL_NAME,
+            contents: promptContent,
+            config: {
+              systemInstruction:
+                'You are FAHAMNI Practice Hint Engine for Algerian students. Guide the student toward the right theorem or formula without giving away the final answer.',
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  hint: { type: Type.STRING },
+                  keyConcept: { type: Type.STRING },
+                  trapToAvoid: { type: Type.STRING },
+                },
+                required: ['hint', 'keyConcept', 'trapToAvoid'],
+              },
             },
-            required: ['hint', 'keyConcept', 'trapToAvoid'],
-          },
+          });
+
+          if (!response.text) {
+            throw new Error('Empty hint response from Gemini API.');
+          }
+          const parsedHint = JSON.parse(response.text) as Record<string, unknown>;
+          return {
+            data: parsedHint,
+            tokenEstimate: Math.ceil((promptContent.length + response.text.length) / 4),
+          };
         },
       });
 
-      if (!response.text) {
-        return res.status(502).json({ error: 'Empty hint response from Gemini API.' });
-      }
-      return res.json(JSON.parse(response.text));
+      return res.json({
+        ...quotaResult.data,
+        usage: quotaResult.usage,
+        idempotentReplay: quotaResult.idempotentReplay,
+      });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to generate hint.';
-      const status = message.includes('GEMINI_API_KEY') ? 500 : 502;
-      return res.status(status).json({ error: message });
+      return handleAiRouteError(res, err, 'Failed to generate hint.');
     }
   });
 
@@ -2205,74 +2576,140 @@ Student written solution: ${parsed.data.answer}`,
         imageMimeType,
       } = req.body ?? {};
 
-      if ((!studentAnswer || !studentAnswer.trim()) && !imageBase64) {
-        return res.status(400).json({ error: 'Write your solution draft or upload a handwritten sheet photo first.' });
+      const cleanAnswer = typeof studentAnswer === 'string' ? studentAnswer.trim() : '';
+      const hasImage = typeof imageBase64 === 'string' && imageBase64.trim().length > 0;
+
+      if (!cleanAnswer && !hasImage) {
+        return res
+          .status(400)
+          .json({ error: 'Write your solution draft or upload a handwritten sheet photo first.' });
       }
 
-      const ai = getAiClient();
-
       const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
-      if (imageBase64 && typeof imageBase64 === 'string') {
+      let cleanedImageData: string | null = null;
+      let validatedImageMime: string | null = null;
+
+      // Validate image MIME & size BEFORE reserving quota
+      if (hasImage) {
+        const mime =
+          typeof imageMimeType === 'string' && imageMimeType.trim()
+            ? imageMimeType.trim().toLowerCase()
+            : 'image/jpeg';
+        if (!ALLOWED_EXAM_GRADE_IMAGE_MIMES.has(mime)) {
+          return res.status(400).json({
+            error: 'Unsupported image format. Upload a JPEG, PNG, WebP, or GIF sheet photo.',
+          });
+        }
+        const cleaned = cleanBase64(imageBase64).replace(/\s+/g, '');
+        const buf = Buffer.from(cleaned, 'base64');
+        if (buf.length === 0 || buf.length > MAX_TUTOR_ATTACHMENT_BYTES) {
+          return res.status(400).json({
+            error: 'Uploaded image size must be between 1 byte and 10 MB.',
+          });
+        }
+        cleanedImageData = cleaned;
+        validatedImageMime = mime;
         parts.push({
           inlineData: {
-            mimeType: typeof imageMimeType === 'string' && imageMimeType ? imageMimeType : 'image/jpeg',
-            data: cleanBase64(imageBase64),
+            mimeType: mime,
+            data: cleaned,
           },
         });
       }
 
-      parts.push({
-        text: `Grade this Algerian student copy strictly using ONEC 0.25 pt increments.
-Exercise: ${exerciseTitle ?? 'BAC Blanc Exercise'} (Max ${baremePts} pts)
-Prompt: ${questionPrompt ?? ''}
-Student Written Draft: ${studentAnswer || '[See uploaded handwritten sheet image]'}`,
-      });
+      const numericBareme =
+        typeof baremePts === 'number' && Number.isFinite(baremePts) && baremePts > 0 && baremePts <= 20
+          ? baremePts
+          : 4;
+      const cleanTitle =
+        typeof exerciseTitle === 'string' && exerciseTitle.trim()
+          ? exerciseTitle.trim().slice(0, 200)
+          : 'BAC Blanc Exercise';
+      const cleanQuestion =
+        typeof questionPrompt === 'string' ? questionPrompt.trim().slice(0, 4000) : '';
 
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
-        contents: { parts },
-        config: {
-          systemInstruction:
-            'You are an official Algerian ONEC BAC examiner AI. Grade student solutions fairly in 0.25-point increments, identifying earned barème criteria, missing justification steps, and practical advice in French + Arabic/Darija.',
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              score: { type: Type.NUMBER },
-              maxScore: { type: Type.NUMBER },
-              criteria: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    label: { type: Type.STRING },
-                    awarded: { type: Type.NUMBER },
-                    max: { type: Type.NUMBER },
-                    comment: { type: Type.STRING },
+      const promptText = `Grade this Algerian student copy strictly using ONEC 0.25 pt increments.
+Exercise: ${cleanTitle} (Max ${numericBareme} pts)
+Prompt: ${cleanQuestion}
+Student Written Draft: ${cleanAnswer || '[See uploaded handwritten sheet image]'}`;
+
+      parts.push({ text: promptText });
+
+      const quotaResult = await executeWithAiQuota<Record<string, unknown>>({
+        uid: req.account!.uid,
+        endpoint: '/api/exam/grade',
+        idempotencyKey: extractAiIdempotencyKey(req),
+        requestPayloadForHash: {
+          exerciseTitle: cleanTitle,
+          questionPrompt: cleanQuestion,
+          baremePts: numericBareme,
+          studentAnswer: cleanAnswer,
+          imageMime: validatedImageMime,
+          imageLen: cleanedImageData?.length ?? 0,
+          imagePrefix: cleanedImageData?.slice(0, 64) ?? '',
+        },
+        modelName: MODEL_NAME,
+        metadata: {
+          exerciseTitle: cleanTitle,
+          hasImage: Boolean(cleanedImageData),
+        },
+        run: async () => {
+          const ai = getAiClient();
+          const response = await ai.models.generateContent({
+            model: MODEL_NAME,
+            contents: { parts },
+            config: {
+              systemInstruction:
+                'You are an official Algerian ONEC BAC examiner AI. Grade student solutions fairly in 0.25-point increments, identifying earned barème criteria, missing justification steps, and practical advice in French + Arabic/Darija.',
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  score: { type: Type.NUMBER },
+                  maxScore: { type: Type.NUMBER },
+                  criteria: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        label: { type: Type.STRING },
+                        awarded: { type: Type.NUMBER },
+                        max: { type: Type.NUMBER },
+                        comment: { type: Type.STRING },
+                      },
+                      required: ['label', 'awarded', 'max', 'comment'],
+                    },
                   },
-                  required: ['label', 'awarded', 'max', 'comment'],
+                  feedbackDarijaFr: { type: Type.STRING },
+                  missingSteps: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING },
+                  },
                 },
-              },
-              feedbackDarijaFr: { type: Type.STRING },
-              missingSteps: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
+                required: ['score', 'maxScore', 'criteria', 'feedbackDarijaFr', 'missingSteps'],
               },
             },
-            required: ['score', 'maxScore', 'criteria', 'feedbackDarijaFr', 'missingSteps'],
-          },
+          });
+
+          if (!response.text) {
+            throw new Error('Empty grading response from Gemini API.');
+          }
+          const parsedGrade = JSON.parse(response.text) as Record<string, unknown>;
+          return {
+            data: parsedGrade,
+            tokenEstimate: Math.ceil((promptText.length + response.text.length) / 4),
+          };
         },
       });
 
-      if (!response.text) {
-        return res.status(502).json({ error: 'Empty grading response from Gemini API.' });
-      }
-      return res.json(JSON.parse(response.text));
+      return res.json({
+        ...quotaResult.data,
+        usage: quotaResult.usage,
+        idempotentReplay: quotaResult.idempotentReplay,
+      });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to grade student copy.';
-      const status = message.includes('GEMINI_API_KEY') ? 500 : 502;
-      return res.status(status).json({ error: message });
+      return handleAiRouteError(res, err, 'Failed to grade student copy.');
     }
   });
 
@@ -2293,6 +2730,17 @@ Student Written Draft: ${studentAnswer || '[See uploaded handwritten sheet image
   const port = Number(process.env.PORT) || 3000;
   app.listen(port, '0.0.0.0', () => {
     console.log(`FAHAMNI server running at http://localhost:${port}`);
+
+    // Startup & periodic reclamation of orphaned AI quota reservations after restarts/crashes
+    void reclaimAllExpiredAiReservations().catch((err) => {
+      console.error('Startup AI quota reservation reclamation error:', err);
+    });
+    const quotaReclaimTimer = setInterval(() => {
+      void reclaimAllExpiredAiReservations().catch((err) => {
+        console.error('Periodic AI quota reservation reclamation error:', err);
+      });
+    }, 2 * 60 * 1000);
+    quotaReclaimTimer.unref();
 
     // Automated background scheduler for peak-activity-window study reminders
     const initialSweepTimer = setTimeout(() => {

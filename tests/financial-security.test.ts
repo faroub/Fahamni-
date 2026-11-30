@@ -1,0 +1,779 @@
+import 'dotenv/config';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { db } from '../src/db/index.ts';
+import {
+  auditLogs,
+  payments,
+  paymentWebhookEvents,
+  profiles,
+  studentProfiles,
+  subscriptions,
+  walletLedgerEntries,
+} from '../src/db/schema.ts';
+import {
+  cancelPendingPayment,
+  FinancialError,
+  initiateWalletTopUp,
+  requestSubscriptionPlanChange,
+  settleVerifiedPaymentEvent,
+} from '../src/db/subscriptions.ts';
+import {
+  computeChargilyWebhookSignature,
+  computeTimestampedWebhookSignature,
+  verifyAndParsePaymentWebhook,
+} from '../src/services/paymentGateway.ts';
+
+interface TestResult {
+  name: string;
+  passed: boolean;
+  details: string;
+}
+
+const results: TestResult[] = [];
+
+async function runTest(name: string, fn: () => Promise<string>) {
+  try {
+    const details = await fn();
+    results.push({ name, passed: true, details });
+    console.log(`PASS: ${name} — ${details}`);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    results.push({ name, passed: false, details: msg });
+    console.error(`FAIL: ${name} — ${msg}`);
+    throw err;
+  }
+}
+
+async function createEphemeralStudent(initialCreditsDzd: number) {
+  const uid = `fin-test-${crypto.randomUUID()}`;
+  const email = `${uid}@fahamni.test`;
+
+  await db.insert(profiles).values({
+    uid,
+    email,
+    fullName: 'Financial Security Test Student',
+    role: 'STUDENT',
+    isActive: true,
+  });
+
+  await db.insert(studentProfiles).values({
+    profileUid: uid,
+    creditsDzd: initialCreditsDzd,
+    planTier: 'FREE',
+  });
+
+  return uid;
+}
+
+async function cleanupEphemeralStudents(uids: string[]) {
+  if (uids.length === 0) return;
+
+  // Delete dependent rows in FK-safe order (wallet_ledger_entries has ON DELETE RESTRICT on payment_id)
+  const testPayments = await db
+    .select({ id: payments.id, referenceCode: payments.referenceCode })
+    .from(payments)
+    .where(inArray(payments.profileUid, uids));
+
+  const paymentIds = testPayments.map((p) => p.id);
+  const refCodes = testPayments.map((p) => p.referenceCode);
+
+  if (paymentIds.length > 0) {
+    await db
+      .delete(paymentWebhookEvents)
+      .where(inArray(paymentWebhookEvents.paymentId, paymentIds));
+  }
+  if (refCodes.length > 0) {
+    await db
+      .delete(paymentWebhookEvents)
+      .where(inArray(paymentWebhookEvents.referenceCode, refCodes));
+  }
+
+  await db
+    .delete(walletLedgerEntries)
+    .where(inArray(walletLedgerEntries.profileUid, uids));
+
+  await db.delete(auditLogs).where(inArray(auditLogs.actorUid, uids));
+  await db.delete(payments).where(inArray(payments.profileUid, uids));
+  await db.delete(subscriptions).where(inArray(subscriptions.profileUid, uids));
+  await db.delete(studentProfiles).where(inArray(studentProfiles.profileUid, uids));
+  await db.delete(profiles).where(inArray(profiles.uid, uids));
+}
+
+async function main() {
+  const createdUids: string[] = [];
+  const origPaymentSecret = process.env.PAYMENT_WEBHOOK_SECRET;
+  const origChargilySecret = process.env.CHARGILY_WEBHOOK_SECRET;
+  const origChargilyKey = process.env.CHARGILY_API_KEY;
+
+  try {
+    // Ensure clean unconfigured provider state initially
+    delete process.env.PAYMENT_WEBHOOK_SECRET;
+    delete process.env.CHARGILY_WEBHOOK_SECRET;
+    delete process.env.CHARGILY_API_KEY;
+
+    // ------------------------------------------------------------------
+    // 1. Unverified payment attempts (no provider configured)
+    // ------------------------------------------------------------------
+    await runTest('1. Unverified external subscription & wallet top-up stay PENDING', async () => {
+      const uid = await createEphemeralStudent(1000);
+      createdUids.push(uid);
+
+      const subRes = await requestSubscriptionPlanChange({
+        uid,
+        planTier: 'PREMIUM',
+        billingCycle: 'MONTHLY',
+        paymentMethod: 'EDAHABIA',
+        idempotencyKey: `unverified-sub-${crypto.randomUUID()}`,
+      });
+
+      assert.equal(subRes.status, 'PENDING_PAYMENT');
+      assert.equal(subRes.settlementRequired, true);
+      assert.equal(subRes.providerConfigured, false);
+      assert.equal(subRes.payment?.status, 'PENDING');
+      assert.equal(subRes.subscription?.status, 'PENDING_PAYMENT');
+
+      const [profileAfterSub] = await db
+        .select()
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, uid));
+      assert.equal(profileAfterSub.planTier, 'FREE', 'Paid tier must NOT activate before settlement');
+
+      const topUpRes = await initiateWalletTopUp({
+        uid,
+        amountDzd: 5000,
+        paymentMethod: 'CIB',
+        idempotencyKey: `unverified-topup-${crypto.randomUUID()}`,
+      });
+
+      assert.equal(topUpRes.status, 'PENDING');
+      assert.equal(topUpRes.settlementRequired, true);
+      assert.equal(topUpRes.payment.status, 'PENDING');
+      assert.equal(topUpRes.creditsDzd, 1000);
+
+      const [profileAfterTopUp] = await db
+        .select()
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, uid));
+      assert.equal(profileAfterTopUp.creditsDzd, 1000, 'Wallet balance must NOT increase before settlement');
+
+      const ledgerRows = await db
+        .select()
+        .from(walletLedgerEntries)
+        .where(eq(walletLedgerEntries.profileUid, uid));
+      assert.equal(ledgerRows.length, 0, 'No ledger credit allowed for unverified top-up');
+
+      // Also verify webhook fails closed with 503 when unconfigured
+      const unconfiguredCheck = verifyAndParsePaymentWebhook({
+        rawBody: Buffer.from(JSON.stringify({ eventId: 'evt_unconfigured' })),
+        headers: {},
+      });
+      assert.equal(unconfiguredCheck.ok, false);
+      if (!unconfiguredCheck.ok) {
+        assert.equal(unconfiguredCheck.statusCode, 503);
+      }
+
+      return 'External PREMIUM & 5000 DZD top-up stayed PENDING; planTier=FREE, creditsDzd=1000, unconfigured webhook=503';
+    });
+
+    // ------------------------------------------------------------------
+    // 2. FREE_TIER attempting to activate PREMIUM & STUDENT_PRO
+    // ------------------------------------------------------------------
+    await runTest('2. FREE_TIER attempting to activate PREMIUM / STUDENT_PRO is rejected', async () => {
+      const uid = await createEphemeralStudent(0);
+      createdUids.push(uid);
+
+      await assert.rejects(
+        () =>
+          requestSubscriptionPlanChange({
+            uid,
+            planTier: 'PREMIUM',
+            billingCycle: 'YEARLY',
+            paymentMethod: 'FREE_TIER',
+          }),
+        (err: unknown) => {
+          assert.ok(err instanceof FinancialError);
+          assert.equal(err.statusCode, 400);
+          assert.equal(err.code, 'FREE_TIER_NOT_ALLOWED_FOR_PAID_PLAN');
+          return true;
+        }
+      );
+
+      await assert.rejects(
+        () =>
+          requestSubscriptionPlanChange({
+            uid,
+            planTier: 'STUDENT_PRO',
+            billingCycle: 'MONTHLY',
+            paymentMethod: 'FREE_TIER',
+          }),
+        (err: unknown) => {
+          assert.ok(err instanceof FinancialError);
+          assert.equal(err.statusCode, 400);
+          assert.equal(err.code, 'FREE_TIER_NOT_ALLOWED_FOR_PAID_PLAN');
+          return true;
+        }
+      );
+
+      const [profile] = await db
+        .select()
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, uid));
+      assert.equal(profile.planTier, 'FREE');
+
+      const violationLogs = await db
+        .select()
+        .from(auditLogs)
+        .where(and(eq(auditLogs.actorUid, uid), eq(auditLogs.action, 'PAYMENT_POLICY_VIOLATION')));
+      assert.equal(violationLogs.length, 2, 'Policy violations must be audit-logged');
+
+      return 'Blocked FREE_TIER for PREMIUM & STUDENT_PRO (400) and recorded 2 PAYMENT_POLICY_VIOLATION audit logs';
+    });
+
+    // ------------------------------------------------------------------
+    // 3. Forged payment confirmations (bad sig, stale ts, tampered fields)
+    // ------------------------------------------------------------------
+    await runTest('3. Forged webhook signatures, stale timestamps, and tampered settlement fields rejected', async () => {
+      const uid = await createEphemeralStudent(500);
+      createdUids.push(uid);
+
+      const testSecret = `test-webhook-secret-${crypto.randomBytes(16).toString('hex')}`;
+      process.env.PAYMENT_WEBHOOK_SECRET = testSecret;
+
+      const subReq = await requestSubscriptionPlanChange({
+        uid,
+        planTier: 'PREMIUM',
+        billingCycle: 'MONTHLY',
+        paymentMethod: 'EDAHABIA',
+      });
+      const refCode = subReq.payment!.referenceCode;
+
+      const validPayload = JSON.stringify({
+        eventId: `evt-forged-${crypto.randomUUID()}`,
+        eventType: 'payment.completed',
+        referenceCode: refCode,
+        providerTransactionId: `tx-${crypto.randomUUID()}`,
+        status: 'COMPLETED',
+        amountDzd: 3500,
+        currency: 'DZD',
+        customerUid: uid,
+        intendedPlanTier: 'PREMIUM',
+        intendedBillingCycle: 'MONTHLY',
+      });
+
+      const nowSec = Math.floor(Date.now() / 1000);
+
+      // 3a. Forged signature
+      const badSig = verifyAndParsePaymentWebhook({
+        rawBody: Buffer.from(validPayload),
+        headers: {
+          'x-fahamni-timestamp': String(nowSec),
+          'x-fahamni-signature': computeTimestampedWebhookSignature(validPayload, nowSec, 'wrong-secret'),
+        },
+      });
+      assert.equal(badSig.ok, false);
+      if (!badSig.ok) assert.equal(badSig.statusCode, 401);
+
+      // 3b. Stale timestamp (> 300s replay window)
+      const staleTs = nowSec - 600;
+      const staleCheck = verifyAndParsePaymentWebhook({
+        rawBody: Buffer.from(validPayload),
+        headers: {
+          'x-fahamni-timestamp': String(staleTs),
+          'x-fahamni-signature': computeTimestampedWebhookSignature(validPayload, staleTs, testSecret),
+        },
+      });
+      assert.equal(staleCheck.ok, false);
+      if (!staleCheck.ok) {
+        assert.equal(staleCheck.statusCode, 401);
+        assert.equal(staleCheck.code, 'EXPIRED_WEBHOOK_TIMESTAMP');
+      }
+
+      // 3c. Valid signature but tampered amount (100 DZD instead of 3500 DZD)
+      const tamperedAmountPayload = JSON.stringify({
+        eventId: `evt-tamper-amt-${crypto.randomUUID()}`,
+        eventType: 'payment.completed',
+        referenceCode: refCode,
+        providerTransactionId: `tx-tamper-${crypto.randomUUID()}`,
+        status: 'COMPLETED',
+        amountDzd: 100,
+        currency: 'DZD',
+        customerUid: uid,
+        intendedPlanTier: 'PREMIUM',
+        intendedBillingCycle: 'MONTHLY',
+      });
+      const verifiedTamper = verifyAndParsePaymentWebhook({
+        rawBody: Buffer.from(tamperedAmountPayload),
+        headers: {
+          'x-fahamni-timestamp': String(nowSec),
+          'x-fahamni-signature': computeTimestampedWebhookSignature(
+            tamperedAmountPayload,
+            nowSec,
+            testSecret
+          ),
+        },
+      });
+      assert.equal(verifiedTamper.ok, true);
+      if (verifiedTamper.ok) {
+        const settleRes = await settleVerifiedPaymentEvent(verifiedTamper.event);
+        assert.equal(settleRes.outcome, 'VERIFICATION_FAILED');
+      }
+
+      // 3d. Valid signature but wrong currency (USD)
+      const wrongCurrencyPayload = JSON.stringify({
+        eventId: `evt-tamper-cur-${crypto.randomUUID()}`,
+        eventType: 'payment.completed',
+        referenceCode: refCode,
+        providerTransactionId: `tx-cur-${crypto.randomUUID()}`,
+        status: 'COMPLETED',
+        amountDzd: 3500,
+        currency: 'USD',
+        customerUid: uid,
+        intendedPlanTier: 'PREMIUM',
+        intendedBillingCycle: 'MONTHLY',
+      });
+      const verifiedCur = verifyAndParsePaymentWebhook({
+        rawBody: Buffer.from(wrongCurrencyPayload),
+        headers: {
+          'x-fahamni-timestamp': String(nowSec),
+          'x-fahamni-signature': computeTimestampedWebhookSignature(
+            wrongCurrencyPayload,
+            nowSec,
+            testSecret
+          ),
+        },
+      });
+      assert.equal(verifiedCur.ok, true);
+      if (verifiedCur.ok) {
+        const settleRes = await settleVerifiedPaymentEvent(verifiedCur.event);
+        assert.equal(settleRes.outcome, 'VERIFICATION_FAILED');
+      }
+
+      // 3e. Valid signature but wrong customerUid
+      const wrongCustomerPayload = JSON.stringify({
+        eventId: `evt-tamper-cust-${crypto.randomUUID()}`,
+        eventType: 'payment.completed',
+        referenceCode: refCode,
+        providerTransactionId: `tx-cust-${crypto.randomUUID()}`,
+        status: 'COMPLETED',
+        amountDzd: 3500,
+        currency: 'DZD',
+        customerUid: 'different-customer-uid',
+        intendedPlanTier: 'PREMIUM',
+        intendedBillingCycle: 'MONTHLY',
+      });
+      const verifiedCust = verifyAndParsePaymentWebhook({
+        rawBody: Buffer.from(wrongCustomerPayload),
+        headers: {
+          'x-fahamni-timestamp': String(nowSec),
+          'x-fahamni-signature': computeTimestampedWebhookSignature(
+            wrongCustomerPayload,
+            nowSec,
+            testSecret
+          ),
+        },
+      });
+      assert.equal(verifiedCust.ok, true);
+      if (verifiedCust.ok) {
+        const settleRes = await settleVerifiedPaymentEvent(verifiedCust.event);
+        assert.equal(settleRes.outcome, 'VERIFICATION_FAILED');
+      }
+
+      // Payment must still be PENDING and user still FREE
+      const [payRow] = await db.select().from(payments).where(eq(payments.referenceCode, refCode));
+      const [profileRow] = await db
+        .select()
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, uid));
+      assert.equal(payRow.status, 'PENDING');
+      assert.equal(profileRow.planTier, 'FREE');
+
+      return 'Rejected bad HMAC (401), stale timestamp (401), amount/currency/customer tampering (VERIFICATION_FAILED); payment remained PENDING';
+    });
+
+    // ------------------------------------------------------------------
+    // 4. Replayed webhook events & duplicate settlement prevention
+    // ------------------------------------------------------------------
+    await runTest('4. Replayed webhook events and duplicate deliveries never double-credit', async () => {
+      const uid = await createEphemeralStudent(1000);
+      createdUids.push(uid);
+
+      const chargilySecret = `chargily-test-secret-${crypto.randomBytes(16).toString('hex')}`;
+      process.env.CHARGILY_WEBHOOK_SECRET = chargilySecret;
+
+      const topUp = await initiateWalletTopUp({
+        uid,
+        amountDzd: 2000,
+        paymentMethod: 'EDAHABIA',
+      });
+      const refCode = topUp.payment.referenceCode;
+      const eventId = `chg-evt-${crypto.randomUUID()}`;
+
+      const chargilyPayload = JSON.stringify({
+        id: eventId,
+        type: 'checkout.paid',
+        data: {
+          id: `chk_${crypto.randomBytes(8).toString('hex')}`,
+          amount: 2000,
+          currency: 'dzd',
+          status: 'paid',
+          metadata: {
+            referenceCode: refCode,
+            customerUid: uid,
+          },
+        },
+      });
+      const sig = computeChargilyWebhookSignature(chargilyPayload, chargilySecret);
+
+      const verified1 = verifyAndParsePaymentWebhook({
+        rawBody: Buffer.from(chargilyPayload),
+        headers: { signature: sig },
+      });
+      assert.equal(verified1.ok, true);
+      if (!verified1.ok) throw new Error('Expected valid Chargily webhook');
+
+      // First delivery settles cleanly (+2000 DZD -> 3000 DZD)
+      const firstOutcome = await settleVerifiedPaymentEvent(verified1.event);
+      assert.equal(firstOutcome.outcome, 'SETTLED');
+      assert.equal(firstOutcome.creditsDzd, 3000);
+
+      // Replay 1: identical eventId
+      const replay1 = await settleVerifiedPaymentEvent(verified1.event);
+      assert.equal(replay1.outcome, 'DUPLICATE_EVENT');
+      assert.equal(replay1.replayed, true);
+
+      // Replay 2: new eventId referencing the already-settled payment
+      const replay2 = await settleVerifiedPaymentEvent({
+        ...verified1.event,
+        eventId: `chg-evt-dup-${crypto.randomUUID()}`,
+      });
+      assert.equal(replay2.outcome, 'ALREADY_SETTLED');
+      assert.equal(replay2.replayed, true);
+
+      // Replay 3: invalid transition COMPLETED -> FAILED blocked
+      const invalidTrans = await settleVerifiedPaymentEvent({
+        ...verified1.event,
+        eventId: `chg-evt-fail-${crypto.randomUUID()}`,
+        eventType: 'checkout.failed',
+        verifiedStatus: 'FAILED',
+      });
+      assert.equal(invalidTrans.outcome, 'INVALID_TRANSITION');
+
+      // Verify exact balance = 3000 and exactly 1 ledger entry
+      const [profileRow] = await db
+        .select()
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, uid));
+      assert.equal(profileRow.creditsDzd, 3000);
+
+      const ledgerRows = await db
+        .select()
+        .from(walletLedgerEntries)
+        .where(eq(walletLedgerEntries.profileUid, uid));
+      assert.equal(ledgerRows.length, 1);
+      assert.equal(ledgerRows[0].deltaDzd, 2000);
+      assert.equal(ledgerRows[0].balanceBeforeDzd, 1000);
+      assert.equal(ledgerRows[0].balanceAfterDzd, 3000);
+
+      // Verify historical payment cannot be cancelled once COMPLETED
+      await assert.rejects(
+        () => cancelPendingPayment({ uid, referenceCode: refCode }),
+        (err: unknown) => err instanceof FinancialError && err.statusCode === 409
+      );
+
+      // Verify historical payment referenced by ledger cannot be deleted (ON DELETE RESTRICT)
+      await assert.rejects(() => db.delete(payments).where(eq(payments.id, topUp.payment.id)));
+
+      return 'Credited +2000 DZD once (1000->3000); blocked same-event replay, second-event double credit, invalid COMPLETED->FAILED, cancel-after-settle, and historical DELETE';
+    });
+
+    // ------------------------------------------------------------------
+    // 5. Duplicate top-ups (Idempotency key enforcement)
+    // ------------------------------------------------------------------
+    await runTest('5. Duplicate wallet top-ups enforce idempotency and detect key conflicts', async () => {
+      const uid = await createEphemeralStudent(1000);
+      createdUids.push(uid);
+
+      const idemKey = `idem-topup-${crypto.randomUUID()}`;
+      const first = await initiateWalletTopUp({
+        uid,
+        amountDzd: 1000,
+        paymentMethod: 'BARIDIMOB',
+        idempotencyKey: idemKey,
+      });
+      assert.equal(first.idempotentReplay, false);
+
+      // Duplicate retry with identical key & params
+      const second = await initiateWalletTopUp({
+        uid,
+        amountDzd: 1000,
+        paymentMethod: 'BARIDIMOB',
+        idempotencyKey: idemKey,
+      });
+      assert.equal(second.idempotentReplay, true);
+      assert.equal(second.payment.id, first.payment.id);
+      assert.equal(second.payment.referenceCode, first.payment.referenceCode);
+
+      // Conflict when reusing same idempotency key for a different amount
+      await assert.rejects(
+        () =>
+          initiateWalletTopUp({
+            uid,
+            amountDzd: 5000,
+            paymentMethod: 'BARIDIMOB',
+            idempotencyKey: idemKey,
+          }),
+        (err: unknown) => err instanceof FinancialError && err.statusCode === 409
+      );
+
+      const allPayments = await db.select().from(payments).where(eq(payments.profileUid, uid));
+      assert.equal(allPayments.length, 1);
+
+      // Cancel PENDING payment cleanly
+      const cancelled = await cancelPendingPayment({ uid, referenceCode: first.payment.referenceCode });
+      assert.equal(cancelled.payment.status, 'CANCELLED');
+
+      return 'Idempotent replay returned single PENDING payment; parameter conflict returned 409; valid PENDING->CANCELLED preserved record';
+    });
+
+    // ------------------------------------------------------------------
+    // 6. Concurrent wallet spending (race condition & negative balance protection)
+    // ------------------------------------------------------------------
+    await runTest('6. Concurrent wallet spending prevents double-spend and negative balance', async () => {
+      const uid = await createEphemeralStudent(2000); // Enough for ONLY ONE 1500 DZD Student Pro
+      createdUids.push(uid);
+
+      const concurrentAttempts = Array.from({ length: 5 }, (_, i) =>
+        requestSubscriptionPlanChange({
+          uid,
+          planTier: 'STUDENT_PRO',
+          billingCycle: 'MONTHLY',
+          paymentMethod: 'WALLET_DZD',
+          idempotencyKey: `concurrent-spend-${i}-${crypto.randomUUID()}`,
+        })
+      );
+
+      const outcomes = await Promise.allSettled(concurrentAttempts);
+      const fulfilled = outcomes.filter((o) => o.status === 'fulfilled');
+      const rejected = outcomes.filter((o) => o.status === 'rejected');
+
+      assert.equal(fulfilled.length, 1, `Expected exactly 1 wallet spend to succeed, got ${fulfilled.length}`);
+      assert.equal(rejected.length, 4, `Expected 4 concurrent spends to fail, got ${rejected.length}`);
+
+      const [profileRow] = await db
+        .select()
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, uid));
+      assert.equal(profileRow.creditsDzd, 500, 'Final balance must be exactly 2000 - 1500 = 500 DZD');
+      assert.equal(profileRow.planTier, 'STUDENT_PRO');
+
+      const ledgerRows = await db
+        .select()
+        .from(walletLedgerEntries)
+        .where(eq(walletLedgerEntries.profileUid, uid));
+      assert.equal(ledgerRows.length, 1);
+      assert.equal(ledgerRows[0].deltaDzd, -1500);
+      assert.equal(ledgerRows[0].balanceBeforeDzd, 2000);
+      assert.equal(ledgerRows[0].balanceAfterDzd, 500);
+
+      // Direct DB constraint check: negative balance must be rejected by PostgreSQL CHECK constraint
+      await assert.rejects(() =>
+        db
+          .update(studentProfiles)
+          .set({ creditsDzd: -1 })
+          .where(eq(studentProfiles.profileUid, uid))
+      );
+
+      return '5 concurrent 1500 DZD spends against 2000 DZD balance -> 1 succeeded, 4 rejected; balance=500 DZD, 1 ledger debit, DB CHECK rejects -1';
+    });
+
+    // ------------------------------------------------------------------
+    // 7. Concurrent subscription changes (single ACTIVE invariant & ledger math)
+    // ------------------------------------------------------------------
+    await runTest('7. Concurrent subscription changes maintain single ACTIVE subscription & exact ledger math', async () => {
+      const initialBalance = 5000;
+      const uid = await createEphemeralStudent(initialBalance);
+      createdUids.push(uid);
+
+      const concurrentOps = [
+        requestSubscriptionPlanChange({
+          uid,
+          planTier: 'STUDENT_PRO',
+          billingCycle: 'MONTHLY',
+          paymentMethod: 'WALLET_DZD',
+          idempotencyKey: `conc-sub-1-${crypto.randomUUID()}`,
+        }),
+        requestSubscriptionPlanChange({
+          uid,
+          planTier: 'PREMIUM',
+          billingCycle: 'MONTHLY',
+          paymentMethod: 'WALLET_DZD',
+          idempotencyKey: `conc-sub-2-${crypto.randomUUID()}`,
+        }),
+        requestSubscriptionPlanChange({
+          uid,
+          planTier: 'FREE',
+          billingCycle: 'MONTHLY',
+          paymentMethod: 'FREE_TIER',
+        }),
+        requestSubscriptionPlanChange({
+          uid,
+          planTier: 'PREMIUM',
+          billingCycle: 'MONTHLY',
+          paymentMethod: 'EDAHABIA',
+          idempotencyKey: `conc-sub-4-${crypto.randomUUID()}`,
+        }),
+        requestSubscriptionPlanChange({
+          uid,
+          planTier: 'STUDENT_PRO',
+          billingCycle: 'MONTHLY',
+          paymentMethod: 'WALLET_DZD',
+          idempotencyKey: `conc-sub-5-${crypto.randomUUID()}`,
+        }),
+      ];
+
+      await Promise.allSettled(concurrentOps);
+
+      const activeSubs = await db
+        .select()
+        .from(subscriptions)
+        .where(and(eq(subscriptions.profileUid, uid), eq(subscriptions.status, 'ACTIVE')));
+      assert.equal(activeSubs.length, 1, 'Must never have more than 1 ACTIVE subscription');
+
+      const [profileRow] = await db
+        .select()
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, uid));
+      assert.equal(
+        profileRow.planTier,
+        activeSubs[0].planTier,
+        'student_profiles.plan_tier must match the sole ACTIVE subscription'
+      );
+      assert.ok(profileRow.creditsDzd >= 0, 'Balance must never be negative');
+
+      const [ledgerSum] = await db
+        .select({ totalDelta: sql<number>`coalesce(sum(${walletLedgerEntries.deltaDzd}), 0)::int` })
+        .from(walletLedgerEntries)
+        .where(eq(walletLedgerEntries.profileUid, uid));
+
+      assert.equal(
+        initialBalance + Number(ledgerSum.totalDelta),
+        profileRow.creditsDzd,
+        'Balance must equal initial balance + sum of immutable wallet ledger entries'
+      );
+
+      return `Sole ACTIVE subscription=${activeSubs[0].planTier}; profile synced; balance=${profileRow.creditsDzd} DZD matches ledger delta ${ledgerSum.totalDelta} DZD`;
+    });
+
+    // ------------------------------------------------------------------
+    // 8. Database failures during settlement (atomic rollback + clean retry)
+    // ------------------------------------------------------------------
+    await runTest('8. Database failure mid-settlement rolls back completely and allows clean retry', async () => {
+      const uid = await createEphemeralStudent(1000);
+      createdUids.push(uid);
+
+      const secret = `rollback-secret-${crypto.randomBytes(16).toString('hex')}`;
+      process.env.PAYMENT_WEBHOOK_SECRET = secret;
+
+      const topUp = await initiateWalletTopUp({
+        uid,
+        amountDzd: 2000,
+        paymentMethod: 'EDAHABIA',
+      });
+      const refCode = topUp.payment.referenceCode;
+      const eventId = `evt-rollback-${crypto.randomUUID()}`;
+      const nowSec = Math.floor(Date.now() / 1000);
+
+      const payload = JSON.stringify({
+        eventId,
+        eventType: 'payment.completed',
+        referenceCode: refCode,
+        providerTransactionId: `tx-rb-${crypto.randomUUID()}`,
+        status: 'COMPLETED',
+        amountDzd: 2000,
+        currency: 'DZD',
+        customerUid: uid,
+      });
+
+      const verified = verifyAndParsePaymentWebhook({
+        rawBody: Buffer.from(payload),
+        headers: {
+          'x-fahamni-timestamp': String(nowSec),
+          'x-fahamni-signature': computeTimestampedWebhookSignature(payload, nowSec, secret),
+        },
+      });
+      assert.equal(verified.ok, true);
+      if (!verified.ok) throw new Error('Expected valid webhook');
+
+      // Inject DB failure inside settlement transaction before commit
+      await assert.rejects(
+        () =>
+          settleVerifiedPaymentEvent(verified.event, {
+            beforeCommitHook: async () => {
+              throw new Error('SIMULATED_DB_FAILURE_BEFORE_COMMIT');
+            },
+          }),
+        /SIMULATED_DB_FAILURE_BEFORE_COMMIT/
+      );
+
+      // Verify 100% rollback: payment still PENDING, balance still 1000, 0 ledger rows, 0 webhook event rows
+      const [payAfterFail] = await db
+        .select()
+        .from(payments)
+        .where(eq(payments.referenceCode, refCode));
+      assert.equal(payAfterFail.status, 'PENDING');
+
+      const [profileAfterFail] = await db
+        .select()
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, uid));
+      assert.equal(profileAfterFail.creditsDzd, 1000);
+
+      const ledgerAfterFail = await db
+        .select()
+        .from(walletLedgerEntries)
+        .where(eq(walletLedgerEntries.profileUid, uid));
+      assert.equal(ledgerAfterFail.length, 0);
+
+      const webhookRowsAfterFail = await db
+        .select()
+        .from(paymentWebhookEvents)
+        .where(eq(paymentWebhookEvents.eventId, eventId));
+      assert.equal(webhookRowsAfterFail.length, 0, 'Webhook event row must also roll back so provider retry can succeed');
+
+      // Now retry the exact same verified event without DB failure -> must settle cleanly!
+      const retryOutcome = await settleVerifiedPaymentEvent(verified.event);
+      assert.equal(retryOutcome.outcome, 'SETTLED');
+      assert.equal(retryOutcome.creditsDzd, 3000);
+
+      const [profileAfterRetry] = await db
+        .select()
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, uid));
+      assert.equal(profileAfterRetry.creditsDzd, 3000);
+
+      return 'Simulated mid-tx DB failure rolled back payment/balance/ledger/webhook event 100%; clean provider retry then settled +2000 DZD (1000->3000)';
+    });
+
+    console.log(`\nALL ${results.length} FINANCIAL SECURITY TESTS PASSED.`);
+  } finally {
+    if (origPaymentSecret === undefined) delete process.env.PAYMENT_WEBHOOK_SECRET;
+    else process.env.PAYMENT_WEBHOOK_SECRET = origPaymentSecret;
+
+    if (origChargilySecret === undefined) delete process.env.CHARGILY_WEBHOOK_SECRET;
+    else process.env.CHARGILY_WEBHOOK_SECRET = origChargilySecret;
+
+    if (origChargilyKey === undefined) delete process.env.CHARGILY_API_KEY;
+    else process.env.CHARGILY_API_KEY = origChargilyKey;
+
+    await cleanupEphemeralStudents(createdUids);
+  }
+}
+
+main()
+  .then(() => process.exit(0))
+  .catch((err) => {
+    console.error('Financial security test suite failed:', err);
+    process.exit(1);
+  });

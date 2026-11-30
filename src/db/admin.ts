@@ -1,4 +1,4 @@
-import { desc, eq, gte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   aiConversations,
@@ -180,61 +180,83 @@ export async function updateStudentAccountByAdmin(input: {
       }
     }
 
-    const [existing] = await db
-      .select()
-      .from(profiles)
-      .where(eq(profiles.uid, input.targetUid))
-      .limit(1);
+    return await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(profiles)
+        .where(eq(profiles.uid, input.targetUid))
+        .for('update');
 
-    if (!existing) {
-      return null;
-    }
+      if (!existing) {
+        return null;
+      }
 
-    if (input.role !== undefined || input.isActive !== undefined) {
-      await db
-        .update(profiles)
-        .set({
-          ...(input.role !== undefined ? { role: input.role } : {}),
-          ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
-          updatedAt: new Date(),
-        })
-        .where(eq(profiles.uid, input.targetUid));
-    }
+      const now = new Date();
 
-    if (input.planTier !== undefined) {
-      await db
-        .update(studentProfiles)
-        .set({
+      if (input.role !== undefined || input.isActive !== undefined) {
+        await tx
+          .update(profiles)
+          .set({
+            ...(input.role !== undefined ? { role: input.role } : {}),
+            ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+            updatedAt: now,
+          })
+          .where(eq(profiles.uid, input.targetUid));
+      }
+
+      if (input.planTier !== undefined) {
+        await tx
+          .select()
+          .from(studentProfiles)
+          .where(eq(studentProfiles.profileUid, input.targetUid))
+          .for('update');
+
+        await tx
+          .update(subscriptions)
+          .set({ status: 'CANCELLED', updatedAt: now })
+          .where(
+            and(
+              eq(subscriptions.profileUid, input.targetUid),
+              eq(subscriptions.status, 'ACTIVE')
+            )
+          );
+
+        await tx
+          .update(studentProfiles)
+          .set({
+            planTier: input.planTier,
+            updatedAt: now,
+          })
+          .where(eq(studentProfiles.profileUid, input.targetUid));
+
+        const aiLimit =
+          input.planTier === 'PREMIUM' ? 500 : input.planTier === 'STUDENT_PRO' ? 100 : 15;
+        await tx.insert(subscriptions).values({
+          profileUid: input.targetUid,
           planTier: input.planTier,
-          updatedAt: new Date(),
-        })
-        .where(eq(studentProfiles.profileUid, input.targetUid));
+          billingCycle: 'MONTHLY',
+          priceDzd: 0,
+          status: 'ACTIVE',
+          aiDailyLimit: aiLimit,
+          currentPeriodStart: now,
+          currentPeriodEnd: null,
+        });
+      }
 
-      const aiLimit = input.planTier === 'PREMIUM' ? 500 : input.planTier === 'STUDENT_PRO' ? 100 : 15;
-      await db.insert(subscriptions).values({
-        profileUid: input.targetUid,
-        planTier: input.planTier,
-        billingCycle: 'MONTHLY',
-        priceDzd: 0,
-        status: 'ACTIVE',
-        aiDailyLimit: aiLimit,
-        currentPeriodStart: new Date(),
+      await tx.insert(auditLogs).values({
+        actorUid: input.actorUid,
+        action: 'ADMIN_USER_UPDATED',
+        entityType: 'profile',
+        entityId: input.targetUid,
+        metadata: {
+          role: input.role,
+          isActive: input.isActive,
+          planTier: input.planTier,
+        },
       });
-    }
 
-    await db.insert(auditLogs).values({
-      actorUid: input.actorUid,
-      action: 'ADMIN_USER_UPDATED',
-      entityType: 'profile',
-      entityId: input.targetUid,
-      metadata: {
-        role: input.role,
-        isActive: input.isActive,
-        planTier: input.planTier,
-      },
+      return { ok: true };
     });
-
-    return { ok: true };
   } catch (error) {
     if (error instanceof Error && (error as Error & { statusCode?: number }).statusCode) {
       throw error;

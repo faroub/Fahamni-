@@ -447,6 +447,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                             <th className="p-2.5 font-bold">Référence</th>
                             <th className="p-2.5 font-bold">Méthode</th>
                             <th className="p-2.5 font-bold">Montant</th>
+                            <th className="p-2.5 font-bold">Statut</th>
                             <th className="p-2.5 font-bold text-right">Date</th>
                           </tr>
                         </thead>
@@ -457,8 +458,23 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                                 {pay.referenceCode}
                               </td>
                               <td className="p-2.5 text-on-surface-variant">{pay.provider}</td>
-                              <td className="p-2.5 font-code-formula font-bold text-secondary">
+                              <td className="p-2.5 font-code-formula tabular-nums font-bold text-secondary">
                                 {pay.amountDzd.toLocaleString('fr-FR')} {pay.currency}
+                              </td>
+                              <td className="p-2.5">
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                    pay.status === 'COMPLETED'
+                                      ? 'bg-secondary-container text-on-secondary-container'
+                                      : pay.status === 'PENDING'
+                                        ? 'bg-amber-100 text-amber-900'
+                                        : pay.status === 'FAILED'
+                                          ? 'bg-error-container text-on-error-container'
+                                          : 'bg-surface-container-high text-on-surface-variant'
+                                  }`}
+                                >
+                                  {pay.status}
+                                </span>
                               </td>
                               <td className="p-2.5 text-right text-on-surface-variant">
                                 {new Date(pay.createdAt).toLocaleDateString('fr-FR')}
@@ -553,14 +569,14 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
               </div>
               <h3 className="text-lg font-bold">Portefeuille Académique Algérie</h3>
               <p className="text-xs text-on-primary-container leading-relaxed">
-                Recharge instantanée via Carte Edahabia ou CIB pour débloquer les corrections illimitées et simulations des 58 wilayas.
+                Recharge sécurisée via Carte Edahabia ou CIB avec confirmation vérifiée avant crédit du solde et activation des forfaits.
               </p>
               <button
                 type="button"
                 onClick={onOpenRechargeModal}
                 className="w-full py-2.5 px-4 rounded-lg bg-surface-container-lowest text-primary text-xs font-bold hover:bg-surface-container-low cursor-pointer"
               >
-                Recharger Crédits (Edahabia / CIB)
+                Gérer Forfait &amp; Portefeuille (DZD)
               </button>
             </div>
 

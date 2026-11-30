@@ -1,6 +1,7 @@
-import { relations } from 'drizzle-orm';
+import { relations, sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   doublePrecision,
   index,
   integer,
@@ -83,6 +84,7 @@ export const studentProfiles = pgTable(
   (table) => [
     index('student_profiles_level_idx').on(table.educationLevel),
     index('student_profiles_wilaya_idx').on(table.wilaya),
+    check('student_profiles_credits_non_negative', sql`${table.creditsDzd} >= 0`),
   ]
 );
 
@@ -508,14 +510,25 @@ export const subscriptions = pgTable(
     planTier: text('plan_tier').notNull().default('FREE'), // 'FREE' | 'STUDENT_PRO' | 'PREMIUM'
     billingCycle: text('billing_cycle').notNull().default('MONTHLY'), // 'MONTHLY' | 'YEARLY'
     priceDzd: integer('price_dzd').notNull().default(0),
-    status: text('status').notNull().default('ACTIVE'), // 'ACTIVE' | 'CANCELLED' | 'EXPIRED'
+    status: text('status').notNull().default('PENDING_PAYMENT'), // 'PENDING_PAYMENT' | 'ACTIVE' | 'CANCELLED' | 'EXPIRED' | 'FAILED'
     aiDailyLimit: integer('ai_daily_limit').notNull().default(15),
     currentPeriodStart: timestamp('current_period_start', { withTimezone: true }).defaultNow().notNull(),
     currentPeriodEnd: timestamp('current_period_end', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index('subscriptions_profile_idx').on(table.profileUid)]
+  (table) => [
+    index('subscriptions_profile_idx').on(table.profileUid),
+    index('subscriptions_profile_status_idx').on(table.profileUid, table.status),
+    uniqueIndex('subscriptions_one_active_per_user_uidx')
+      .on(table.profileUid)
+      .where(sql`${table.status} = 'ACTIVE'`),
+    check('subscriptions_price_non_negative', sql`${table.priceDzd} >= 0`),
+    check(
+      'subscriptions_valid_status',
+      sql`${table.status} IN ('PENDING_PAYMENT', 'ACTIVE', 'CANCELLED', 'EXPIRED', 'FAILED')`
+    ),
+  ]
 );
 
 export const payments = pgTable(
@@ -528,15 +541,185 @@ export const payments = pgTable(
     subscriptionId: integer('subscription_id').references(() => subscriptions.id, {
       onDelete: 'set null',
     }),
+    paymentPurpose: text('payment_purpose').notNull().default('SUBSCRIPTION'), // 'SUBSCRIPTION' | 'WALLET_TOPUP'
+    intendedPlanTier: text('intended_plan_tier'), // 'STUDENT_PRO' | 'PREMIUM' | null
+    intendedBillingCycle: text('intended_billing_cycle'), // 'MONTHLY' | 'YEARLY' | null
     amountDzd: integer('amount_dzd').notNull(),
     currency: text('currency').notNull().default('DZD'),
-    provider: text('provider').notNull().default('MODULAR_MANUAL'),
+    provider: text('provider').notNull().default('EDAHABIA'), // 'EDAHABIA' | 'CIB' | 'BARIDIMOB' | 'WALLET_DZD'
+    externalProvider: text('external_provider').notNull().default('UNCONFIGURED_GATEWAY'), // 'CHARGILY_PAY' | 'CONFIGURED_WEBHOOK_GATEWAY' | 'WALLET_LEDGER' | 'UNCONFIGURED_GATEWAY'
     referenceCode: text('reference_code').notNull().unique(),
-    status: text('status').notNull().default('COMPLETED'), // 'COMPLETED' | 'PENDING' | 'FAILED'
+    idempotencyKey: text('idempotency_key'),
+    providerCheckoutId: text('provider_checkout_id'),
+    providerTransactionId: text('provider_transaction_id'),
+    checkoutUrl: text('checkout_url'),
+    status: text('status').notNull().default('PENDING'), // 'PENDING' | 'COMPLETED' | 'FAILED' | 'CANCELLED'
+    failureReason: text('failure_reason'),
+    metadataJson: jsonb('metadata_json').$type<Record<string, unknown>>().notNull().default({}),
+    settledAt: timestamp('settled_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('payments_profile_idx').on(table.profileUid),
+    index('payments_status_idx').on(table.status),
+    uniqueIndex('payments_profile_idempotency_uidx')
+      .on(table.profileUid, table.idempotencyKey)
+      .where(sql`${table.idempotencyKey} IS NOT NULL`),
+    uniqueIndex('payments_provider_checkout_uidx')
+      .on(table.providerCheckoutId)
+      .where(sql`${table.providerCheckoutId} IS NOT NULL`),
+    uniqueIndex('payments_provider_tx_uidx')
+      .on(table.providerTransactionId)
+      .where(sql`${table.providerTransactionId} IS NOT NULL`),
+    check('payments_amount_positive', sql`${table.amountDzd} > 0`),
+    check(
+      'payments_valid_status',
+      sql`${table.status} IN ('PENDING', 'COMPLETED', 'FAILED', 'CANCELLED')`
+    ),
+    check(
+      'payments_valid_purpose',
+      sql`${table.paymentPurpose} IN ('SUBSCRIPTION', 'WALLET_TOPUP')`
+    ),
+  ]
+);
+
+export const walletLedgerEntries = pgTable(
+  'wallet_ledger_entries',
+  {
+    id: serial('id').primaryKey(),
+    profileUid: text('profile_uid')
+      .notNull()
+      .references(() => profiles.uid, { onDelete: 'cascade' }),
+    paymentId: integer('payment_id').references(() => payments.id, { onDelete: 'restrict' }),
+    entryType: text('entry_type').notNull(), // 'TOPUP_CREDIT' | 'SUBSCRIPTION_DEBIT' | 'REFUND_CREDIT' | 'ADJUSTMENT'
+    deltaDzd: integer('delta_dzd').notNull(),
+    balanceBeforeDzd: integer('balance_before_dzd').notNull(),
+    balanceAfterDzd: integer('balance_after_dzd').notNull(),
+    currency: text('currency').notNull().default('DZD'),
+    referenceCode: text('reference_code').notNull(),
+    idempotencyKey: text('idempotency_key').notNull().unique(),
     metadataJson: jsonb('metadata_json').$type<Record<string, unknown>>().notNull().default({}),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index('payments_profile_idx').on(table.profileUid)]
+  (table) => [
+    index('wallet_ledger_profile_idx').on(table.profileUid),
+    index('wallet_ledger_payment_idx').on(table.paymentId),
+    check('wallet_ledger_balance_after_non_negative', sql`${table.balanceAfterDzd} >= 0`),
+    check('wallet_ledger_balance_before_non_negative', sql`${table.balanceBeforeDzd} >= 0`),
+    check('wallet_ledger_delta_non_zero', sql`${table.deltaDzd} <> 0`),
+    check(
+      'wallet_ledger_math_consistent',
+      sql`${table.balanceBeforeDzd} + ${table.deltaDzd} = ${table.balanceAfterDzd}`
+    ),
+  ]
+);
+
+export const paymentWebhookEvents = pgTable(
+  'payment_webhook_events',
+  {
+    id: serial('id').primaryKey(),
+    provider: text('provider').notNull(),
+    eventId: text('event_id').notNull(),
+    eventType: text('event_type').notNull(),
+    paymentId: integer('payment_id').references(() => payments.id, { onDelete: 'set null' }),
+    referenceCode: text('reference_code'),
+    signatureHash: text('signature_hash').notNull(),
+    payloadSha256: text('payload_sha256').notNull(),
+    processingStatus: text('processing_status').notNull().default('RECEIVED'), // 'RECEIVED' | 'PROCESSED' | 'REJECTED' | 'IGNORED_DUPLICATE'
+    errorMessage: text('error_message'),
+    receivedAt: timestamp('received_at', { withTimezone: true }).defaultNow().notNull(),
+    processedAt: timestamp('processed_at', { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex('payment_webhook_provider_event_uidx').on(table.provider, table.eventId),
+    index('payment_webhook_payment_idx').on(table.paymentId),
+  ]
+);
+
+export const aiDailyQuotaBuckets = pgTable(
+  'ai_daily_quota_buckets',
+  {
+    id: serial('id').primaryKey(),
+    profileUid: text('profile_uid')
+      .notNull()
+      .references(() => profiles.uid, { onDelete: 'cascade' }),
+    quotaDateUtc: text('quota_date_utc').notNull(), // YYYY-MM-DD in UTC (resets at 00:00:00Z)
+    consumedUnits: integer('consumed_units').notNull().default(0),
+    reservedUnits: integer('reserved_units').notNull().default(0),
+    effectiveLimit: integer('effective_limit').notNull().default(15),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('ai_daily_quota_user_date_uidx').on(table.profileUid, table.quotaDateUtc),
+    check('ai_daily_quota_consumed_non_negative', sql`${table.consumedUnits} >= 0`),
+    check('ai_daily_quota_reserved_non_negative', sql`${table.reservedUnits} >= 0`),
+    check('ai_daily_quota_limit_positive', sql`${table.effectiveLimit} > 0`),
+  ]
+);
+
+export const aiUsageLedger = pgTable(
+  'ai_usage_ledger',
+  {
+    id: serial('id').primaryKey(),
+    reservationToken: text('reservation_token').notNull().unique(),
+    profileUid: text('profile_uid')
+      .notNull()
+      .references(() => profiles.uid, { onDelete: 'cascade' }),
+    quotaDateUtc: text('quota_date_utc').notNull(), // YYYY-MM-DD in UTC
+    endpoint: text('endpoint').notNull(),
+    idempotencyKey: text('idempotency_key'),
+    units: integer('units').notNull().default(1),
+    planTier: text('plan_tier').notNull().default('FREE'),
+    dailyLimitSnapshot: integer('daily_limit_snapshot').notNull().default(15),
+    adminExceptionApplied: boolean('admin_exception_applied').notNull().default(false),
+    status: text('status').notNull().default('RESERVED'), // 'RESERVED' | 'CONSUMED' | 'RELEASED' | 'EXPIRED'
+    failureReason: text('failure_reason'),
+    tokenEstimate: integer('token_estimate').notNull().default(0),
+    modelName: text('model_name').notNull().default('gemini-4-hydrogen'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    finalizedAt: timestamp('finalized_at', { withTimezone: true }),
+    metadataJson: jsonb('metadata_json').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ai_usage_ledger_user_date_idx').on(table.profileUid, table.quotaDateUtc),
+    index('ai_usage_ledger_status_expires_idx').on(table.status, table.expiresAt),
+    uniqueIndex('ai_usage_ledger_idempotency_uidx')
+      .on(table.profileUid, table.endpoint, table.idempotencyKey)
+      .where(sql`${table.idempotencyKey} IS NOT NULL`),
+    check('ai_usage_ledger_units_positive', sql`${table.units} > 0`),
+    check('ai_usage_ledger_limit_positive', sql`${table.dailyLimitSnapshot} > 0`),
+    check(
+      'ai_usage_ledger_valid_status',
+      sql`${table.status} IN ('RESERVED', 'CONSUMED', 'RELEASED', 'EXPIRED')`
+    ),
+  ]
+);
+
+export const aiQuotaOverrides = pgTable(
+  'ai_quota_overrides',
+  {
+    id: serial('id').primaryKey(),
+    profileUid: text('profile_uid')
+      .notNull()
+      .unique()
+      .references(() => profiles.uid, { onDelete: 'cascade' }),
+    overrideDailyLimit: integer('override_daily_limit'),
+    isUnlimited: boolean('is_unlimited').notNull().default(false),
+    reason: text('reason').notNull().default(''),
+    grantedByUid: text('granted_by_uid').references(() => profiles.uid, { onDelete: 'set null' }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    check(
+      'ai_quota_overrides_limit_positive',
+      sql`${table.overrideDailyLimit} IS NULL OR ${table.overrideDailyLimit} > 0`
+    ),
+  ]
 );
 
 export const notifications = pgTable(
