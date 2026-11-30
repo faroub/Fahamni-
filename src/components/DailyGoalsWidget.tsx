@@ -17,7 +17,7 @@ import type {
   DailyStudyGoalSnapshot,
   DailyStudyGoalType,
 } from './DailyStudyGoalBar';
-import { DailyStudyGoalModal } from './DailyStudyGoalModal';
+import { DefineDailyGoalModal } from './DefineDailyGoalModal';
 import { DailyGoalTrendsModal } from './DailyGoalTrendsModal';
 import {
   DailyStudyGoalTrendsResponse,
@@ -325,7 +325,7 @@ export const DailyGoalsWidget: React.FC<DailyGoalsWidgetProps> = ({
           className="flex-1 py-2 px-3 rounded-lg bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-colors flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
         >
           <SlidersHorizontal className="w-3.5 h-3.5" />
-          <span>Adjust Target</span>
+          <span>Define Daily Goal</span>
         </button>
 
         <button
@@ -483,7 +483,7 @@ export const DailyGoalsWidget: React.FC<DailyGoalsWidgetProps> = ({
         </div>
       )}
 
-      <DailyStudyGoalModal
+      <DefineDailyGoalModal
         open={goalModalOpen}
         snapshot={snapshot}
         onClose={() => setGoalModalOpen(false)}

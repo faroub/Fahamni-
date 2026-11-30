@@ -898,6 +898,46 @@ export async function getStudentDashboardData(account: HydratedUserAccount) {
               { title: 'Baccalauréat Officiel (ONEC)', dateLabel: 'Juin 2026', daysLeft: 84, badge: 'ONEC' },
             ];
 
+    const masteredExamIdSet = new Set(
+      progressRows
+        .filter((p) => p.examId !== null && p.status === 'MASTERED')
+        .map((p) => p.examId as number)
+    );
+
+    const savedExamRows = await db
+      .select({
+        exam: exams,
+        subjectName: subjects.name,
+        savedAt: favorites.createdAt,
+      })
+      .from(favorites)
+      .innerJoin(exams, eq(favorites.itemId, exams.id))
+      .leftJoin(subjects, eq(exams.subjectId, subjects.id))
+      .where(
+        and(
+          eq(favorites.profileUid, uid),
+          eq(favorites.itemType, 'SAVED_EXAM'),
+          eq(exams.publicationStatus, 'PUBLISHED')
+        )
+      )
+      .orderBy(desc(favorites.createdAt))
+      .limit(8);
+
+    const savedForLaterExams = savedExamRows.map((r) => ({
+      id: r.exam.id,
+      slug: r.exam.slug,
+      title: r.exam.title,
+      arabicTitle: r.exam.arabicTitle,
+      program: r.exam.program,
+      year: r.exam.year,
+      subjectName: r.subjectName ?? 'Matière',
+      coeff: r.exam.coeff,
+      durationMinutes: r.exam.durationMinutes,
+      verificationStatus: r.exam.verificationStatus,
+      isMastered: masteredExamIdSet.has(r.exam.id),
+      savedAt: r.savedAt.toISOString(),
+    }));
+
     const dailyGoalProgress = await getDailyStudyGoalSnapshot(
       uid,
       account.studentProfile.dailyGoalMinutes
@@ -920,6 +960,7 @@ export async function getStudentDashboardData(account: HydratedUserAccount) {
       dailyGoalProgress,
       recommendedLessons,
       recentlyViewedExams,
+      savedForLaterExams,
       subjectMastery,
       upcomingExams,
     };

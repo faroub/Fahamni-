@@ -28,6 +28,7 @@ export interface ExamListFilters {
   session?: string;
   search?: string;
   favoritesOnly?: boolean;
+  bookmarkedOnly?: boolean;
   officialOnly?: boolean;
   sort?: 'newest' | 'coeff' | 'popular';
 }
@@ -68,6 +69,7 @@ export interface HydratedExamItem {
   hasOfficialSolution: boolean;
   hasAiSolution: boolean;
   isFavorite: boolean;
+  isBookmarked: boolean;
   isMastered: boolean;
 }
 
@@ -188,7 +190,7 @@ export async function listExamsForStudent(
 
     const examIds = rows.map((r) => r.exam.id);
 
-    const [solutionsRows, favoriteRows, progressRows] = await Promise.all([
+    const [solutionsRows, favoriteRows, bookmarkRows, progressRows] = await Promise.all([
       db
         .select({
           examId: examSolutions.examId,
@@ -201,6 +203,10 @@ export async function listExamsForStudent(
         .select({ itemId: favorites.itemId })
         .from(favorites)
         .where(and(eq(favorites.profileUid, uid), eq(favorites.itemType, 'EXAM'))),
+      db
+        .select({ itemId: favorites.itemId })
+        .from(favorites)
+        .where(and(eq(favorites.profileUid, uid), eq(favorites.itemType, 'SAVED_EXAM'))),
       db
         .select({ examId: studentProgress.examId, status: studentProgress.status })
         .from(studentProgress)
@@ -220,6 +226,7 @@ export async function listExamsForStudent(
     }
 
     const favSet = new Set<number>(favoriteRows.map((f) => f.itemId));
+    const bookmarkSet = new Set<number>(bookmarkRows.map((f) => f.itemId));
     const masteredSet = new Set<number>(
       progressRows
         .filter((p) => p.examId !== null && p.status === 'MASTERED')
@@ -262,11 +269,15 @@ export async function listExamsForStudent(
       hasOfficialSolution: officialSet.has(r.exam.id),
       hasAiSolution: aiSolSet.has(r.exam.id),
       isFavorite: favSet.has(r.exam.id),
+      isBookmarked: bookmarkSet.has(r.exam.id),
       isMastered: masteredSet.has(r.exam.id),
     }));
 
     if (filters.favoritesOnly) {
       items = items.filter((item) => item.isFavorite);
+    }
+    if (filters.bookmarkedOnly) {
+      items = items.filter((item) => item.isBookmarked);
     }
     if (filters.officialOnly) {
       items = items.filter((item) => item.hasOfficialSolution);
@@ -341,7 +352,7 @@ export async function getExamDetailAndTrackView(uid: string, examKey: string) {
       });
     }
 
-    const [solutionsRows, relatedRows, favRow] = await Promise.all([
+    const [solutionsRows, relatedRows, favRow, bookmarkRow] = await Promise.all([
       db
         .select({
           solution: examSolutions,
@@ -381,6 +392,17 @@ export async function getExamDetailAndTrackView(uid: string, examKey: string) {
           )
         )
         .limit(1),
+      db
+        .select()
+        .from(favorites)
+        .where(
+          and(
+            eq(favorites.profileUid, uid),
+            eq(favorites.itemType, 'SAVED_EXAM'),
+            eq(favorites.itemId, examId)
+          )
+        )
+        .limit(1),
     ]);
 
     return {
@@ -396,6 +418,7 @@ export async function getExamDetailAndTrackView(uid: string, examKey: string) {
         originalDocumentFilename: row.originalDocumentFilename ?? null,
         originalDocumentSizeBytes: row.originalDocumentSizeBytes ?? null,
         isFavorite: favRow.length > 0,
+        isBookmarked: bookmarkRow.length > 0,
         isMastered: existingProg[0]?.status === 'MASTERED',
       },
       solutions: solutionsRows.map((s) => ({
@@ -439,6 +462,47 @@ export async function toggleExamFavorite(uid: string, examId: number): Promise<b
   } catch (error) {
     console.error('Database error in toggleExamFavorite:', error);
     throw new Error('Unable to update favorite status.', { cause: error });
+  }
+}
+
+export async function toggleExamBookmark(uid: string, examId: number): Promise<boolean | null> {
+  try {
+    const [examRow] = await db
+      .select({ id: exams.id })
+      .from(exams)
+      .where(and(eq(exams.id, examId), eq(exams.publicationStatus, 'PUBLISHED')))
+      .limit(1);
+
+    if (!examRow) {
+      return null;
+    }
+
+    const existing = await db
+      .select()
+      .from(favorites)
+      .where(
+        and(
+          eq(favorites.profileUid, uid),
+          eq(favorites.itemType, 'SAVED_EXAM'),
+          eq(favorites.itemId, examId)
+        )
+      )
+      .limit(1);
+
+    if (existing.length > 0) {
+      await db.delete(favorites).where(eq(favorites.id, existing[0].id));
+      return false;
+    }
+
+    await db.insert(favorites).values({
+      profileUid: uid,
+      itemType: 'SAVED_EXAM',
+      itemId: examId,
+    });
+    return true;
+  } catch (error) {
+    console.error('Database error in toggleExamBookmark:', error);
+    throw new Error('Unable to update bookmark status.', { cause: error });
   }
 }
 

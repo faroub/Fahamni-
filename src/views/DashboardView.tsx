@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Award,
   BarChart3,
+  Bookmark,
   Bot,
   Calendar,
   ChevronRight,
@@ -101,6 +102,20 @@ interface DashboardPayload {
     masteryPercent: number;
     isHistory: boolean;
   }[];
+  savedForLaterExams: {
+    id: number;
+    slug: string;
+    title: string;
+    arabicTitle: string;
+    program: string;
+    year: number;
+    subjectName: string;
+    coeff: number;
+    durationMinutes: number;
+    verificationStatus: string;
+    isMastered: boolean;
+    savedAt: string;
+  }[];
   subjectMastery: {
     subjectId: number;
     name: string;
@@ -133,6 +148,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [celebratingMilestone, setCelebratingMilestone] = useState<StreakMilestone | null>(null);
   const [celebrationKey, setCelebrationKey] = useState(0);
+  const [removingBookmarkId, setRemovingBookmarkId] = useState<number | null>(null);
 
   const prevLoggedMinutesRef = useRef<number | null>(null);
   const deltaTimeoutRef = useRef<number | null>(null);
@@ -194,9 +210,52 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return subscribeDailyStudyGoalStream(applyDailyGoalSnapshot);
   }, [applyDailyGoalSnapshot]);
 
-  // Instant sync on cross-tab / in-app exercise, lesson, or session completions + window focus
+  const refreshDashboardSilently = useCallback(async () => {
+    try {
+      const res = await apiFetch('/api/dashboard');
+      if (!res.ok) return;
+      const payload = (await res.json()) as DashboardPayload;
+      setData(payload);
+      if (payload.dailyGoalProgress) {
+        applyDailyGoalSnapshot(payload.dailyGoalProgress);
+      }
+    } catch {
+      // Non-blocking background sync
+    }
+  }, [applyDailyGoalSnapshot]);
+
+  const handleRemoveSavedExam = async (examId: number) => {
+    setRemovingBookmarkId(examId);
+    try {
+      const res = await apiFetch(`/api/exams/${examId}/bookmark`, { method: 'POST' });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.error || 'Unable to remove saved exam.');
+      }
+      if (!json.isBookmarked) {
+        setData((prev) =>
+          prev
+            ? {
+                ...prev,
+                savedForLaterExams: prev.savedForLaterExams.filter((item) => item.id !== examId),
+              }
+            : prev
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update saved exams.');
+    } finally {
+      setRemovingBookmarkId(null);
+    }
+  };
+
+  // Instant sync on cross-tab / in-app exercise, lesson, bookmark, or session completions + window focus
   useEffect(() => {
-    const unsubscribe = subscribeStudyProgressUpdated(() => {
+    const unsubscribe = subscribeStudyProgressUpdated((detail) => {
+      if (detail.source === 'bookmark_update') {
+        void refreshDashboardSilently();
+        return;
+      }
       void refreshDailyGoalOnly();
     });
 
@@ -217,7 +276,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         window.clearTimeout(deltaTimeoutRef.current);
       }
     };
-  }, [refreshDailyGoalOnly]);
+  }, [refreshDailyGoalOnly, refreshDashboardSilently]);
 
   const firstName = profile.fullName.split(' ')[0] || 'Student';
   const arabicFirst = profile.arabicName ? profile.arabicName.split(' ')[0] : firstName;
@@ -834,6 +893,99 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
               ))}
             </div>
+          </section>
+
+          {/* Saved for Later (Quick-Bookmarked Exams) */}
+          <section
+            aria-label="Saved for Later exams"
+            className="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col gap-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Bookmark className="w-4 h-4 text-primary fill-current shrink-0" />
+                <h2 className="text-base font-bold text-on-surface truncate">Saved for Later</h2>
+                {(data?.savedForLaterExams?.length ?? 0) > 0 && (
+                  <span className="font-code-formula text-xs font-bold text-primary tabular-nums">
+                    {data!.savedForLaterExams.length}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('exam-archive')}
+                className="text-xs text-primary font-semibold hover:underline cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Browse Archive
+              </button>
+            </div>
+
+            {!data?.savedForLaterExams || data.savedForLaterExams.length === 0 ? (
+              <div className="p-4 rounded-xl bg-surface-container-low flex flex-col gap-3">
+                <p className="text-xs text-on-surface-variant leading-relaxed">
+                  Pin exams using the Quick Bookmark icon in the archive to keep priority papers ready for your next revision block.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('exam-archive')}
+                  className="self-start py-1.5 px-3 rounded-lg bg-surface-container-lowest text-primary text-xs font-semibold hover:bg-surface-container transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  <span>Open Exam Archive</span>
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-3">
+                {data.savedForLaterExams.map((item) => (
+                  <div
+                    key={item.id}
+                    className="p-3.5 rounded-xl bg-surface-container-low flex flex-col gap-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-xs font-bold text-on-surface leading-snug">
+                          {item.title}
+                        </span>
+                        <span className="text-[11px] text-on-surface-variant font-code-formula tabular-nums">
+                          {item.program} {item.year} · {item.subjectName} · C{item.coeff}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveSavedExam(item.id)}
+                        disabled={removingBookmarkId === item.id}
+                        aria-label={`Remove ${item.title} from Saved for Later`}
+                        title="Unpin from Saved for Later"
+                        className="p-1.5 rounded-lg text-primary bg-primary-fixed hover:bg-error-container/40 hover:text-error transition-colors cursor-pointer shrink-0"
+                      >
+                        {removingBookmarkId === item.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Bookmark className="w-3.5 h-3.5 fill-current" />
+                        )}
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onOpenExam(item.slug, 'pdf')}
+                        className="flex-1 py-1.5 px-2.5 rounded bg-surface-container-lowest text-on-surface text-xs font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
+                      >
+                        <FileText className="w-3.5 h-3.5 shrink-0" />
+                        <span>Preview</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenExam(item.slug, 'split')}
+                        className="flex-1 py-1.5 px-2.5 rounded bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-all flex items-center justify-center gap-1 shadow-xs cursor-pointer whitespace-nowrap"
+                      >
+                        <Eye className="w-3.5 h-3.5 shrink-0" />
+                        <span>AI Breakdown</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
 
           {/* Recently Viewed Exams (from PostgreSQL) */}

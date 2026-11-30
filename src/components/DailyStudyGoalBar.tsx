@@ -22,7 +22,7 @@ import {
   persistDashboardStudyProgress,
   toggleDashboardDailyTask,
 } from '../services/studyGoalClientService';
-import { DailyStudyGoalModal } from './DailyStudyGoalModal';
+import { DefineDailyGoalModal } from './DefineDailyGoalModal';
 import { DailyGoalTrendsModal } from './DailyGoalTrendsModal';
 
 export type DailyStudyGoalType = 'TIME' | 'EXERCISES';
@@ -466,7 +466,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
             className="py-2 px-3 rounded-lg bg-surface-container-lowest text-on-surface hover:bg-surface-container text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>Set Daily Goal</span>
+            <span>Define Daily Goal</span>
           </button>
         </div>
       </div>
@@ -895,7 +895,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
         )}
       </div>
 
-      <DailyStudyGoalModal
+      <DefineDailyGoalModal
         open={goalModalOpen}
         snapshot={snapshot}
         onClose={() => setGoalModalOpen(false)}

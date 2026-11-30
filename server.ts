@@ -11,6 +11,7 @@ import {
   getAcademicTaxonomy,
   getExamDetailAndTrackView,
   listExamsForStudent,
+  toggleExamBookmark,
   toggleExamFavorite,
   toggleExamMastered,
 } from './src/db/exams.ts';
@@ -737,6 +738,7 @@ async function startServer() {
         session: typeof req.query.session === 'string' ? req.query.session : undefined,
         search: typeof req.query.search === 'string' ? req.query.search : undefined,
         favoritesOnly: req.query.favoritesOnly === 'true',
+        bookmarkedOnly: req.query.bookmarkedOnly === 'true',
         officialOnly: req.query.officialOnly === 'true',
         sort: sortVal,
       });
@@ -775,6 +777,23 @@ async function startServer() {
       return res.json({ examId, isFavorite });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to update favorite.';
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/exams/:examId/bookmark', requireAuth, async (req: AuthRequest, res) => {
+    const examId = Number(req.params.examId);
+    if (!Number.isInteger(examId) || examId <= 0) {
+      return res.status(400).json({ error: 'Invalid exam ID.' });
+    }
+    try {
+      const isBookmarked = await toggleExamBookmark(req.account!.uid, examId);
+      if (isBookmarked === null) {
+        return res.status(404).json({ error: 'Exam not found.' });
+      }
+      return res.json({ examId, isBookmarked });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to update bookmark.';
       return res.status(500).json({ error: message });
     }
   });

@@ -187,7 +187,7 @@ export const WeeklyLeaderboardCard: React.FC<WeeklyLeaderboardCardProps> = ({
 
   return (
     <section
-      aria-label="Weekly Top Students Leaderboard"
+      aria-label="Top Students Leaderboard"
       className="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col gap-4"
     >
       {/* Header */}
@@ -196,10 +196,10 @@ export const WeeklyLeaderboardCard: React.FC<WeeklyLeaderboardCardProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <Trophy className="w-4 h-4 text-primary shrink-0" />
             <h2 className="text-lg font-bold text-on-surface tracking-tight">
-              Weekly Top Students
+              Top Students
             </h2>
             <span className="text-xs font-arabic font-semibold text-primary" dir="rtl">
-              ترتيب المتفوقين الأسبوعي
+              ترتيب المتفوقين
             </span>
           </div>
           <p className="text-xs text-on-surface-variant font-code-formula tabular-nums">

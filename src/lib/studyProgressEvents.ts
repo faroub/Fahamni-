@@ -1,5 +1,5 @@
 export interface StudyProgressEventDetail {
-  source: 'exercise' | 'mock_exam' | 'lesson' | 'study_session' | 'goal_update';
+  source: 'exercise' | 'mock_exam' | 'lesson' | 'study_session' | 'goal_update' | 'bookmark_update';
   minutesAdded?: number;
   timestamp: number;
 }

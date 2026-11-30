@@ -20,6 +20,7 @@ import {
   Verified,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
+import { notifyStudyProgressUpdated } from '../lib/studyProgressEvents';
 
 interface ExamArchiveViewProps {
   onOpenExam: (paperSlug: string, mode: 'split' | 'pdf' | 'ai') => void;
@@ -70,6 +71,7 @@ interface DbExamItem {
   hasOfficialSolution: boolean;
   hasAiSolution: boolean;
   isFavorite: boolean;
+  isBookmarked: boolean;
   isMastered: boolean;
 }
 
@@ -84,6 +86,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [favPendingId, setFavPendingId] = useState<number | null>(null);
+  const [bookmarkPendingId, setBookmarkPendingId] = useState<number | null>(null);
 
   // Full multi-layer Algerian filters (BAC, BEM & University)
   const [searchQuery, setSearchQuery] = useState('');
@@ -99,6 +102,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
   const [semesterFilter, setSemesterFilter] = useState<'ALL' | 'S1' | 'S2' | 'Annuel'>('ALL');
   const [officialOnly, setOfficialOnly] = useState(false);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
   const [sortBy, setSortBy] = useState<'newest' | 'coeff' | 'popular'>('newest');
 
   useEffect(() => {
@@ -136,6 +140,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
       if (searchQuery.trim()) params.set('search', searchQuery.trim());
       if (officialOnly) params.set('officialOnly', 'true');
       if (favoritesOnly) params.set('favoritesOnly', 'true');
+      if (bookmarkedOnly) params.set('bookmarkedOnly', 'true');
       params.set('sort', sortBy);
 
       const res = await apiFetch(`/api/exams?${params.toString()}`);
@@ -163,6 +168,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
     searchQuery,
     officialOnly,
     favoritesOnly,
+    bookmarkedOnly,
     sortBy,
   ]);
 
@@ -205,6 +211,28 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
     }
   };
 
+  const handleToggleBookmark = async (examId: number) => {
+    setBookmarkPendingId(examId);
+    try {
+      const res = await apiFetch(`/api/exams/${examId}/bookmark`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Unable to update bookmark.');
+      }
+      const nextBookmarked = Boolean(data.isBookmarked);
+      setExams((prev) =>
+        prev
+          .map((item) => (item.id === examId ? { ...item, isBookmarked: nextBookmarked } : item))
+          .filter((item) => (!bookmarkedOnly ? true : item.isBookmarked))
+      );
+      notifyStudyProgressUpdated('bookmark_update');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to toggle bookmark.');
+    } finally {
+      setBookmarkPendingId(null);
+    }
+  };
+
   const handleClearFilters = () => {
     setSearchQuery('');
     setProgramFilter('ALL');
@@ -219,6 +247,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
     setSemesterFilter('ALL');
     setOfficialOnly(false);
     setFavoritesOnly(false);
+    setBookmarkedOnly(false);
   };
 
   const formatDuration = (mins: number) => {
@@ -281,14 +310,28 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
             <div className="flex items-center gap-2 w-full md:w-auto px-1">
               <button
                 type="button"
+                onClick={() => setBookmarkedOnly((v) => !v)}
+                aria-pressed={bookmarkedOnly}
+                className={`flex-1 md:flex-initial h-11 px-4 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 ${
+                  bookmarkedOnly
+                    ? 'bg-primary-container text-on-primary'
+                    : 'bg-surface-container-highest text-on-surface hover:bg-surface-container-high'
+                }`}
+              >
+                <Bookmark className={`w-4 h-4 ${bookmarkedOnly ? 'fill-current' : ''}`} />
+                <span>Saved</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setFavoritesOnly((v) => !v)}
-                className={`flex-1 md:flex-initial h-11 px-4 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap ${
+                aria-pressed={favoritesOnly}
+                className={`flex-1 md:flex-initial h-11 px-4 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 ${
                   favoritesOnly
                     ? 'bg-primary-container text-on-primary'
                     : 'bg-surface-container-highest text-on-surface hover:bg-surface-container-high'
                 }`}
               >
-                <Bookmark className="w-4 h-4" />
+                <Heart className={`w-4 h-4 ${favoritesOnly ? 'fill-current' : ''}`} />
                 <span>Favorites</span>
               </button>
               <button
@@ -580,19 +623,47 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
                         )}
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => handleToggleFavorite(paper.id)}
-                        disabled={favPendingId === paper.id}
-                        aria-label={paper.isFavorite ? 'Remove from favorites' : 'Add to favorites'}
-                        className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                          paper.isFavorite
-                            ? 'text-error bg-error-container/40'
-                            : 'text-on-surface-variant hover:text-error hover:bg-surface-container-low'
-                        }`}
-                      >
-                        <Heart className={`w-4 h-4 ${paper.isFavorite ? 'fill-current' : ''}`} />
-                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleBookmark(paper.id)}
+                          disabled={bookmarkPendingId === paper.id}
+                          aria-label={
+                            paper.isBookmarked
+                              ? `Remove ${paper.title} from Saved for Later`
+                              : `Pin ${paper.title} to Saved for Later`
+                          }
+                          aria-pressed={paper.isBookmarked}
+                          title={
+                            paper.isBookmarked
+                              ? 'Pinned to Saved for Later'
+                              : 'Pin to Saved for Later'
+                          }
+                          className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                            paper.isBookmarked
+                              ? 'text-primary bg-primary-fixed'
+                              : 'text-on-surface-variant hover:text-primary hover:bg-surface-container-low'
+                          }`}
+                        >
+                          <Bookmark className={`w-4 h-4 ${paper.isBookmarked ? 'fill-current' : ''}`} />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleToggleFavorite(paper.id)}
+                          disabled={favPendingId === paper.id}
+                          aria-label={paper.isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+                          aria-pressed={paper.isFavorite}
+                          title={paper.isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+                          className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                            paper.isFavorite
+                              ? 'text-error bg-error-container/40'
+                              : 'text-on-surface-variant hover:text-error hover:bg-surface-container-low'
+                          }`}
+                        >
+                          <Heart className={`w-4 h-4 ${paper.isFavorite ? 'fill-current' : ''}`} />
+                        </button>
+                      </div>
                     </div>
 
                     <div>
