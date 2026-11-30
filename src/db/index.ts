@@ -35,8 +35,11 @@ const configuredStatementTimeoutMs = parseBoundedInt(
 
 export const createPool = () => {
   if (!global._postgresPool) {
+    const sqlHost = (process.env.SQL_HOST || '').trim();
+    const isUnixSocketHost = sqlHost.startsWith('/');
     const rawSsl = (process.env.SQL_SSL || 'disable').trim().toLowerCase();
-    const useSsl = rawSsl === 'require' || rawSsl === 'true';
+    // Cloud SQL Auth Proxy Unix sockets encrypt traffic at the proxy layer and do not accept pg TLS.
+    const useSsl = !isUnixSocketHost && (rawSsl === 'require' || rawSsl === 'true');
 
     global._postgresPool = new Pool({
       host: process.env.SQL_HOST,

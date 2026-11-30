@@ -1,7 +1,9 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { auth, googleAuthProvider } from '../lib/firebase';
-import { apiFetch } from '../lib/api';
+import { apiFetch, parseApiJson } from '../lib/api';
+import { computeAiQuotaPercent, localizePlanMeta } from '../lib/i18n';
+import { subscribeStudyProgressUpdated } from '../lib/studyProgressEvents';
 import { EducationLevel, PlanTier, StudentProfile, UiLang, UserRole } from '../types';
 
 export interface ServerUserAccount {
@@ -42,6 +44,13 @@ export interface ServerUserAccount {
   };
 }
 
+export interface LiveAiUsage {
+  usedToday: number;
+  dailyLimit: number;
+  remaining: number;
+  isUnlimited: boolean;
+}
+
 export interface OnboardingPayload {
   fullName: string;
   arabicName: string;
@@ -60,11 +69,13 @@ export interface OnboardingPayload {
 interface AuthContextValue {
   firebaseUser: User | null;
   account: ServerUserAccount | null;
+  aiUsage: LiveAiUsage | null;
   loading: boolean;
   authError: string | null;
   signInWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
   refreshAccount: () => Promise<void>;
+  refreshAiQuota: () => Promise<void>;
   completeOnboarding: (payload: OnboardingPayload) => Promise<void>;
   saveStudentProfile: (updated: StudentProfile, preferredLang?: UiLang) => Promise<void>;
   clearAuthError: () => void;
@@ -72,21 +83,18 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-function planDisplayMeta(tier: PlanTier): { planName: string; planPrice: string; quotaPct: number } {
-  if (tier === 'PREMIUM') {
-    return { planName: 'FAHAMNI Premium', planPrice: '3,500 DZD / mois', quotaPct: 12 };
-  }
-  if (tier === 'STUDENT_PRO') {
-    return { planName: 'Student Pro', planPrice: '1,500 DZD / mois', quotaPct: 35 };
-  }
-  return { planName: 'Plan Gratuit', planPrice: '0 DZD / mois', quotaPct: 68 };
-}
-
-export function accountToStudentProfile(account: ServerUserAccount): StudentProfile {
+export function accountToStudentProfile(
+  account: ServerUserAccount,
+  aiUsage: LiveAiUsage | null = null,
+  uiLang: UiLang = 'fr'
+): StudentProfile {
   const parts = account.fullName.trim().split(/\s+/);
   const shortName =
     parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : parts[0] || 'Étudiant';
-  const planMeta = planDisplayMeta(account.studentProfile.planTier);
+  const planMeta = localizePlanMeta(account.studentProfile.planTier, uiLang);
+  const aiQuotaPercent = aiUsage
+    ? computeAiQuotaPercent(aiUsage.usedToday, aiUsage.dailyLimit, aiUsage.isUnlimited)
+    : 0;
 
   return {
     fullName: account.fullName,
@@ -102,7 +110,10 @@ export function accountToStudentProfile(account: ServerUserAccount): StudentProf
     creditsDzd: account.studentProfile.creditsDzd,
     planName: planMeta.planName,
     planPrice: planMeta.planPrice,
-    aiQuotaPercent: planMeta.quotaPct,
+    aiQuotaPercent,
+    aiUsedToday: aiUsage?.usedToday,
+    aiDailyLimit: aiUsage?.dailyLimit,
+    aiIsUnlimited: aiUsage?.isUnlimited,
     targetGrade: account.studentProfile.targetGrade,
     preferredDialect: account.studentProfile.preferredDialect,
     pedagogicStyle: account.studentProfile.pedagogicStyle,
@@ -123,29 +134,96 @@ export function accountToStudentProfile(account: ServerUserAccount): StudentProf
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [account, setAccount] = useState<ServerUserAccount | null>(null);
+  const [aiUsage, setAiUsage] = useState<LiveAiUsage | null>(null);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
+  const authSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const refreshAiQuota = useCallback(async () => {
+    if (!auth.currentUser) {
+      if (mountedRef.current) setAiUsage(null);
+      return;
+    }
+    try {
+      const res = await apiFetch('/api/tutor/conversations?limit=1');
+      const { data, errorMessage } = await parseApiJson<{
+        usage?: Partial<LiveAiUsage>;
+      }>(res);
+      if (errorMessage || !data?.usage || !mountedRef.current) return;
+      const u = data.usage;
+      if (typeof u.usedToday === 'number' && typeof u.dailyLimit === 'number') {
+        setAiUsage({
+          usedToday: u.usedToday,
+          dailyLimit: u.dailyLimit,
+          remaining: typeof u.remaining === 'number' ? u.remaining : Math.max(0, u.dailyLimit - u.usedToday),
+          isUnlimited: Boolean(u.isUnlimited),
+        });
+      }
+    } catch {
+      // Non-blocking quota refresh; keeps last known value rather than fabricating numbers
+    }
+  }, []);
 
   const hydrateAccount = useCallback(async () => {
     const res = await apiFetch('/api/me');
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const err = new Error(data.error || 'Unable to synchronize user profile.') as Error & {
+    const { data, errorMessage, code } = await parseApiJson<{
+      account?: ServerUserAccount;
+      error?: string;
+      code?: string;
+    }>(res, 'Unable to synchronize user profile.');
+    if (errorMessage || !data?.account) {
+      const err = new Error(errorMessage || 'Unable to synchronize user profile.') as Error & {
         code?: string;
         status?: number;
       };
-      err.code = typeof data.code === 'string' ? data.code : undefined;
+      err.code = code;
       err.status = res.status;
       throw err;
     }
-    setAccount(data.account as ServerUserAccount);
-  }, []);
+    if (mountedRef.current) {
+      setAccount(data.account);
+    }
+    void refreshAiQuota();
+  }, [refreshAiQuota]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeStudyProgressUpdated((detail) => {
+      if (detail.aiUsage && typeof detail.aiUsage.usedToday === 'number' && typeof detail.aiUsage.dailyLimit === 'number') {
+        setAiUsage({
+          usedToday: detail.aiUsage.usedToday,
+          dailyLimit: detail.aiUsage.dailyLimit,
+          remaining:
+            typeof detail.aiUsage.remaining === 'number'
+              ? detail.aiUsage.remaining
+              : Math.max(0, detail.aiUsage.dailyLimit - detail.aiUsage.usedToday),
+          isUnlimited: Boolean(detail.aiUsage.isUnlimited),
+        });
+        return;
+      }
+      if (detail.source === 'ai_quota' || detail.source === 'goal_update') {
+        void refreshAiQuota();
+      }
+    });
+    return unsubscribe;
+  }, [refreshAiQuota]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
+      const seq = ++authSeqRef.current;
+      if (!mountedRef.current) return;
+
       setFirebaseUser(user);
       if (!user) {
         setAccount(null);
+        setAiUsage(null);
         setLoading(false);
         return;
       }
@@ -155,10 +233,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         await hydrateAccount();
       } catch (err) {
+        if (!mountedRef.current || seq !== authSeqRef.current) return;
         const typedErr = err as Error & { code?: string; status?: number };
         const message = typedErr instanceof Error ? typedErr.message : 'Unable to load account.';
         setAuthError(message);
         setAccount(null);
+        setAiUsage(null);
 
         // Terminate stale client session cleanly if server rejected due to deactivation,
         // revocation, deletion, disability, or unverified email.
@@ -172,10 +252,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ]);
         if (typedErr?.code && terminalCodes.has(typedErr.code)) {
           await signOut(auth).catch(() => {});
-          setFirebaseUser(null);
+          if (mountedRef.current && seq === authSeqRef.current) {
+            setFirebaseUser(null);
+          }
         }
       } finally {
-        setLoading(false);
+        if (mountedRef.current && seq === authSeqRef.current) {
+          setLoading(false);
+        }
       }
     });
 
@@ -200,8 +284,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logout = useCallback(async () => {
     setAuthError(null);
-    await signOut(auth);
-    setAccount(null);
+    try {
+      await signOut(auth);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Failed to sign out cleanly.');
+    } finally {
+      setAccount(null);
+      setAiUsage(null);
+    }
   }, []);
 
   const refreshAccount = useCallback(async () => {
@@ -214,12 +304,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       method: 'PUT',
       body: JSON.stringify(payload),
     });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || 'Failed to save onboarding details.');
+    const { data, errorMessage } = await parseApiJson<{ account?: ServerUserAccount }>(
+      res,
+      'Failed to save onboarding details.'
+    );
+    if (errorMessage || !data?.account) {
+      throw new Error(errorMessage || 'Failed to save onboarding details.');
     }
-    setAccount(data.account as ServerUserAccount);
-  }, []);
+    setAccount(data.account);
+    void refreshAiQuota();
+  }, [refreshAiQuota]);
 
   const saveStudentProfile = useCallback(async (updated: StudentProfile, preferredLang?: UiLang) => {
     const res = await apiFetch('/api/me/profile', {
@@ -245,11 +339,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         notifications: updated.notifications,
       }),
     });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || 'Failed to update profile.');
+    const { data, errorMessage } = await parseApiJson<{ account?: ServerUserAccount }>(
+      res,
+      'Failed to update profile.'
+    );
+    if (errorMessage || !data?.account) {
+      throw new Error(errorMessage || 'Failed to update profile.');
     }
-    setAccount(data.account as ServerUserAccount);
+    setAccount(data.account);
   }, []);
 
   return (
@@ -257,11 +354,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         firebaseUser,
         account,
+        aiUsage,
         loading,
         authError,
         signInWithGoogle,
         logout,
         refreshAccount,
+        refreshAiQuota,
         completeOnboarding,
         saveStudentProfile,
         clearAuthError: () => setAuthError(null),

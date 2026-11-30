@@ -31,7 +31,9 @@ import {
 import { EXAM_ARCHIVE_PAPERS } from '../data/curriculumData';
 import { TutorStructuredResponse } from '../types';
 import { MathText } from '../components/MathText';
-import { apiFetch } from '../lib/api';
+import { apiFetch, parseApiJson } from '../lib/api';
+import { createIdempotencyKey, triggerBlobDownload } from '../lib/i18n';
+import { notifyStudyProgressUpdated } from '../lib/studyProgressEvents';
 
 interface ExamSolutionRecord {
   id: number;
@@ -132,9 +134,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
   const [detailError, setDetailError] = useState<string | null>(null);
 
   const [viewMode, setViewMode] = useState<'split' | 'pdf' | 'ai'>(initialMode);
-  const [leftTab, setLeftTab] = useState<'exam_pdf' | 'official_pdf' | 'interactive'>(
-    initialMode === 'pdf' ? 'exam_pdf' : interactivePaper ? 'exam_pdf' : 'exam_pdf'
-  );
+  const [leftTab, setLeftTab] = useState<'exam_pdf' | 'official_pdf' | 'interactive'>('exam_pdf');
   const [zoom, setZoom] = useState(100);
 
   // Authenticated PDF Blob state
@@ -156,12 +156,12 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
   );
   const [selectedQuestionId, setSelectedQuestionId] = useState<string>('');
   const [companionTab, setCompanionTab] = useState<'steps' | 'bareme' | 'traps'>('steps');
-  const [stickyNote, setStickyNote] = useState(
-    'Astuce ONEC : vérifier le domaine de définition et encadrer chaque résultat final avec les unités.'
-  );
+  const defaultStickyNote =
+    'Astuce ONEC : vérifier le domaine de définition et encadrer chaque résultat final avec les unités.';
+  const [stickyNote, setStickyNote] = useState(defaultStickyNote);
   const [showStickyNote, setShowStickyNote] = useState(true);
 
-  // Live Gemini AI companion state
+  // Live AI companion state
   const [aiQuestionInput, setAiQuestionInput] = useState('');
   const [aiFollowUp, setAiFollowUp] = useState<TutorStructuredResponse | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
@@ -186,6 +186,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
   }, [initialMode]);
 
   useEffect(() => {
+    setLeftTab('exam_pdf');
     if (allQuestions.length > 0) {
       const preferred = allQuestions.find((item) => item.q.id === 'ex2-q2b')?.q.id ?? allQuestions[0].q.id;
       setSelectedQuestionId(preferred);
@@ -194,7 +195,31 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
     }
     setAiFollowUp(null);
     setAiError(null);
+    try {
+      const saved = window.localStorage.getItem(`fahamni_exam_note_${paperId}`);
+      setStickyNote(saved !== null ? saved : defaultStickyNote);
+    } catch {
+      setStickyNote(defaultStickyNote);
+    }
   }, [paperId, allQuestions]);
+
+  useEffect(() => {
+    if (!uploadModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setUploadModalOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [uploadModalOpen]);
+
+  const handleUpdateStickyNote = (value: string) => {
+    setStickyNote(value);
+    try {
+      window.localStorage.setItem(`fahamni_exam_note_${paperId}`, value);
+    } catch {
+      // Non-blocking storage fallback
+    }
+  };
 
   const selectedEntry = useMemo(
     () => allQuestions.find((item) => item.q.id === selectedQuestionId) ?? allQuestions[0] ?? null,
@@ -206,11 +231,15 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
     setDetailError(null);
     try {
       const res = await apiFetch(`/api/exams/${encodeURIComponent(paperId)}`);
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || `Unable to load exam (${res.status}).`);
+      const { data, errorMessage } = await parseApiJson<{
+        exam?: LiveExamDetail;
+        solutions?: ExamSolutionRecord[];
+        relatedExams?: RelatedExamRecord[];
+      }>(res, `Unable to load exam (${res.status}).`);
+      if (errorMessage || !data?.exam) {
+        throw new Error(errorMessage || `Unable to load exam (${res.status}).`);
       }
-      setExamDetail(data.exam as LiveExamDetail);
+      setExamDetail(data.exam);
       setSolutions(Array.isArray(data.solutions) ? data.solutions : []);
       setRelatedExams(Array.isArray(data.relatedExams) ? data.relatedExams : []);
     } catch (err) {
@@ -241,14 +270,8 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
           `/api/exams/${encodeURIComponent(examKey)}/pdf?kind=${encodeURIComponent(kind)}`
         );
         if (!res.ok) {
-          let errMsg = `Unable to load PDF (${res.status}).`;
-          try {
-            const errJson = await res.json();
-            if (errJson.error) errMsg = errJson.error;
-          } catch {
-            // Non-JSON error body
-          }
-          throw new Error(errMsg);
+          const { errorMessage } = await parseApiJson(res, `Unable to load PDF (${res.status}).`);
+          throw new Error(errorMessage || `Unable to load PDF (${res.status}).`);
         }
         const sourceHdr = res.headers.get('X-Fahamni-Pdf-Source');
         const blob = await res.blob();
@@ -306,24 +329,11 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
         `/api/exams/${encodeURIComponent(examKey)}/pdf?kind=${encodeURIComponent(kind)}&download=1`
       );
       if (!res.ok) {
-        let errMsg = `Download failed (${res.status}).`;
-        try {
-          const j = await res.json();
-          if (j.error) errMsg = j.error;
-        } catch {
-          // ignore
-        }
-        throw new Error(errMsg);
+        const { errorMessage } = await parseApiJson(res, `Download failed (${res.status}).`);
+        throw new Error(errorMessage || `Download failed (${res.status}).`);
       }
       const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${examKey}-${kind}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      triggerBlobDownload(blob, `${examKey}-${kind}.pdf`);
 
       setExamDetail((prev) =>
         prev ? { ...prev, downloadCount: prev.downloadCount + 1 } : prev
@@ -338,12 +348,19 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
   const handleToggleFavorite = async () => {
     if (!examDetail || favoriteSaving) return;
     setFavoriteSaving(true);
+    setDetailError(null);
     try {
       const res = await apiFetch(`/api/exams/${examDetail.id}/favorite`, { method: 'POST' });
-      const data = await res.json();
-      if (res.ok) {
-        setExamDetail((prev) => (prev ? { ...prev, isFavorite: Boolean(data.isFavorite) } : prev));
+      const { data, errorMessage } = await parseApiJson<{ isFavorite?: boolean }>(
+        res,
+        'Unable to update favorite status.'
+      );
+      if (errorMessage) {
+        throw new Error(errorMessage);
       }
+      setExamDetail((prev) => (prev ? { ...prev, isFavorite: Boolean(data?.isFavorite) } : prev));
+    } catch (err) {
+      setDetailError(err instanceof Error ? err.message : 'Unable to update favorite status.');
     } finally {
       setFavoriteSaving(false);
     }
@@ -352,13 +369,21 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
   const handleToggleMastered = async () => {
     if (!examDetail || masteredSaving) return;
     setMasteredSaving(true);
+    setDetailError(null);
     try {
       const res = await apiFetch(`/api/exams/${examDetail.id}/master`, { method: 'POST' });
-      const data = await res.json();
-      if (res.ok) {
-        setExamDetail((prev) => (prev ? { ...prev, isMastered: Boolean(data.isMastered) } : prev));
-        onToggleMastered(examDetail.slug);
+      const { data, errorMessage } = await parseApiJson<{ isMastered?: boolean }>(
+        res,
+        'Unable to update mastery status.'
+      );
+      if (errorMessage) {
+        throw new Error(errorMessage);
       }
+      setExamDetail((prev) => (prev ? { ...prev, isMastered: Boolean(data?.isMastered) } : prev));
+      onToggleMastered(examDetail.slug);
+      notifyStudyProgressUpdated('bookmark_update');
+    } catch (err) {
+      setDetailError(err instanceof Error ? err.message : 'Unable to update mastery status.');
     } finally {
       setMasteredSaving(false);
     }
@@ -370,6 +395,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
     setAiLoading(true);
     setAiError(null);
     if (!customPrompt) setAiQuestionInput('');
+    const idempotencyKey = createIdempotencyKey('exam-companion');
 
     const contextSummary = selectedEntry
       ? `${examDetail?.title ?? interactivePaper?.sujetLabel ?? paperId} — ${selectedEntry.ex.title} — Question ${selectedEntry.q.number}: ${selectedEntry.q.arabicPrompt} (${selectedEntry.q.frenchPrompt})`
@@ -378,20 +404,29 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
     try {
       const response = await apiFetch('/api/tutor/solve', {
         method: 'POST',
+        headers: {
+          'Idempotency-Key': idempotencyKey,
+        },
         body: JSON.stringify({
           message: prompt,
           subject: examDetail?.subjectName ?? interactivePaper?.subjectKey ?? 'Mathématiques',
           dialect: 'fr',
           tone: 'direct',
           examContext: contextSummary,
+          idempotencyKey,
         }),
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || `Server error (${response.status})`);
+      const { data, errorMessage } = await parseApiJson<
+        TutorStructuredResponse & {
+          usage?: { usedToday?: number; dailyLimit?: number; remaining?: number; isUnlimited?: boolean };
+        }
+      >(response, `Server error (${response.status})`);
+      if (errorMessage || !data) {
+        throw new Error(errorMessage || `Server error (${response.status})`);
       }
-      setAiFollowUp(data as TutorStructuredResponse);
+      setAiFollowUp(data);
       setCompanionTab('steps');
+      notifyStudyProgressUpdated('ai_quota', undefined, data.usage);
     } catch (err) {
       setAiError(err instanceof Error ? err.message : "Impossible d'interroger FAHAMNI AI.");
     } finally {
@@ -436,9 +471,11 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
           visibility: 'AUTHENTICATED',
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || `Upload failed (${res.status}).`);
+      const { data, errorMessage } = await parseApiJson<{
+        document?: { originalFilename: string; sizeBytes: number };
+      }>(res, `Upload failed (${res.status}).`);
+      if (errorMessage || !data?.document) {
+        throw new Error(errorMessage || `Upload failed (${res.status}).`);
       }
 
       setUploadSuccess(`Uploaded "${data.document.originalFilename}" (${formatBytes(data.document.sizeBytes)}) successfully.`);
@@ -818,7 +855,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                         <iframe
                           title={leftTab === 'official_pdf' ? 'Official Solution PDF' : 'Original Exam PDF'}
                           src={`${pdfBlobUrl}#toolbar=1&navpanes=0`}
-                          className="w-full h-[760px] border-0 bg-surface-container-low"
+                          className="w-full h-[65vh] min-h-[420px] lg:h-[760px] border-0 bg-surface-container-low"
                         />
                         <div className="px-4 py-2.5 bg-surface-container-low/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-on-surface-variant">
                           <span className="truncate">
@@ -837,11 +874,12 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                             </button>
                             <a
                               href={pdfBlobUrl}
-                              download={`${examDetail?.slug ?? paperId}-${activeDownloadKind}.pdf`}
+                              target="_blank"
+                              rel="noopener noreferrer"
                               className="font-semibold text-on-surface-variant hover:text-primary flex items-center gap-1"
                             >
                               <ExternalLink className="w-3 h-3" />
-                              Sauvegarder copie
+                              Ouvrir plein écran
                             </a>
                           </div>
                         </div>
@@ -943,6 +981,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                                       }}
                                       onKeyDown={(e) => {
                                         if (e.key === 'Enter' || e.key === ' ') {
+                                          e.preventDefault();
                                           setSelectedQuestionId(q.id);
                                           setAiFollowUp(null);
                                         }
@@ -991,13 +1030,15 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                                             <span className="font-bold">Ma Note de révision:</span>
                                             <textarea
                                               rows={2}
+                                              aria-label="Note de révision"
                                               value={stickyNote}
-                                              onChange={(e) => setStickyNote(e.target.value)}
+                                              onChange={(e) => handleUpdateStickyNote(e.target.value)}
                                               className="w-full bg-surface-container-lowest/70 rounded p-1.5 text-xs text-on-tertiary-fixed focus:outline-none"
                                             />
                                           </div>
                                           <button
                                             type="button"
+                                            aria-label="Masquer la note de révision"
                                             onClick={() => setShowStickyNote(false)}
                                             className="text-tertiary hover:text-on-tertiary-fixed cursor-pointer"
                                           >
@@ -1377,15 +1418,26 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
 
       {/* Admin Inline PDF Upload Modal */}
       {uploadModalOpen && isAdmin && examDetail && (
-        <div className="fixed inset-0 bg-on-surface/45 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="exam-upload-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setUploadModalOpen(false);
+          }}
+          className="fixed inset-0 bg-on-surface/45 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+        >
           <div className="bg-surface-container-lowest rounded-3xl p-6 max-w-md w-full shadow-2xl flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-base font-bold text-on-surface">Upload Exam PDF (Admin)</h2>
+                <h2 id="exam-upload-modal-title" className="text-base font-bold text-on-surface">
+                  Upload Exam PDF (Admin)
+                </h2>
                 <p className="text-xs text-on-surface-variant truncate">{examDetail.title}</p>
               </div>
               <button
                 type="button"
+                aria-label="Close modal"
                 onClick={() => setUploadModalOpen(false)}
                 className="p-1.5 rounded-lg hover:bg-surface-container cursor-pointer"
               >

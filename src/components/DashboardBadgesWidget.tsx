@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Award, CheckCircle2, ChevronRight, Lock, Trophy } from 'lucide-react';
+import { AlertCircle, Award, CheckCircle2, ChevronRight, Lock, RefreshCw, Trophy } from 'lucide-react';
 import {
   fetchStudentAchievements,
   StudentAchievementsResponse,
@@ -18,13 +18,15 @@ export const DashboardBadgesWidget: React.FC<DashboardBadgesWidgetProps> = ({
 }) => {
   const [data, setData] = useState<StudentAchievementsResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const loadBadges = useCallback(async () => {
+    setError(null);
     try {
       const payload = await fetchStudentAchievements();
       setData(payload);
-    } catch {
-      // Non-blocking widget load; keep existing state if available
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load badges.');
     } finally {
       setLoading(false);
     }
@@ -70,7 +72,7 @@ export const DashboardBadgesWidget: React.FC<DashboardBadgesWidgetProps> = ({
           className="text-xs text-primary font-semibold hover:underline cursor-pointer inline-flex items-center gap-0.5 whitespace-nowrap shrink-0"
         >
           <span>View All</span>
-          <ChevronRight className="w-3.5 h-3.5" />
+          <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
         </button>
       </div>
 
@@ -98,6 +100,24 @@ export const DashboardBadgesWidget: React.FC<DashboardBadgesWidgetProps> = ({
               className="h-16 rounded-xl bg-surface-container-low animate-pulse"
             />
           ))}
+        </div>
+      ) : error && !summary ? (
+        <div
+          role="alert"
+          className="p-3 rounded-xl bg-error-container/60 text-on-error-container text-xs flex items-center justify-between gap-2"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span className="truncate">{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadBadges()}
+            className="px-2.5 py-1 rounded-lg bg-surface-container-lowest text-on-surface font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+          >
+            <RefreshCw className="w-3 h-3" />
+            <span>Retry</span>
+          </button>
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-2.5">

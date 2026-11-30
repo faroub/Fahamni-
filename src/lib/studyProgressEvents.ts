@@ -1,6 +1,19 @@
 export interface StudyProgressEventDetail {
-  source: 'exercise' | 'mock_exam' | 'lesson' | 'study_session' | 'goal_update' | 'bookmark_update';
+  source:
+    | 'exercise'
+    | 'mock_exam'
+    | 'lesson'
+    | 'study_session'
+    | 'goal_update'
+    | 'bookmark_update'
+    | 'ai_quota';
   minutesAdded?: number;
+  aiUsage?: {
+    usedToday?: number;
+    dailyLimit?: number;
+    remaining?: number;
+    isUnlimited?: boolean;
+  };
   timestamp: number;
 }
 
@@ -9,11 +22,13 @@ const BROADCAST_CHANNEL_NAME = 'fahamni_study_progress_sync';
 
 export function notifyStudyProgressUpdated(
   source: StudyProgressEventDetail['source'],
-  minutesAdded?: number
+  minutesAdded?: number,
+  aiUsage?: StudyProgressEventDetail['aiUsage']
 ): void {
   const detail: StudyProgressEventDetail = {
     source,
     minutesAdded,
+    aiUsage,
     timestamp: Date.now(),
   };
 

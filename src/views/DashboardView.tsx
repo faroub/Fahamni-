@@ -27,7 +27,7 @@ import {
   Zap,
   Brain,
 } from 'lucide-react';
-import { PageId, StudentProfile } from '../types';
+import { PageId, StudentProfile, UiLang } from '../types';
 import { MathText } from '../components/MathText';
 import {
   getStreakMilestoneState,
@@ -45,15 +45,19 @@ import { GlobalLearningStreaksWidget } from '../components/GlobalLearningStreaks
 import { ProactiveStudyAssistant } from '../components/ProactiveStudyAssistant';
 import { StudyCompanionWidget } from '../components/StudyCompanionWidget';
 import { WeeklyLeaderboardCard } from '../components/WeeklyLeaderboardCard';
-import { subscribeStudyProgressUpdated } from '../lib/studyProgressEvents';
+import {
+  notifyStudyProgressUpdated,
+  subscribeStudyProgressUpdated,
+} from '../lib/studyProgressEvents';
 import {
   fetchDailyStudyGoalSnapshot,
   subscribeDailyStudyGoalStream,
 } from '../services/studyGoalClientService';
-import { apiFetch } from '../lib/api';
+import { apiFetch, parseApiJson } from '../lib/api';
 
 interface DashboardViewProps {
   profile: StudentProfile;
+  uiLang?: UiLang;
   onNavigate: (page: PageId) => void;
   onOpenExam: (paperId: string, initialMode?: 'split' | 'pdf' | 'ai') => void;
   onAskTutorTopic: (prompt: string, subject: string) => void;
@@ -134,6 +138,7 @@ interface DashboardPayload {
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   profile,
+  uiLang = 'fr',
   onNavigate,
   onOpenExam,
   onAskTutorTopic,
@@ -185,11 +190,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     setError(null);
     try {
       const res = await apiFetch('/api/dashboard');
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || 'Unable to load dashboard telemetry.');
+      const { data: payload, errorMessage } = await parseApiJson<DashboardPayload>(
+        res,
+        'Unable to load dashboard telemetry.'
+      );
+      if (errorMessage || !payload) {
+        throw new Error(errorMessage || 'Unable to load dashboard telemetry.');
       }
-      const payload = json as DashboardPayload;
       setData(payload);
       if (payload.dailyGoalProgress) {
         applyDailyGoalSnapshot(payload.dailyGoalProgress);
@@ -213,8 +220,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const refreshDashboardSilently = useCallback(async () => {
     try {
       const res = await apiFetch('/api/dashboard');
-      if (!res.ok) return;
-      const payload = (await res.json()) as DashboardPayload;
+      const { data: payload, errorMessage } = await parseApiJson<DashboardPayload>(res);
+      if (errorMessage || !payload) return;
       setData(payload);
       if (payload.dailyGoalProgress) {
         applyDailyGoalSnapshot(payload.dailyGoalProgress);
@@ -228,11 +235,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     setRemovingBookmarkId(examId);
     try {
       const res = await apiFetch(`/api/exams/${examId}/bookmark`, { method: 'POST' });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || 'Unable to remove saved exam.');
+      const { data: json, errorMessage } = await parseApiJson<{ isBookmarked?: boolean }>(
+        res,
+        'Unable to remove saved exam.'
+      );
+      if (errorMessage) {
+        throw new Error(errorMessage);
       }
-      if (!json.isBookmarked) {
+      if (!json?.isBookmarked) {
         setData((prev) =>
           prev
             ? {
@@ -241,6 +251,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               }
             : prev
         );
+        notifyStudyProgressUpdated('bookmark_update');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to update saved exams.');
@@ -316,15 +327,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     recentSessionsToday: [],
     updatedAt: new Date().toISOString(),
   };
-  const nextMilestone = data?.upcomingExams[0] ?? {
-    title: 'Baccalauréat Officiel (ONEC)',
-    dateLabel: 'Juin 2026',
-    daysLeft: 84,
-    badge: levelLabel,
-  };
+  const nextMilestone = data?.upcomingExams[0] ?? null;
 
   useEffect(() => {
-    if (loading || !reachedMilestone) return;
+    if (loading || !data || !reachedMilestone) return;
     const storageKey = `fahamni_celebrated_streak_milestone_${profile.email}`;
     try {
       const lastCelebrated = Number(window.localStorage.getItem(storageKey) || '0');
@@ -337,7 +343,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       setCelebratingMilestone(reachedMilestone);
       setCelebrationKey((prev) => prev + 1);
     }
-  }, [loading, reachedMilestone, profile.email]);
+  }, [loading, data, reachedMilestone, profile.email]);
 
   useEffect(() => {
     if (!celebratingMilestone) return;
@@ -412,35 +418,88 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             <h1 className="font-display-heading text-2xl sm:text-3xl font-bold text-on-surface tracking-tight mt-1 text-balance">
-              <span className="font-arabic text-primary font-bold">مرحباً {arabicFirst}!</span>{' '}
-              Bonjour {firstName} — Ready to reach {profile.targetGrade.toFixed(1)}/20?
+              {uiLang === 'ar' ? (
+                <>
+                  <span className="font-arabic text-primary font-bold">مرحباً {arabicFirst}!</span>{' '}
+                  هل أنت مستعد لبلوغ {profile.targetGrade.toFixed(1)}/20؟
+                </>
+              ) : uiLang === 'fr' ? (
+                <>
+                  <span className="font-arabic text-primary font-bold">مرحباً {arabicFirst}!</span>{' '}
+                  Bonjour {firstName} — Prêt à viser {profile.targetGrade.toFixed(1)}/20 ?
+                </>
+              ) : (
+                <>
+                  <span className="font-arabic text-primary font-bold">مرحباً {arabicFirst}!</span>{' '}
+                  Welcome {firstName} — Ready to reach {profile.targetGrade.toFixed(1)}/20?
+                </>
+              )}
             </h1>
             <p className="text-sm sm:text-[15px] text-on-surface-variant max-w-3xl leading-relaxed">
-              Your AI-only academic studio is synced with your{' '}
-              <strong className="text-on-surface font-semibold">{profile.branch}</strong> curriculum in{' '}
-              <strong className="text-on-surface font-semibold">{profile.wilaya}</strong>. Study directly with Gemini AI, official exam papers, and adaptive drills.
+              {uiLang === 'ar' ? (
+                <>
+                  مساحتك الدراسية مضبوطة على منهج{' '}
+                  <strong className="text-on-surface font-semibold">{profile.branch}</strong> في{' '}
+                  <strong className="text-on-surface font-semibold">{profile.wilaya}</strong>. راجع مباشرة مع الأستاذ الذكي، المواضيع الرسمية، والتمارين التفاعلية.
+                </>
+              ) : uiLang === 'fr' ? (
+                <>
+                  Votre espace est synchronisé avec votre programme{' '}
+                  <strong className="text-on-surface font-semibold">{profile.branch}</strong> à{' '}
+                  <strong className="text-on-surface font-semibold">{profile.wilaya}</strong>. Travaillez avec le tuteur IA FAHAMNI, les annales officielles et les exercices adaptés.
+                </>
+              ) : (
+                <>
+                  Your academic workspace is synced with your{' '}
+                  <strong className="text-on-surface font-semibold">{profile.branch}</strong> curriculum in{' '}
+                  <strong className="text-on-surface font-semibold">{profile.wilaya}</strong>. Study directly with FAHAMNI AI tutoring, official exam papers, and adaptive drills.
+                </>
+              )}
             </p>
           </div>
 
-          <div className="flex items-center gap-4 shrink-0 bg-surface-container-low px-5 py-4 rounded-xl shadow-inner">
+          <div className="flex items-center gap-4 shrink-0 bg-surface-container-low px-5 py-4 rounded-xl shadow-inner min-w-[230px]">
             <div className="flex items-center justify-center w-12 h-12 rounded-lg bg-primary-container text-on-primary shrink-0">
               <Hourglass className="w-6 h-6" />
             </div>
-            <div className="flex flex-col">
-              <span className="text-[11px] text-on-surface-variant uppercase tracking-wider font-semibold">
-                {nextMilestone.title}
-              </span>
-              <div className="flex items-baseline gap-1.5">
-                <span className="font-code-formula text-2xl font-bold text-primary">
-                  {nextMilestone.daysLeft}
+            {nextMilestone ? (
+              <div className="flex flex-col">
+                <span className="text-[11px] text-on-surface-variant uppercase tracking-wider font-semibold">
+                  {nextMilestone.title}
                 </span>
-                <span className="text-sm font-medium text-on-surface">Days Left</span>
-                <span className="text-xs text-on-surface-variant">/ {nextMilestone.dateLabel}</span>
+                <div className="flex items-baseline gap-1.5">
+                  <span className="font-code-formula text-2xl font-bold text-primary">
+                    {nextMilestone.daysLeft}
+                  </span>
+                  <span className="text-sm font-medium text-on-surface">
+                    {uiLang === 'ar' ? 'يوم متبقي' : uiLang === 'fr' ? 'jours restants' : 'Days Left'}
+                  </span>
+                  <span className="text-xs text-on-surface-variant">/ {nextMilestone.dateLabel}</span>
+                </div>
+                <span className="text-[11px] text-secondary font-semibold">
+                  {uiLang === 'ar' ? 'الرزنامة الرسمية' : 'Algerian Official Calendar'} · {nextMilestone.badge}
+                </span>
               </div>
-              <span className="text-[11px] text-secondary font-semibold">
-                Algerian Official Calendar · {nextMilestone.badge}
-              </span>
-            </div>
+            ) : (
+              <div className="flex flex-col gap-1">
+                <span className="text-[11px] text-on-surface-variant uppercase tracking-wider font-semibold">
+                  {uiLang === 'ar' ? 'الموعد القادم' : uiLang === 'fr' ? 'Prochaine échéance' : 'Next Milestone'}
+                </span>
+                <span className="text-xs font-medium text-on-surface-variant">
+                  {loading
+                    ? uiLang === 'ar'
+                      ? 'جاري تحميل المواعيد...'
+                      : uiLang === 'fr'
+                        ? 'Chargement du calendrier...'
+                        : 'Loading calendar...'
+                    : uiLang === 'ar'
+                      ? 'لا توجد مواعيد مسجلة'
+                      : uiLang === 'fr'
+                        ? 'Aucune échéance planifiée'
+                        : 'No upcoming dates'}
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -613,7 +672,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <FolderOpen className="w-5 h-5" />
               </span>
               <span className="text-[11px] font-semibold font-code-formula text-on-surface-variant">
-                {data?.stats.examsPublishedTotal ?? 10} Live Papers
+                {typeof data?.stats.examsPublishedTotal === 'number'
+                  ? data.stats.examsPublishedTotal
+                  : '—'}{' '}
+                {uiLang === 'ar' ? 'موضوع متاح' : uiLang === 'fr' ? 'sujets' : 'Live Papers'}
               </span>
             </div>
             <div>
@@ -878,20 +940,36 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <span className="text-xs font-bold text-primary">{levelLabel}</span>
             </div>
             <div className="flex flex-col gap-3">
-              {(data?.upcomingExams ?? [nextMilestone]).map((item) => (
-                <div
-                  key={item.title}
-                  className="p-3.5 rounded-xl bg-surface-container-low flex items-center justify-between gap-3"
-                >
-                  <div className="flex flex-col">
-                    <span className="text-xs font-bold text-on-surface">{item.title}</span>
-                    <span className="text-[11px] text-on-surface-variant">{item.dateLabel}</span>
-                  </div>
-                  <span className="font-code-formula text-xs font-bold text-primary whitespace-nowrap">
-                    J-{item.daysLeft}
-                  </span>
+              {(data?.upcomingExams ?? []).length === 0 ? (
+                <div className="p-3.5 rounded-xl bg-surface-container-low text-xs text-on-surface-variant">
+                  {loading
+                    ? uiLang === 'ar'
+                      ? 'جاري تحميل المواعيد...'
+                      : uiLang === 'fr'
+                        ? 'Chargement des examens...'
+                        : 'Loading official dates...'
+                    : uiLang === 'ar'
+                      ? 'لا توجد امتحانات رسمية قادمة مسجلة حالياً.'
+                      : uiLang === 'fr'
+                        ? 'Aucune échéance officielle enregistrée.'
+                        : 'No upcoming official exams scheduled.'}
                 </div>
-              ))}
+              ) : (
+                (data?.upcomingExams ?? []).map((item) => (
+                  <div
+                    key={item.title}
+                    className="p-3.5 rounded-xl bg-surface-container-low flex items-center justify-between gap-3"
+                  >
+                    <div className="flex flex-col">
+                      <span className="text-xs font-bold text-on-surface">{item.title}</span>
+                      <span className="text-[11px] text-on-surface-variant">{item.dateLabel}</span>
+                    </div>
+                    <span className="font-code-formula text-xs font-bold text-primary whitespace-nowrap">
+                      J-{item.daysLeft}
+                    </span>
+                  </div>
+                ))
+              )}
             </div>
           </section>
 

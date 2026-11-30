@@ -123,7 +123,7 @@ export const AchievementsView: React.FC<AchievementsViewProps> = ({ onNavigate }
                 onClick={() => onNavigate('dashboard')}
                 className="inline-flex items-center gap-1 text-primary font-semibold hover:underline cursor-pointer"
               >
-                <ArrowLeft className="w-3.5 h-3.5" />
+                <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" />
                 <span>Dashboard</span>
               </button>
               <span aria-hidden="true">/</span>

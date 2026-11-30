@@ -39,7 +39,9 @@ import {
   TutorStructuredResponse,
 } from '../types';
 import { MathText } from '../components/MathText';
-import { apiFetch } from '../lib/api';
+import { apiFetch, parseApiJson } from '../lib/api';
+import { triggerBlobDownload } from '../lib/i18n';
+import { notifyStudyProgressUpdated } from '../lib/studyProgressEvents';
 
 interface SpeechRecognitionResultLike {
   results: ArrayLike<ArrayLike<{ transcript: string }>>;
@@ -53,6 +55,8 @@ interface SpeechRecognitionInstance {
   onerror: (() => void) | null;
   onend: (() => void) | null;
   start: () => void;
+  stop?: () => void;
+  abort?: () => void;
 }
 
 interface DailyAiUsage {
@@ -247,7 +251,26 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const skipNextAutoScrollRef = useRef(false);
-  const pendingHandledRef = useRef(false);
+  const lastConsumedPromptRef = useRef<string | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const exportToastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.abort?.();
+          recognitionRef.current.stop?.();
+        } catch {
+          // ignore cleanup errors
+        }
+        recognitionRef.current = null;
+      }
+      if (exportToastTimerRef.current !== null) {
+        window.clearTimeout(exportToastTimerRef.current);
+      }
+    };
+  }, []);
 
   const activeConversation = conversations.find((c) => c.id === activeConvId) ?? null;
 
@@ -264,11 +287,15 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
     setOldestMessageId(null);
     try {
       const res = await apiFetch(`/api/tutor/conversations/${convId}?limit=40`);
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Unable to load messages.');
+      const { data, errorMessage } = await parseApiJson<{
+        messages?: DbMessage[];
+        pagination?: { hasMoreOlder?: boolean; oldestMessageId?: number | null };
+        conversation?: { messageCount?: number };
+      }>(res, 'Unable to load messages.');
+      if (errorMessage || !data) {
+        throw new Error(errorMessage || 'Unable to load messages.');
       }
-      const loadedMsgs = Array.isArray(data.messages) ? (data.messages as DbMessage[]) : [];
+      const loadedMsgs = Array.isArray(data.messages) ? data.messages : [];
       skipNextAutoScrollRef.current = false;
       setMessages(loadedMsgs);
       setHasMoreOlderMessages(Boolean(data.pagination?.hasMoreOlder));
@@ -280,10 +307,9 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
             : null
       );
       if (data.conversation && typeof data.conversation.messageCount === 'number') {
+        const nextCount = data.conversation.messageCount;
         setConversations((prev) =>
-          prev.map((c) =>
-            c.id === convId ? { ...c, messageCount: data.conversation.messageCount } : c
-          )
+          prev.map((c) => (c.id === convId ? { ...c, messageCount: nextCount } : c))
         );
       }
     } catch (err) {
@@ -300,11 +326,14 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
       const res = await apiFetch(
         `/api/tutor/conversations/${activeConvId}?limit=40&beforeMessageId=${oldestMessageId}`
       );
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Unable to load older messages.');
+      const { data, errorMessage } = await parseApiJson<{
+        messages?: DbMessage[];
+        pagination?: { hasMoreOlder?: boolean; oldestMessageId?: number | null };
+      }>(res, 'Unable to load older messages.');
+      if (errorMessage || !data) {
+        throw new Error(errorMessage || 'Unable to load older messages.');
       }
-      const olderMsgs = Array.isArray(data.messages) ? (data.messages as DbMessage[]) : [];
+      const olderMsgs = Array.isArray(data.messages) ? data.messages : [];
       if (olderMsgs.length > 0) {
         skipNextAutoScrollRef.current = true;
         setMessages((prev) => {
@@ -338,11 +367,14 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
         cursorId: String(nextConvCursor.id),
       });
       const res = await apiFetch(`/api/tutor/conversations?${params.toString()}`);
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Unable to load more conversations.');
+      const { data, errorMessage } = await parseApiJson<{
+        conversations?: DbConversation[];
+        pagination?: { hasMore?: boolean; nextCursor?: { updatedAt: string; id: number } | null };
+      }>(res, 'Unable to load more conversations.');
+      if (errorMessage || !data) {
+        throw new Error(errorMessage || 'Unable to load more conversations.');
       }
-      const more = Array.isArray(data.conversations) ? (data.conversations as DbConversation[]) : [];
+      const more = Array.isArray(data.conversations) ? data.conversations : [];
       setConversations((prev) => {
         const existingIds = new Set(prev.map((c) => c.id));
         const unique = more.filter((c) => !existingIds.has(c.id));
@@ -377,13 +409,16 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
             tone: 'direct',
           }),
         });
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || 'Unable to create AI session.');
+        const { data, errorMessage } = await parseApiJson<{
+          conversation?: DbConversation;
+          messages?: DbMessage[];
+        }>(res, 'Unable to create AI session.');
+        if (errorMessage || !data?.conversation) {
+          throw new Error(errorMessage || 'Unable to create AI session.');
         }
 
-        const created = data.conversation as DbConversation;
-        const createdMsgs = Array.isArray(data.messages) ? (data.messages as DbMessage[]) : [];
+        const created = data.conversation;
+        const createdMsgs = Array.isArray(data.messages) ? data.messages : [];
         setConversations((prev) => [created, ...prev]);
         setActiveConvId(created.id);
         skipNextAutoScrollRef.current = false;
@@ -406,14 +441,18 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
       setLoadingList(true);
       try {
         const res = await apiFetch('/api/tutor/conversations?limit=20');
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || 'Unable to load AI Tutor history.');
+        const { data, errorMessage } = await parseApiJson<{
+          conversations?: DbConversation[];
+          usage?: DailyAiUsage;
+          pagination?: { hasMore?: boolean; nextCursor?: { updatedAt: string; id: number } | null };
+        }>(res, 'Unable to load AI Tutor history.');
+        if (errorMessage || !data) {
+          throw new Error(errorMessage || 'Unable to load AI Tutor history.');
         }
         if (cancelled) return;
 
-        const list = Array.isArray(data.conversations) ? (data.conversations as DbConversation[]) : [];
-        if (data.usage) setUsage(data.usage as DailyAiUsage);
+        const list = Array.isArray(data.conversations) ? data.conversations : [];
+        if (data.usage) setUsage(data.usage);
         setHasMoreConversations(Boolean(data.pagination?.hasMore));
         setNextConvCursor(data.pagination?.nextCursor ?? null);
 
@@ -437,10 +476,11 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
         if (!cancelled) setLoadingList(false);
       }
     };
-    init();
+    void init();
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -521,14 +561,25 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
           }),
         });
 
-        const data = await response.json();
-        if (!response.ok) {
-          if (data.usage) setUsage(data.usage as DailyAiUsage);
-          throw new Error(data.error || `Server error (${response.status})`);
+        const { data, errorMessage } = await parseApiJson<
+          TutorStructuredResponse & {
+            usage?: DailyAiUsage;
+            persisted?: {
+              userMessageId?: number;
+              assistantMessageId?: number;
+              conversationTitle?: string;
+              messageCount?: number;
+            };
+          }
+        >(response, `Server error (${response.status})`);
+        if (errorMessage || !data) {
+          if (data?.usage) setUsage(data.usage);
+          throw new Error(errorMessage || `Server error (${response.status})`);
         }
 
         if (data.usage) {
-          setUsage(data.usage as DailyAiUsage);
+          setUsage(data.usage);
+          notifyStudyProgressUpdated('ai_quota', undefined, data.usage);
         }
 
         const structured: TutorStructuredResponse = {
@@ -592,19 +643,20 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
 
   // Auto-launch pending prompt coming from Dashboard / Practice / Roadmap
   useEffect(() => {
-    if (!pendingRequest?.prompt || pendingHandledRef.current || loadingList) return;
-    pendingHandledRef.current = true;
+    const prompt = pendingRequest?.prompt;
+    if (!prompt || loadingList || lastConsumedPromptRef.current === prompt) return;
+    lastConsumedPromptRef.current = prompt;
     const runPending = async () => {
       const created = await createNewSession({
-        subjectName: pendingRequest.subject || 'Maths (رياضيات)',
-        title: pendingRequest.prompt!.slice(0, 60),
+        subjectName: pendingRequest?.subject || 'Maths (رياضيات)',
+        title: prompt.slice(0, 60),
       });
       onConsumePendingRequest?.();
       if (created) {
-        await sendMessage(pendingRequest.prompt!, created);
+        await sendMessage(prompt, created);
       }
     };
-    runPending();
+    void runPending();
   }, [pendingRequest, loadingList, createNewSession, onConsumePendingRequest, sendMessage]);
 
   const handleSelectConversation = async (conv: DbConversation) => {
@@ -622,11 +674,14 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
         method: 'PATCH',
         body: JSON.stringify(patch),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Unable to update conversation.');
+      const { data, errorMessage } = await parseApiJson<{ conversation?: DbConversation }>(
+        res,
+        'Unable to update conversation.'
+      );
+      if (errorMessage || !data?.conversation) {
+        throw new Error(errorMessage || 'Unable to update conversation.');
       }
-      const updated = data.conversation as DbConversation;
+      const updated = data.conversation;
       setConversations((prev) => prev.map((c) => (c.id === convId ? updated : c)));
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'Unable to update conversation.');
@@ -639,8 +694,8 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
         method: 'DELETE',
       });
       if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        throw new Error(j.error || 'Unable to delete conversation.');
+        const { errorMessage } = await parseApiJson(res, 'Unable to delete conversation.');
+        throw new Error(errorMessage || 'Unable to delete conversation.');
       }
       const remaining = conversations.filter((c) => c.id !== convId);
       setConversations(remaining);
@@ -716,13 +771,19 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
           conversationId: conv.id,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        if (data.usage) setUsage(data.usage as DailyAiUsage);
-        throw new Error(data.error || `Generator failed (${res.status}).`);
+      const { data, errorMessage } = await parseApiJson<{
+        usage?: DailyAiUsage;
+        persisted?: { conversationTitle?: string; messageCount?: number };
+      }>(res, `Generator failed (${res.status}).`);
+      if (errorMessage || !data) {
+        if (data?.usage) setUsage(data.usage);
+        throw new Error(errorMessage || `Generator failed (${res.status}).`);
       }
 
-      if (data.usage) setUsage(data.usage as DailyAiUsage);
+      if (data.usage) {
+        setUsage(data.usage);
+        notifyStudyProgressUpdated('ai_quota', undefined, data.usage);
+      }
       setGeneratorOpen(false);
       setGeneratorTopic('');
       await loadMessagesForConversation(conv.id);
@@ -778,6 +839,9 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
         });
       }
     };
+    reader.onerror = () => {
+      setApiError('Unable to read the selected local file.');
+    };
     reader.readAsDataURL(file);
   };
 
@@ -794,11 +858,18 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
     }
 
     if (isListening) {
+      try {
+        recognitionRef.current?.stop?.();
+      } catch {
+        // ignore stop error
+      }
+      recognitionRef.current = null;
       setIsListening(false);
       return;
     }
 
     const recognition = new SpeechRec();
+    recognitionRef.current = recognition;
     const dialect = activeConversation?.dialect ?? 'ar';
     recognition.lang = dialect === 'ar' ? 'ar-DZ' : dialect === 'fr' ? 'fr-FR' : 'en-US';
     recognition.interimResults = false;
@@ -811,13 +882,18 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
       if (transcript) {
         setInputText((prev) => `${prev}${prev ? ' ' : ''}${transcript}`);
       }
+      recognitionRef.current = null;
       setIsListening(false);
     };
     recognition.onerror = () => {
+      recognitionRef.current = null;
       setIsListening(false);
       setApiError('Microphone inaccessible ou autorisation refusée.');
     };
-    recognition.onend = () => setIsListening(false);
+    recognition.onend = () => {
+      recognitionRef.current = null;
+      setIsListening(false);
+    };
     recognition.start();
   };
 
@@ -834,14 +910,8 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
     try {
       const res = await apiFetch(`/api/tutor/conversations/${activeConversation.id}/export-pdf`);
       if (!res.ok) {
-        let errMessage = 'Unable to export conversation as PDF.';
-        try {
-          const errJson = await res.json();
-          if (errJson?.error) errMessage = errJson.error;
-        } catch {
-          // Non-JSON error response
-        }
-        throw new Error(errMessage);
+        const { errorMessage } = await parseApiJson(res, 'Unable to export conversation as PDF.');
+        throw new Error(errorMessage || 'Unable to export conversation as PDF.');
       }
 
       const blob = await res.blob();
@@ -849,17 +919,16 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
       const filenameMatch = disposition.match(/filename="([^"]+)"/i);
       const filename = filenameMatch?.[1] || `fahamni-tutor-session-${activeConversation.id}.pdf`;
 
-      const objectUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = objectUrl;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+      triggerBlobDownload(blob, filename);
 
       setExportedPdfSuccess(true);
-      window.setTimeout(() => setExportedPdfSuccess(false), 2600);
+      if (exportToastTimerRef.current !== null) {
+        window.clearTimeout(exportToastTimerRef.current);
+      }
+      exportToastTimerRef.current = window.setTimeout(() => {
+        setExportedPdfSuccess(false);
+        exportToastTimerRef.current = null;
+      }, 2600);
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'Unable to export conversation as PDF.');
     } finally {
@@ -1086,6 +1155,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
                               setRenamingConvId(null);
                             }}
                             className="p-1 rounded bg-primary text-on-primary cursor-pointer"
+                            aria-label="Save title"
                             title="Save title"
                           >
                             <Check className="w-3 h-3" />
@@ -1094,6 +1164,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
                             type="button"
                             onClick={() => setRenamingConvId(null)}
                             className="p-1 rounded bg-surface-container text-on-surface cursor-pointer"
+                            aria-label="Cancel rename"
                             title="Cancel"
                           >
                             <X className="w-3 h-3" />
@@ -1120,6 +1191,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
                           onClick={() =>
                             handlePatchConversation(conv.id, { isSaved: !conv.isSaved })
                           }
+                          aria-label={conv.isSaved ? 'Remove from saved' : 'Save conversation'}
                           title={conv.isSaved ? 'Remove from saved' : 'Save conversation'}
                           className={`p-1 rounded transition-colors cursor-pointer ${
                             conv.isSaved
@@ -1135,6 +1207,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
                             setRenamingConvId(conv.id);
                             setRenameDraft(conv.title);
                           }}
+                          aria-label="Rename conversation"
                           title="Rename conversation"
                           className="p-1 rounded text-on-surface-variant hover:text-primary cursor-pointer"
                         >
@@ -1143,6 +1216,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleDeleteConversation(conv.id)}
+                          aria-label="Delete conversation"
                           title="Delete conversation"
                           className="p-1 rounded text-on-surface-variant hover:text-error cursor-pointer"
                         >
@@ -1333,7 +1407,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
                 ) : (
                   <Sparkles className="w-4 h-4" />
                 )}
-                <span>Générer avec Gemini</span>
+                <span>Générer avec FAHAMNI IA</span>
               </button>
             </form>
           )}
@@ -1740,7 +1814,12 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
                   <span>{apiError}</span>
                 </div>
               </div>
-              <button type="button" onClick={() => setApiError(null)} className="hover:opacity-75 cursor-pointer">
+              <button
+                type="button"
+                aria-label="Fermer l’alerte"
+                onClick={() => setApiError(null)}
+                className="hover:opacity-75 cursor-pointer"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1829,13 +1908,14 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
                   </span>
                   <span className="text-[11px] text-secondary font-semibold">
                     {pendingAttachment.isPdf
-                      ? `PDF (${formatBytes(pendingAttachment.sizeBytes)}) · Prêt pour analyse Gemini`
+                      ? `PDF (${formatBytes(pendingAttachment.sizeBytes)}) · Prêt pour analyse IA`
                       : `Image (${formatBytes(pendingAttachment.sizeBytes)}) · Prêt pour OCR manuscrit`}
                   </span>
                 </div>
               </div>
               <button
                 type="button"
+                aria-label="Retirer la pièce jointe"
                 onClick={() => setPendingAttachment(null)}
                 className="p-1.5 rounded-lg text-error hover:bg-error-container cursor-pointer shrink-0"
               >
@@ -1865,6 +1945,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
               <button
                 type="button"
                 onClick={() => imageInputRef.current?.click()}
+                aria-label="Scanner photo d'exercice manuscrit (OCR)"
                 title="Scanner photo d'exercice manuscrit (OCR)"
                 className="p-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container-high text-primary transition-colors cursor-pointer"
               >
@@ -1873,6 +1954,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
               <button
                 type="button"
                 onClick={() => imageInputRef.current?.click()}
+                aria-label="Importer image"
                 title="Importer image"
                 className="p-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container-high text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
               >
@@ -1881,6 +1963,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
               <button
                 type="button"
                 onClick={() => pdfInputRef.current?.click()}
+                aria-label="Importer un sujet ou cours PDF pour analyse IA"
                 title="Importer un sujet ou cours PDF pour analyse IA"
                 className="p-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container-high text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
               >
@@ -1889,6 +1972,8 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
               <button
                 type="button"
                 onClick={handleVoiceDictation}
+                aria-pressed={isListening}
+                aria-label="Dictée vocale (AR/FR/EN)"
                 title="Dictée vocale (AR/FR/EN)"
                 className={`p-2.5 rounded-xl transition-colors cursor-pointer ${
                   isListening

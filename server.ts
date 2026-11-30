@@ -6,9 +6,11 @@ import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { z } from 'zod';
 import {
+  type AppRuntimeConfig,
   StartupConfigError,
   validateStartupEnvironment,
 } from './src/lib/envConfig.ts';
+import type { IdTokenVerifier } from './src/lib/firebase-admin.ts';
 import {
   apiAccessLogMiddleware,
   correlationIdMiddleware,
@@ -29,9 +31,10 @@ import {
 } from './src/services/schedulerService.ts';
 import {
   AuthRequest,
-  optionalAuth,
+  createRequireAuthMiddleware,
+  optionalAuth as defaultOptionalAuth,
   requireAdmin,
-  requireAuth,
+  requireAuth as defaultRequireAuth,
   requireSensitiveAdminAction,
 } from './src/middleware/auth.ts';
 import {
@@ -693,20 +696,35 @@ function handleAiRouteError(
   return res.status(safeResponse.statusCode).json(safeResponse.body);
 }
 
-async function startServer() {
-  const runtimeConfig = validateStartupEnvironment();
-  setMinLogLevel(runtimeConfig.logLevel);
-  logger.info('startup_config_validated', {
-    nodeEnv: runtimeConfig.nodeEnv,
-    port: runtimeConfig.port,
-    schedulerEnabled: runtimeConfig.schedulerEnabled,
-    sqlPoolMax: runtimeConfig.sqlPoolMax,
-    sqlSslMode: runtimeConfig.sqlSslMode,
-    geminiConfigured: runtimeConfig.geminiConfigured,
-    instanceId: SCHEDULER_INSTANCE_ID,
-  });
+export interface GeminiModelsClient {
+  models: {
+    generateContent: (args: any) => Promise<{ text?: string }>;
+  };
+}
 
-  let isShuttingDown = false;
+export interface CreateAppOptions {
+  runtimeConfig?: AppRuntimeConfig;
+  verifyIdToken?: IdTokenVerifier;
+  aiClient?: GeminiModelsClient;
+  isShuttingDown?: () => boolean;
+  mountFrontend?: boolean;
+}
+
+export async function createApp(options: CreateAppOptions = {}): Promise<{
+  app: express.Express;
+  runtimeConfig: AppRuntimeConfig;
+}> {
+  const runtimeConfig = options.runtimeConfig ?? validateStartupEnvironment();
+  setMinLogLevel(runtimeConfig.logLevel);
+
+  const requireAuth = options.verifyIdToken
+    ? createRequireAuthMiddleware({ verifyIdToken: options.verifyIdToken })
+    : defaultRequireAuth;
+  const optionalAuth = options.verifyIdToken
+    ? createRequireAuthMiddleware({ verifyIdToken: options.verifyIdToken, optional: true })
+    : defaultOptionalAuth;
+  const resolveAiClient = (): GeminiModelsClient => options.aiClient ?? getAiClient();
+
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', runtimeConfig.trustProxyHops);
@@ -789,7 +807,7 @@ async function startServer() {
 
   registerHealthAndReadinessRoutes(app, {
     config: runtimeConfig,
-    isShuttingDown: () => isShuttingDown,
+    isShuttingDown: () => options.isShuttingDown?.() ?? false,
   });
 
   // --- Phase 1: Authenticated Account, Onboarding & Profile Routes ---
@@ -1045,6 +1063,7 @@ async function startServer() {
         uid: req.account!.uid,
         forceRefresh,
         idempotencyKey: extractAiIdempotencyKey(req),
+        aiClient: options.aiClient,
       });
       return res.json(payload);
     } catch (error) {
@@ -2316,7 +2335,7 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
           },
           run: async () =>
             defaultGeminiConcurrencyLimiter.run(req.account!.uid, async () => {
-              const ai = getAiClient();
+              const ai = resolveAiClient();
               const response = await ai.models.generateContent({
                 model: MODEL_NAME,
                 contents: { parts },
@@ -2592,7 +2611,7 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
           metadata: { mode, subject: cleanSubject, dialect },
           run: async () =>
             defaultGeminiConcurrencyLimiter.run(req.account!.uid, async () => {
-              const ai = getAiClient();
+              const ai = resolveAiClient();
               const response = await ai.models.generateContent({
                 model: MODEL_NAME,
                 contents: prompt,
@@ -2801,7 +2820,7 @@ ${wrapUntrustedContent('STUDENT_SOLUTION', cleanAnswer, nonce)}`;
             },
             run: async () =>
               defaultGeminiConcurrencyLimiter.run(req.account!.uid, async () => {
-                const ai = getAiClient();
+                const ai = resolveAiClient();
                 const gradeResp = await ai.models.generateContent({
                   model: MODEL_NAME,
                   contents: gradingPrompt,
@@ -3401,7 +3420,7 @@ ${wrapUntrustedContent('STUDENT_ATTEMPT', cleanAttempt || 'None yet', nonce)}`;
           metadata: { subject: cleanSubject, exerciseId: validated.data.exerciseId ?? null },
           run: async () =>
             defaultGeminiConcurrencyLimiter.run(req.account!.uid, async () => {
-              const ai = getAiClient();
+              const ai = resolveAiClient();
               const response = await ai.models.generateContent({
                 model: MODEL_NAME,
                 contents: promptContent,
@@ -3570,7 +3589,7 @@ ${wrapUntrustedContent(
           },
           run: async () =>
             defaultGeminiConcurrencyLimiter.run(req.account!.uid, async () => {
-              const ai = getAiClient();
+              const ai = resolveAiClient();
               const response = await ai.models.generateContent({
                 model: MODEL_NAME,
                 contents: { parts },
@@ -3652,7 +3671,16 @@ ${wrapUntrustedContent(
     }
   );
 
-  if (!runtimeConfig.isProduction) {
+  if (options.mountFrontend === false) {
+    app.all('/api/*', (_req, res) => {
+      const correlationId = getCorrelationId();
+      return res.status(404).json({
+        error: 'API endpoint not found.',
+        code: 'API_ROUTE_NOT_FOUND',
+        ...(correlationId ? { correlationId } : {}),
+      });
+    });
+  } else if (!runtimeConfig.isProduction) {
     // Ensure unmatched /api/* endpoints return structured JSON 404 even in dev mode
     app.all('/api/*', (_req, res) => {
       const correlationId = getCorrelationId();
@@ -3675,6 +3703,26 @@ ${wrapUntrustedContent(
   }
 
   app.use(createGlobalErrorHandler());
+
+  return { app, runtimeConfig };
+}
+
+async function startServer() {
+  let isShuttingDown = false;
+  const { app, runtimeConfig } = await createApp({
+    isShuttingDown: () => isShuttingDown,
+  });
+
+  logger.info('startup_config_validated', {
+    nodeEnv: runtimeConfig.nodeEnv,
+    port: runtimeConfig.port,
+    schedulerEnabled: runtimeConfig.schedulerEnabled,
+    sqlPoolMax: runtimeConfig.sqlPoolMax,
+    sqlSslMode: runtimeConfig.sqlSslMode,
+    sqlConfigured: runtimeConfig.sqlConfigured,
+    geminiConfigured: runtimeConfig.geminiConfigured,
+    instanceId: SCHEDULER_INSTANCE_ID,
+  });
 
   const scheduledTimers: NodeJS.Timeout[] = [];
   let localDocReconcileInFlight = false;
@@ -3739,7 +3787,7 @@ ${wrapUntrustedContent(
       instanceId: SCHEDULER_INSTANCE_ID,
     });
 
-    if (runtimeConfig.schedulerEnabled) {
+    if (runtimeConfig.schedulerEnabled && runtimeConfig.sqlConfigured) {
       void runDistributedMaintenanceJobs();
       void runLocalDocumentReconciliation();
 
@@ -3820,23 +3868,32 @@ ${wrapUntrustedContent(
   });
 }
 
-process.on('unhandledRejection', (reason) => {
-  logger.error('process_unhandled_rejection', { error: reason });
-});
+const isDirectServerExecution =
+  typeof process.argv[1] === 'string' && path.resolve(process.argv[1]) === path.resolve(__filename);
 
-process.on('uncaughtException', (err) => {
-  logger.error('process_uncaught_exception', { error: err });
-  process.exit(1);
-});
+if (isDirectServerExecution) {
+  process.on('unhandledRejection', (reason) => {
+    logger.error('process_unhandled_rejection', { error: reason });
+  });
 
-startServer().catch((err) => {
-  if (err instanceof StartupConfigError) {
-    logger.error('startup_configuration_invalid', {
-      missingOrInvalid: err.missingOrInvalid,
-      error: err.message,
-    });
-  } else {
-    logger.error('server_startup_failed', { error: err });
-  }
-  process.exit(1);
-});
+  process.on('uncaughtException', (err) => {
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    if (code === 'EPIPE' || code === 'ERR_STREAM_DESTROYED') {
+      return;
+    }
+    logger.error('process_uncaught_exception', { error: err });
+    process.exit(1);
+  });
+
+  startServer().catch((err) => {
+    if (err instanceof StartupConfigError) {
+      logger.error('startup_configuration_invalid', {
+        missingOrInvalid: err.missingOrInvalid,
+        error: err.message,
+      });
+    } else {
+      logger.error('server_startup_failed', { error: err });
+    }
+    process.exit(1);
+  });
+}

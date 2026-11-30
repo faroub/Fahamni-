@@ -189,6 +189,9 @@ export interface StudentProfile {
   planName: string;
   planPrice: string;
   aiQuotaPercent: number;
+  aiUsedToday?: number;
+  aiDailyLimit?: number;
+  aiIsUnlimited?: boolean;
   targetGrade: number;
   preferredDialect: 'mixte' | 'french' | 'arabic';
   pedagogicStyle: 'rigorous' | 'socratic' | 'concise';

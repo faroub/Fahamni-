@@ -24,7 +24,8 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { apiFetch } from '../lib/api';
+import { apiFetch, parseApiJson } from '../lib/api';
+import { triggerBlobDownload } from '../lib/i18n';
 
 type AdminTab = 'overview' | 'students' | 'exams' | 'content' | 'taxonomy' | 'billing_audit';
 
@@ -187,6 +188,7 @@ export const AdminDashboardView: React.FC = () => {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewDoc, setPreviewDoc] = useState<{ title: string; url: string } | null>(null);
   const previewUrlRef = useRef<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   // Create Exam form
   const [examTitle, setExamTitle] = useState('');
@@ -228,10 +230,24 @@ export const AdminDashboardView: React.FC = () => {
   const [uniWilaya, setUniWilaya] = useState('');
   const [uniCity, setUniCity] = useState('');
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 3500);
-  };
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 3500);
+  }, []);
+
+  const closePreview = useCallback(() => {
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = null;
+    }
+    setPreviewDoc(null);
+  }, []);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -242,49 +258,77 @@ export const AdminDashboardView: React.FC = () => {
         apiFetch('/api/admin/content'),
         apiFetch('/api/admin/documents'),
       ]);
-      const [ovData, catData, docData] = await Promise.all([
-        ovRes.json(),
-        catRes.json(),
-        docRes.json(),
+      const [ovParsed, catParsed, docParsed] = await Promise.all([
+        parseApiJson<AdminOverviewData>(ovRes, 'Unable to load admin overview.'),
+        parseApiJson<AdminContentCatalog>(catRes, 'Unable to load admin catalog.'),
+        parseApiJson<{ documents?: AdminDocumentRow[]; exams?: AdminExamOption[] }>(
+          docRes,
+          'Unable to load admin documents.'
+        ),
       ]);
 
-      if (!ovRes.ok) throw new Error(ovData.error || 'Unable to load admin overview.');
-      if (!catRes.ok) throw new Error(catData.error || 'Unable to load admin catalog.');
-      if (!docRes.ok) throw new Error(docData.error || 'Unable to load admin documents.');
+      if (ovParsed.errorMessage || !ovParsed.data) {
+        throw new Error(ovParsed.errorMessage || 'Unable to load admin overview.');
+      }
+      if (catParsed.errorMessage || !catParsed.data) {
+        throw new Error(catParsed.errorMessage || 'Unable to load admin catalog.');
+      }
+      if (docParsed.errorMessage || !docParsed.data) {
+        throw new Error(docParsed.errorMessage || 'Unable to load admin documents.');
+      }
 
-      setOverview(ovData as AdminOverviewData);
-      const parsedCat = catData as AdminContentCatalog;
+      const parsedCat = catParsed.data;
+      setOverview(ovParsed.data);
       setCatalog(parsedCat);
-      setDocumentsList(Array.isArray(docData.documents) ? docData.documents : []);
-      const exOpts = Array.isArray(docData.exams) ? (docData.exams as AdminExamOption[]) : [];
+      setDocumentsList(Array.isArray(docParsed.data.documents) ? docParsed.data.documents : []);
+      const exOpts = Array.isArray(docParsed.data.exams) ? docParsed.data.exams : [];
       setExamOptions(exOpts);
 
-      if (!selectedExamId && exOpts.length > 0) setSelectedExamId(String(exOpts[0].id));
-      if (!examSubjectId && parsedCat.subjects.length > 0) {
+      if (exOpts.length > 0) {
+        setSelectedExamId((prev) => prev || String(exOpts[0].id));
+      }
+      if (parsedCat.subjects.length > 0) {
         const firstSub = String(parsedCat.subjects[0].id);
-        setExamSubjectId(firstSub);
-        setCourseSubjectId(firstSub);
-        setExSubjectId(firstSub);
+        setExamSubjectId((prev) => prev || firstSub);
+        setCourseSubjectId((prev) => prev || firstSub);
+        setExSubjectId((prev) => prev || firstSub);
       }
-      if (!lessonCourseId && parsedCat.courses.length > 0) {
-        setLessonCourseId(String(parsedCat.courses[0].id));
+      if (parsedCat.courses.length > 0) {
+        const firstCourse = String(parsedCat.courses[0].id);
+        setLessonCourseId((prev) => prev || firstCourse);
       }
-      if (!brLevelId && parsedCat.levels.length > 0) {
-        setBrLevelId(String(parsedCat.levels[0].id));
+      if (parsedCat.levels.length > 0) {
+        const firstLevel = String(parsedCat.levels[0].id);
+        setBrLevelId((prev) => prev || firstLevel);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load administrator console.');
     } finally {
       setLoading(false);
     }
-  }, [brLevelId, examSubjectId, lessonCourseId, selectedExamId]);
+  }, []);
 
   useEffect(() => {
     void loadAll();
     return () => {
-      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = null;
+      }
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
     };
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!previewDoc) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closePreview();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [previewDoc, closePreview]);
 
   const handleUpdateUser = async (
     uid: string,
@@ -300,8 +344,8 @@ export const AdminDashboardView: React.FC = () => {
         },
         body: JSON.stringify(patch),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'User update failed.');
+      const { errorMessage } = await parseApiJson(res, 'User update failed.');
+      if (errorMessage) throw new Error(errorMessage);
       showToast('Compte utilisateur mis à jour et journalisé.');
       await loadAll();
     } catch (err) {
@@ -344,10 +388,12 @@ export const AdminDashboardView: React.FC = () => {
           visibility: uploadVisibility,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Échec du téléversement PDF.');
+      const { data, errorMessage } = await parseApiJson<{
+        document?: { originalFilename?: string };
+      }>(res, 'Échec du téléversement PDF.');
+      if (errorMessage) throw new Error(errorMessage);
       setSelectedFile(null);
-      showToast(`PDF "${data.document.originalFilename}" enregistré et lié.`);
+      showToast(`PDF "${data?.document?.originalFilename ?? selectedFile.name}" enregistré et lié.`);
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Échec du téléversement PDF.');
@@ -375,14 +421,7 @@ export const AdminDashboardView: React.FC = () => {
       const res = await apiFetch(`/api/documents/${doc.id}?download=1`);
       if (!res.ok) throw new Error(`Téléchargement impossible (${res.status}).`);
       const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = doc.originalFilename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      triggerBlobDownload(blob, doc.originalFilename);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Téléchargement impossible.');
     }
@@ -398,8 +437,8 @@ export const AdminDashboardView: React.FC = () => {
           'X-Admin-Confirm': 'ADMIN_DELETE_DOCUMENT',
         },
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Suppression impossible.');
+      const { errorMessage } = await parseApiJson(res, 'Suppression impossible.');
+      if (errorMessage) throw new Error(errorMessage);
       showToast('Document PDF supprimé.');
       await loadAll();
     } catch (err) {
@@ -425,10 +464,13 @@ export const AdminDashboardView: React.FC = () => {
           coeff: Number(examCoeff),
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Création examen impossible.');
+      const { data, errorMessage } = await parseApiJson<{ exam?: { title?: string } }>(
+        res,
+        'Création examen impossible.'
+      );
+      if (errorMessage) throw new Error(errorMessage);
       setExamTitle('');
-      showToast(`Examen "${data.exam.title}" ajouté à l'archive.`);
+      showToast(`Examen "${data?.exam?.title ?? examTitle.trim()}" ajouté à l'archive.`);
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Création examen impossible.');
@@ -448,8 +490,8 @@ export const AdminDashboardView: React.FC = () => {
         method: 'PATCH',
         body: JSON.stringify(patch),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Mise à jour examen impossible.');
+      const { errorMessage } = await parseApiJson(res, 'Mise à jour examen impossible.');
+      if (errorMessage) throw new Error(errorMessage);
       showToast('Statut de l’examen mis à jour.');
       await loadAll();
     } catch (err) {
@@ -473,11 +515,14 @@ export const AdminDashboardView: React.FC = () => {
           subjectId: Number(courseSubjectId),
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Création cours impossible.');
+      const { data, errorMessage } = await parseApiJson<{ course?: { title?: string } }>(
+        res,
+        'Création cours impossible.'
+      );
+      if (errorMessage) throw new Error(errorMessage);
       setCourseTitle('');
       setCourseDesc('');
-      showToast(`Cours "${data.course.title}" publié dans My Learning.`);
+      showToast(`Cours "${data?.course?.title ?? courseTitle.trim()}" publié dans My Learning.`);
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Création cours impossible.');
@@ -501,11 +546,14 @@ export const AdminDashboardView: React.FC = () => {
           keyFormulas: [],
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Création leçon impossible.');
+      const { data, errorMessage } = await parseApiJson<{ lesson?: { title?: string } }>(
+        res,
+        'Création leçon impossible.'
+      );
+      if (errorMessage) throw new Error(errorMessage);
       setLessonTitle('');
       setLessonBody('');
-      showToast(`Leçon "${data.lesson.title}" ajoutée au cours.`);
+      showToast(`Leçon "${data?.lesson?.title ?? lessonTitle.trim()}" ajoutée au cours.`);
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Création leçon impossible.');
@@ -548,8 +596,8 @@ export const AdminDashboardView: React.FC = () => {
           points: exType === 'PROBLEM_SOLVING' ? 5 : 2,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Création exercice impossible.');
+      const { errorMessage } = await parseApiJson(res, 'Création exercice impossible.');
+      if (errorMessage) throw new Error(errorMessage);
       setExPrompt('');
       setExExplanation('');
       showToast('Nouvel exercice publié au Centre de Pratique.');
@@ -576,12 +624,15 @@ export const AdminDashboardView: React.FC = () => {
           coefficient: Number(subCoeff),
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Création matière impossible.');
+      const { data, errorMessage } = await parseApiJson<{ subject?: { name?: string } }>(
+        res,
+        'Création matière impossible.'
+      );
+      if (errorMessage) throw new Error(errorMessage);
       setSubCode('');
       setSubName('');
       setSubArabic('');
-      showToast(`Matière "${data.subject.name}" ajoutée.`);
+      showToast(`Matière "${data?.subject?.name ?? subName.trim()}" ajoutée.`);
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Création matière impossible.');
@@ -605,12 +656,15 @@ export const AdminDashboardView: React.FC = () => {
           arabicName: brArabic.trim(),
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Création filière impossible.');
+      const { data, errorMessage } = await parseApiJson<{ branch?: { name?: string } }>(
+        res,
+        'Création filière impossible.'
+      );
+      if (errorMessage) throw new Error(errorMessage);
       setBrCode('');
       setBrName('');
       setBrArabic('');
-      showToast(`Filière "${data.branch.name}" ajoutée.`);
+      showToast(`Filière "${data?.branch?.name ?? brName.trim()}" ajoutée.`);
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Création filière impossible.');
@@ -635,14 +689,17 @@ export const AdminDashboardView: React.FC = () => {
           city: uniCity.trim(),
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Création université impossible.');
+      const { data, errorMessage } = await parseApiJson<{ university?: { name?: string } }>(
+        res,
+        'Création université impossible.'
+      );
+      if (errorMessage) throw new Error(errorMessage);
       setUniCode('');
       setUniName('');
       setUniArabic('');
       setUniWilaya('');
       setUniCity('');
-      showToast(`Université "${data.university.name}" ajoutée.`);
+      showToast(`Université "${data?.university?.name ?? uniName.trim()}" ajoutée.`);
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Création université impossible.');
@@ -686,7 +743,7 @@ export const AdminDashboardView: React.FC = () => {
               FAHAMNI Administrator Dashboard
             </h1>
             <p className="text-xs sm:text-sm text-on-surface-variant">
-              Pilotage centralisé des étudiants, annales BAC/BEM/Université, documents PDF, cours numériques, exercices, abonnements DZD et télémétrie Gemini AI.
+              Pilotage centralisé des étudiants, annales BAC/BEM/Université, documents PDF, cours numériques, exercices, abonnements DZD et télémétrie FAHAMNI AI.
             </p>
           </div>
           <button
@@ -737,7 +794,12 @@ export const AdminDashboardView: React.FC = () => {
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{error}</span>
           </div>
-          <button type="button" onClick={() => setError(null)} className="cursor-pointer">
+          <button
+            type="button"
+            aria-label="Fermer l'alerte"
+            onClick={() => setError(null)}
+            className="cursor-pointer"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -817,7 +879,7 @@ export const AdminDashboardView: React.FC = () => {
                     <div className="flex items-center gap-2">
                       <Sparkles className="w-5 h-5 text-primary" />
                       <h2 className="text-base font-bold text-on-surface">
-                        Monitoring Tuteur Gemini AI
+                        Monitoring Tuteur FAHAMNI AI
                       </h2>
                     </div>
                     <span className="px-2.5 py-1 rounded-full bg-primary-fixed text-primary font-code-formula text-xs font-bold">
@@ -946,7 +1008,7 @@ export const AdminDashboardView: React.FC = () => {
               </div>
 
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
+                <table className="w-full text-start text-xs">
                   <thead>
                     <tr className="border-b border-surface-container text-on-surface-variant">
                       <th className="py-2.5 font-bold">Utilisateur</th>
@@ -954,7 +1016,7 @@ export const AdminDashboardView: React.FC = () => {
                       <th className="py-2.5 font-bold">Rôle</th>
                       <th className="py-2.5 font-bold">Forfait</th>
                       <th className="py-2.5 font-bold">Solde DZD</th>
-                      <th className="py-2.5 font-bold text-right">Statut</th>
+                      <th className="py-2.5 font-bold text-end">Statut</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-surface-container">
@@ -962,18 +1024,19 @@ export const AdminDashboardView: React.FC = () => {
                       const isBusy = busyKey === `user-${st.uid}`;
                       return (
                         <tr key={st.uid} className="hover:bg-surface-container-low/50">
-                          <td className="py-3 pr-3">
+                          <td className="py-3 pe-3">
                             <span className="font-bold text-on-surface block">{st.fullName}</span>
                             <span className="text-[11px] text-on-surface-variant">{st.email}</span>
                           </td>
-                          <td className="py-3 pr-3">
+                          <td className="py-3 pe-3">
                             <span className="font-semibold text-on-surface block">
                               {st.educationLevel} • {st.branch || '—'}
                             </span>
                             <span className="text-[11px] text-on-surface-variant">{st.wilaya || 'Algérie'}</span>
                           </td>
-                          <td className="py-3 pr-3">
+                          <td className="py-3 pe-3">
                             <select
+                              aria-label={`Rôle de ${st.fullName}`}
                               disabled={isBusy}
                               value={st.role}
                               onChange={(e) =>
@@ -987,8 +1050,9 @@ export const AdminDashboardView: React.FC = () => {
                               <option value="ADMIN">ADMIN</option>
                             </select>
                           </td>
-                          <td className="py-3 pr-3">
+                          <td className="py-3 pe-3">
                             <select
+                              aria-label={`Forfait de ${st.fullName}`}
                               disabled={isBusy}
                               value={st.planTier}
                               onChange={(e) =>
@@ -1003,10 +1067,10 @@ export const AdminDashboardView: React.FC = () => {
                               <option value="PREMIUM">PREMIUM</option>
                             </select>
                           </td>
-                          <td className="py-3 pr-3 font-code-formula font-bold text-secondary">
+                          <td className="py-3 pe-3 font-code-formula font-bold text-secondary">
                             {st.creditsDzd.toLocaleString('fr-FR')} DZD
                           </td>
-                          <td className="py-3 text-right">
+                          <td className="py-3 text-end">
                             <button
                               type="button"
                               disabled={isBusy}
@@ -1170,31 +1234,32 @@ export const AdminDashboardView: React.FC = () => {
                   Catalogue des Examens ({catalog.exams.length})
                 </h2>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
+                  <table className="w-full text-start text-xs">
                     <thead>
                       <tr className="border-b border-surface-container text-on-surface-variant">
                         <th className="py-2 font-bold">Examen</th>
                         <th className="py-2 font-bold">Matière</th>
                         <th className="py-2 font-bold">Vues / DL</th>
                         <th className="py-2 font-bold">Vérification</th>
-                        <th className="py-2 font-bold text-right">Publication</th>
+                        <th className="py-2 font-bold text-end">Publication</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-surface-container">
                       {catalog.exams.map((ex) => (
                         <tr key={ex.id} className="hover:bg-surface-container-low/50">
-                          <td className="py-2.5 pr-3">
+                          <td className="py-2.5 pe-3">
                             <span className="font-bold text-on-surface block">{ex.title}</span>
                             <span className="text-[10px] font-code-formula text-primary">
                               {ex.program} {ex.year} • {ex.hasUploadedPdf ? 'PDF Uploadé' : 'PDF Généré ONEC'}
                             </span>
                           </td>
-                          <td className="py-2.5 pr-3 text-on-surface-variant">{ex.subjectName}</td>
-                          <td className="py-2.5 pr-3 font-code-formula">
+                          <td className="py-2.5 pe-3 text-on-surface-variant">{ex.subjectName}</td>
+                          <td className="py-2.5 pe-3 font-code-formula">
                             {ex.viewCount} / {ex.downloadCount}
                           </td>
-                          <td className="py-2.5 pr-3">
+                          <td className="py-2.5 pe-3">
                             <select
+                              aria-label={`Vérification de ${ex.title}`}
                               value={ex.verificationStatus}
                               onChange={(e) =>
                                 void handlePatchExam(ex.id, { verificationStatus: e.target.value })
@@ -1206,8 +1271,9 @@ export const AdminDashboardView: React.FC = () => {
                               <option value="AI_ASSISTED">AI_ASSISTED</option>
                             </select>
                           </td>
-                          <td className="py-2.5 text-right">
+                          <td className="py-2.5 text-end">
                             <select
+                              aria-label={`Publication de ${ex.title}`}
                               value={ex.publicationStatus}
                               onChange={(e) =>
                                 void handlePatchExam(ex.id, { publicationStatus: e.target.value })
@@ -1248,6 +1314,7 @@ export const AdminDashboardView: React.FC = () => {
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
+                            aria-label={`Aperçu ${doc.originalFilename}`}
                             onClick={() => void handlePreviewDocument(doc)}
                             className="p-2 rounded-lg bg-surface-container-low hover:bg-surface-container text-primary cursor-pointer"
                           >
@@ -1255,6 +1322,7 @@ export const AdminDashboardView: React.FC = () => {
                           </button>
                           <button
                             type="button"
+                            aria-label={`Télécharger ${doc.originalFilename}`}
                             onClick={() => void handleDownloadDocument(doc)}
                             className="p-2 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface cursor-pointer"
                           >
@@ -1262,9 +1330,10 @@ export const AdminDashboardView: React.FC = () => {
                           </button>
                           <button
                             type="button"
+                            aria-label={`Supprimer ${doc.originalFilename}`}
                             disabled={busyKey === `del-doc-${doc.id}`}
                             onClick={() => void handleDeleteDocument(doc.id)}
-                            className="p-2 rounded-lg bg-error-container text-on-error-container cursor-pointer"
+                            className="p-2 rounded-lg bg-error-container text-on-error-container cursor-pointer disabled:opacity-50"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1702,7 +1771,7 @@ export const AdminDashboardView: React.FC = () => {
                             {pay.userName} ({pay.userEmail}) • {pay.provider}
                           </span>
                         </div>
-                        <div className="text-right shrink-0">
+                        <div className="text-end shrink-0">
                           <span className="font-code-formula font-bold text-secondary block">
                             +{pay.amountDzd.toLocaleString('fr-FR')} {pay.currency}
                           </span>
@@ -1754,13 +1823,27 @@ export const AdminDashboardView: React.FC = () => {
 
       {/* Authenticated PDF Preview Modal */}
       {previewDoc && (
-        <div className="fixed inset-0 bg-on-surface/55 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-surface-container-lowest rounded-3xl w-full max-w-4xl h-[85vh] shadow-2xl overflow-hidden flex flex-col">
-            <div className="px-5 py-3.5 border-b border-surface-container flex items-center justify-between">
-              <span className="text-sm font-bold text-on-surface truncate">{previewDoc.title}</span>
+        <div
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closePreview();
+          }}
+          className="fixed inset-0 bg-on-surface/55 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="admin-pdf-preview-title"
+            className="bg-surface-container-lowest rounded-3xl w-full max-w-4xl h-[85vh] shadow-2xl overflow-hidden flex flex-col"
+          >
+            <div className="px-5 py-3.5 border-b border-surface-container flex items-center justify-between gap-2">
+              <span id="admin-pdf-preview-title" className="text-sm font-bold text-on-surface truncate">
+                {previewDoc.title}
+              </span>
               <button
                 type="button"
-                onClick={() => setPreviewDoc(null)}
+                aria-label="Fermer l'aperçu PDF"
+                onClick={closePreview}
                 className="p-1.5 rounded-lg hover:bg-surface-container cursor-pointer"
               >
                 <X className="w-4 h-4" />

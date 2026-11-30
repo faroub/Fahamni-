@@ -1,4 +1,4 @@
-import { apiFetch } from '../lib/api';
+import { apiFetch, parseApiJson } from '../lib/api';
 
 export type LeaderboardScope = 'ALL' | 'LEVEL';
 export type LeaderboardSortBy = 'OVERALL' | 'HOURS' | 'QUIZZES';
@@ -41,11 +41,14 @@ export async function fetchWeeklyLeaderboard(params?: {
 
   const search = new URLSearchParams({ scope, sortBy });
   const res = await apiFetch(`/api/dashboard/leaderboard?${search.toString()}`);
-  const json = await res.json();
-  if (!res.ok) {
-    throw new Error(json.error || 'Unable to load weekly leaderboard.');
+  const { data: json, errorMessage } = await parseApiJson<WeeklyLeaderboardResponse>(
+    res,
+    'Unable to load weekly leaderboard.'
+  );
+  if (errorMessage || !json) {
+    throw new Error(errorMessage || 'Unable to load weekly leaderboard.');
   }
-  return json as WeeklyLeaderboardResponse;
+  return json;
 }
 
 export interface GlobalStreakEntry {
@@ -69,9 +72,12 @@ export interface GlobalStreaksResponse {
 
 export async function fetchGlobalStreaksLeaderboard(): Promise<GlobalStreaksResponse> {
   const res = await apiFetch('/api/dashboard/streaks-leaderboard');
-  const json = await res.json();
-  if (!res.ok) {
-    throw new Error(json.error || 'Unable to load global learning streaks.');
+  const { data: json, errorMessage } = await parseApiJson<GlobalStreaksResponse>(
+    res,
+    'Unable to load global learning streaks.'
+  );
+  if (errorMessage || !json) {
+    throw new Error(errorMessage || 'Unable to load global learning streaks.');
   }
-  return json as GlobalStreaksResponse;
+  return json;
 }

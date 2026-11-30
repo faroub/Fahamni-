@@ -22,6 +22,7 @@ export interface AppRuntimeConfig {
   frameAncestors: string[];
   logLevel: 'debug' | 'info' | 'warn' | 'error';
   geminiConfigured: boolean;
+  sqlConfigured: boolean;
   firebaseProjectId: string;
   schedulerEnabled: boolean;
   sqlPoolMax: number;
@@ -97,21 +98,26 @@ export function validateStartupEnvironment(
     rawEnv === 'production' ? 'production' : rawEnv === 'test' ? 'test' : 'development';
   const isProduction = nodeEnv === 'production';
 
-  const port = parseBoundedInt(env, 'PORT', 3000, 1, 65535, errors);
+  // In production (e.g. Cloud Run), honor PORT. In development, bind port 3000
+  // (AI Studio's preview proxy listens on 8080 with PORT=8080 in env and forwards to 3000).
+  const port = isProduction
+    ? parseBoundedInt(env, 'PORT', 3000, 1, 65535, errors)
+    : parseBoundedInt(env, 'DEV_PORT', 3000, 1, 65535, errors);
   const trustProxyHops = parseBoundedInt(env, 'TRUST_PROXY_HOPS', 1, 0, 10, errors);
 
-  // Database configuration validation (required in all environments so pool never falls back silently to localhost)
-  if (isPlaceholderOrEmpty(env.SQL_HOST)) {
-    errors.push('SQL_HOST is required');
-  }
-  if (isPlaceholderOrEmpty(env.SQL_USER)) {
-    errors.push('SQL_USER is required');
-  }
-  if (isPlaceholderOrEmpty(env.SQL_DB_NAME)) {
-    errors.push('SQL_DB_NAME is required');
-  }
-  if (isPlaceholderOrEmpty(env.SQL_PASSWORD) && env.ALLOW_EMPTY_SQL_PASSWORD !== 'true') {
-    errors.push('SQL_PASSWORD is required');
+  // Database configuration validation (strictly fail-fast in production)
+  const hasSqlHost = !isPlaceholderOrEmpty(env.SQL_HOST);
+  const hasSqlUser = !isPlaceholderOrEmpty(env.SQL_USER);
+  const hasSqlDbName = !isPlaceholderOrEmpty(env.SQL_DB_NAME);
+  const hasSqlPassword =
+    !isPlaceholderOrEmpty(env.SQL_PASSWORD) || env.ALLOW_EMPTY_SQL_PASSWORD === 'true';
+  const sqlConfigured = hasSqlHost && hasSqlUser && hasSqlDbName && hasSqlPassword;
+
+  if (isProduction) {
+    if (!hasSqlHost) errors.push('SQL_HOST is required');
+    if (!hasSqlUser) errors.push('SQL_USER is required');
+    if (!hasSqlDbName) errors.push('SQL_DB_NAME is required');
+    if (!hasSqlPassword) errors.push('SQL_PASSWORD is required');
   }
 
   const sqlPoolMax = parseBoundedInt(env, 'SQL_POOL_MAX', 15, 2, 100, errors);
@@ -210,7 +216,9 @@ export function validateStartupEnvironment(
       const trimmed = part.trim();
       if (!trimmed) continue;
       if (trimmed === '*') {
-        errors.push('CORS_ALLOWED_ORIGINS must never contain wildcard "*"');
+        if (isProduction) {
+          errors.push('CORS_ALLOWED_ORIGINS must never contain wildcard "*"');
+        }
         continue;
       }
       const norm = normalizeOrigin(trimmed);
@@ -225,18 +233,29 @@ export function validateStartupEnvironment(
   if (!isProduction) {
     allowedOriginsSet.add(`http://localhost:${port}`);
     allowedOriginsSet.add(`http://127.0.0.1:${port}`);
+    allowedOriginsSet.add('https://aistudio.google.com');
   }
 
-  // Frame-ancestors policy preserves AI Studio preview framing while blocking arbitrary clickjacking
+  // Frame-ancestors policy always preserves AI Studio preview framing while blocking arbitrary clickjacking
+  const baselineFrameAncestors = [
+    "'self'",
+    'https://aistudio.google.com',
+    'https://*.google.com',
+    'https://*.googleusercontent.com',
+    'https://localhost.corp.google.com:26001',
+  ];
+  const rawCspHeaderValue = (env.CSP_HEADER_VALUE || '')
+    .replace(/^frame-ancestors\s+/i, '')
+    .replace(/;+$/g, '')
+    .trim();
   const rawFrameAncestors = (env.CSP_FRAME_ANCESTORS || '').trim();
-  const frameAncestors = rawFrameAncestors
-    ? rawFrameAncestors.split(/\s+/).filter(Boolean)
-    : [
-        "'self'",
-        'https://aistudio.google.com',
-        'https://*.google.com',
-        'https://*.googleusercontent.com',
-      ];
+  const extraFrameAncestors = `${rawCspHeaderValue} ${rawFrameAncestors}`
+    .split(/\s+/)
+    .map((token) => token.replace(/;+$/g, '').trim())
+    .filter(Boolean);
+  const frameAncestors = Array.from(
+    new Set([...baselineFrameAncestors, ...extraFrameAncestors])
+  );
 
   const rawLogLevel = (env.LOG_LEVEL || (isProduction ? 'info' : 'info')).trim().toLowerCase();
   const logLevel: 'debug' | 'info' | 'warn' | 'error' =
@@ -280,6 +299,7 @@ export function validateStartupEnvironment(
     frameAncestors,
     logLevel,
     geminiConfigured,
+    sqlConfigured,
     firebaseProjectId,
     schedulerEnabled,
     sqlPoolMax,

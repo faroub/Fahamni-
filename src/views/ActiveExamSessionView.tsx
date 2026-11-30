@@ -15,13 +15,15 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { SimulationConfig } from '../types';
+import { SimulationConfig, StudentProfile } from '../types';
 import { MathText } from '../components/MathText';
-import { apiFetch } from '../lib/api';
+import { apiFetch, parseApiJson } from '../lib/api';
+import { createIdempotencyKey } from '../lib/i18n';
 import { notifyStudyProgressUpdated } from '../lib/studyProgressEvents';
 
 interface ActiveExamSessionViewProps {
   config: SimulationConfig;
+  profile?: StudentProfile | null;
   onExitSession: () => void;
 }
 
@@ -108,6 +110,7 @@ const MATH_KEYS = ['∀', '∃', '∈', '⇒', '⇔', '√', '∫', '∑', 'π',
 
 export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
   config,
+  profile,
   onExitSession,
 }) => {
   const initialDuration = config.durationSeconds || 3 * 3600 + 30 * 60;
@@ -142,9 +145,12 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
         plannedDurationSeconds: initialDuration,
       }),
     });
-    const data = await res.json();
-    if (!res.ok || !data?.session?.id) {
-      throw new Error(data?.error || 'Impossible de démarrer la session officielle sur le serveur.');
+    const { data, errorMessage } = await parseApiJson<{ session?: { id?: number } }>(
+      res,
+      'Impossible de démarrer la session officielle sur le serveur.'
+    );
+    if (errorMessage || !data?.session?.id) {
+      throw new Error(errorMessage || 'Impossible de démarrer la session officielle sur le serveur.');
     }
     mockSessionIdRef.current = data.session.id;
     setMockSessionId(data.session.id);
@@ -181,6 +187,18 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
     return () => window.clearInterval(id);
   }, []);
 
+  useEffect(() => {
+    if (!showSubmitModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !submittingAttempt) {
+        setSubmitError(null);
+        setShowSubmitModal(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showSubmitModal, submittingAttempt]);
+
   const formatHMS = (sec: number) => {
     const h = Math.floor(sec / 3600);
     const m = Math.floor((sec % 3600) / 60);
@@ -213,6 +231,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
   const handleUploadOcr = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setGradingError(null);
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -225,6 +244,9 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
           },
         }));
       }
+    };
+    reader.onerror = () => {
+      setGradingError('Impossible de lire la photo sélectionnée. Vérifiez le format du fichier.');
     };
     reader.readAsDataURL(file);
     e.target.value = '';
@@ -245,11 +267,12 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
         method: 'PATCH',
         body: JSON.stringify({ sujetChoice: chosen }),
       });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        setGradingError(
-          data.error || 'Impossible de changer de sujet après le début de la correction.'
-        );
+      const { errorMessage } = await parseApiJson(
+        res,
+        'Impossible de changer de sujet après le début de la correction.'
+      );
+      if (errorMessage) {
+        setGradingError(errorMessage);
         return false;
       }
       setGradingError(null);
@@ -266,15 +289,11 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
 
     try {
       const sessionId = await ensureMockSession(activeSujetNum);
-      const rand =
-        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-          ? crypto.randomUUID()
-          : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
       const res = await apiFetch('/api/exam/grade', {
         method: 'POST',
         headers: {
-          'Idempotency-Key': `mock-grade-${sessionId}-${activeEx.id}-${rand}`,
+          'Idempotency-Key': createIdempotencyKey(`mock-grade-${sessionId}-${activeEx.id}`),
         },
         body: JSON.stringify({
           mockSessionId: sessionId,
@@ -288,15 +307,27 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
             : {}),
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || `Server error (${res.status})`);
+      const { data, errorMessage } = await parseApiJson<
+        GradedResult & {
+          usage?: {
+            usedToday?: number;
+            dailyLimit?: number;
+            remaining?: number;
+            isUnlimited?: boolean;
+          };
+        }
+      >(res, 'Erreur lors de la correction ONEC.');
+      if (errorMessage || !data) {
+        throw new Error(errorMessage || `Server error (${res.status})`);
       }
       // Lock the active sujet locally once any exercise has been graded, matching server policy
       if (lockedSujet === null) {
         setLockedSujet(activeSujetNum);
       }
       setGradingResults((prev) => ({ ...prev, [activeEx.id]: data as GradedResult }));
+      if (data.usage) {
+        notifyStudyProgressUpdated('ai_quota', undefined, data.usage);
+      }
     } catch (err) {
       setGradingError(err instanceof Error ? err.message : 'Erreur lors de la correction ONEC.');
     } finally {
@@ -322,9 +353,12 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
           sessionId,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || `Erreur serveur (${res.status})`);
+      const { data, errorMessage } = await parseApiJson<{ attempt?: { durationSeconds?: number } }>(
+        res,
+        `Erreur serveur (${res.status})`
+      );
+      if (errorMessage) {
+        throw new Error(errorMessage);
       }
       const recordedDurationSec = Number(data?.attempt?.durationSeconds ?? elapsedSeconds);
       notifyStudyProgressUpdated('mock_exam', Math.max(1, Math.round(recordedDurationSec / 60)));
@@ -375,18 +409,19 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
         <div className="px-6 py-4 flex flex-wrap items-center justify-between gap-4 bg-surface-container-low">
           <div className="flex items-center gap-4 min-w-0">
             <div className="w-12 h-12 rounded-xl bg-primary-container text-on-primary flex items-center justify-center font-bold text-lg shadow-sm shrink-0">
-              3AS
+              {profile?.academicYear || '3AS'}
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-base sm:text-lg text-on-surface font-extrabold tracking-tight">
-                  {config.subject} • 3AS Sciences Expérimentales
+                  {config.subject}
+                  {profile?.branch ? ` • ${profile.academicYear} ${profile.branch}` : ` • ${config.wilaya.sessionTag}`}
                 </h1>
                 <span className="px-2 py-0.5 rounded-full bg-surface-container-high text-primary text-xs font-bold">
                   Coeff {config.coeff}
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-xs font-bold">
-                  Session Mai 2025
+                  {config.wilaya.sessionTag}
                 </span>
               </div>
               <p className="text-xs text-on-surface-variant flex flex-wrap items-center gap-2 mt-0.5">
@@ -417,14 +452,14 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                 <div className="w-36 bg-surface-container h-1.5 rounded-full mt-1 overflow-hidden">
                   <div
                     className="bg-tertiary-container h-full rounded-full transition-all"
-                    style={{ width: `${Math.round((choiceSeconds / 1800) * 100)}%` }}
+                    style={{ width: `${Math.min(100, Math.round((choiceSeconds / 900) * 100))}%` }}
                   />
                 </div>
               </div>
             </div>
 
             <div className="bg-inverse-surface text-inverse-on-surface px-5 py-2.5 rounded-xl shadow-lg flex items-center gap-4">
-              <div className="text-right">
+              <div className="text-end">
                 <span className="block text-[10px] text-secondary-fixed uppercase tracking-wider font-semibold">
                   Temps Restant ONEC
                 </span>
@@ -434,7 +469,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
               </div>
               <div className="flex flex-col gap-0.5">
                 <span className="text-[10px] font-bold bg-secondary text-on-secondary px-1.5 py-0.5 rounded text-center">
-                  4H TOTAL
+                  {Math.round((initialDuration / 3600) * 10) / 10}H TOTAL
                 </span>
                 <span className="text-[10px] text-outline-variant font-code-formula text-center">
                   {config.durationLabel.split('(')[0].trim()}
@@ -534,13 +569,13 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
               <div className="p-4 rounded-xl bg-primary-fixed/30 text-xs text-on-surface flex items-start gap-2.5">
                 <Sparkles className="w-4 h-4 text-primary shrink-0 mt-0.5" />
                 <div>
-                  <strong className="block mb-1">Recommandation Stratégique Fahamni AI :</strong>
-                  Basé sur votre profil (86% en Suites et Probabilités), le <strong>Sujet 1</strong> maximise vos chances d&apos;atteindre ≥ 16.5/20 avec un temps estimé inférieur de 18 minutes.
+                  <strong className="block mb-1">Analyse Comparative des Deux Sujets :</strong>
+                  Comparez la répartition des thèmes et les coefficients par exercice avant de verrouiller votre choix définitif pour la session.
                 </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="p-4 rounded-xl bg-surface-container-low flex flex-col gap-2">
-                  <span className="text-xs font-bold text-primary">Sujet 1 — Affinité 92%</span>
+                  <span className="text-xs font-bold text-primary">Sujet 1 — Structure Classique</span>
                   <ul className="text-xs text-on-surface-variant space-y-1">
                     <li>• Ex 1: Probabilités simples (4 pts)</li>
                     <li>• Ex 2: Nombres complexes classiques (4 pts)</li>
@@ -549,7 +584,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                   </ul>
                 </div>
                 <div className="p-4 rounded-xl bg-surface-container-low flex flex-col gap-2">
-                  <span className="text-xs font-bold text-tertiary">Sujet 2 — Affinité 78%</span>
+                  <span className="text-xs font-bold text-tertiary">Sujet 2 — Structure Synthèse</span>
                   <ul className="text-xs text-on-surface-variant space-y-1">
                     <li>• Ex 1: Probabilités conditionnelles (4 pts)</li>
                     <li>• Ex 2: Géométrie dans l&apos;espace (5 pts)</li>
@@ -569,7 +604,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                     key={ex.id}
                     type="button"
                     onClick={() => setActiveExerciseIdx(idx)}
-                    className={`p-4 rounded-2xl text-left transition-all cursor-pointer ${
+                    className={`p-4 rounded-2xl text-start transition-all cursor-pointer ${
                       selected
                         ? 'bg-surface-container-high/70 ring-2 ring-primary shadow-xs'
                         : 'bg-surface-container-low hover:bg-surface-container'
@@ -694,7 +729,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                   </div>
                 ) : (
                   <p className="text-xs text-on-surface-variant text-center">
-                    Importez une photo de votre feuille double manuscrite pour correction automatique par Gemini Vision.
+                    Importez une photo de votre feuille double manuscrite pour correction automatique par analyse optique IA.
                   </p>
                 )}
                 <button
@@ -710,7 +745,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
 
             <div className="flex items-center justify-between gap-3 pt-1">
               <span className="text-[11px] text-on-surface-variant">
-                Correction stricte au 0.25 pt par Gemini 4 Hydrogen
+                Barème officiel ONEC (0.25 pt)
               </span>
               <button
                 type="button"
@@ -772,15 +807,32 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
 
       {/* FINAL SUBMISSION MODAL */}
       {showSubmitModal && (
-        <div className="fixed inset-0 bg-on-surface/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-surface-container-lowest rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl flex flex-col gap-5">
+        <div
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !submittingAttempt) {
+              setSubmitError(null);
+              setShowSubmitModal(false);
+            }
+          }}
+          className="fixed inset-0 bg-on-surface/50 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="onec-submit-modal-title"
+            className="bg-surface-container-lowest rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl flex flex-col gap-5"
+          >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <CheckCircle2 className="w-6 h-6 text-secondary" />
-                <h2 className="text-lg font-bold text-on-surface">Procès-Verbal BAC Blanc ONEC</h2>
+                <h2 id="onec-submit-modal-title" className="text-lg font-bold text-on-surface">
+                  Procès-Verbal BAC Blanc ONEC
+                </h2>
               </div>
               <button
                 type="button"
+                aria-label="Fermer la fenêtre de soumission"
                 disabled={submittingAttempt}
                 onClick={() => {
                   setSubmitError(null);

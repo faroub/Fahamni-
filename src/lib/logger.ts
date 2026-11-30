@@ -25,6 +25,25 @@ const LEVEL_RANK: Record<LogLevel, number> = {
 };
 
 let activeMinLogLevel: LogLevel = 'info';
+let stdoutPipeBroken = false;
+let stderrPipeBroken = false;
+
+function isBrokenPipeError(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  return code === 'EPIPE' || code === 'ERR_STREAM_DESTROYED';
+}
+
+process.stdout?.on('error', (err) => {
+  if (isBrokenPipeError(err)) {
+    stdoutPipeBroken = true;
+  }
+});
+
+process.stderr?.on('error', (err) => {
+  if (isBrokenPipeError(err)) {
+    stderrPipeBroken = true;
+  }
+});
 
 export function setMinLogLevel(level: LogLevel): void {
   activeMinLogLevel = level;
@@ -121,10 +140,21 @@ function writeStructuredLog(
   };
 
   const line = JSON.stringify(payload);
-  if (level === 'error' || level === 'warn') {
-    console.error(line);
-  } else {
-    console.log(line);
+  try {
+    if (level === 'error' || level === 'warn') {
+      if (!stderrPipeBroken) {
+        console.error(line);
+      }
+    } else if (!stdoutPipeBroken) {
+      console.log(line);
+    }
+  } catch (err) {
+    if (isBrokenPipeError(err)) {
+      if (level === 'error' || level === 'warn') stderrPipeBroken = true;
+      else stdoutPipeBroken = true;
+      return;
+    }
+    throw err;
   }
 }
 

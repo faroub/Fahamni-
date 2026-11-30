@@ -1,4 +1,4 @@
-import { apiFetch } from '../lib/api';
+import { apiFetch, parseApiJson } from '../lib/api';
 
 export type AchievementCategory = 'DAILY_GOALS' | 'STREAKS' | 'CONSISTENCY' | 'STUDY_HABITS';
 export type AchievementTier = 'BRONZE' | 'SILVER' | 'GOLD' | 'PLATINUM';
@@ -67,9 +67,12 @@ export async function fetchStudentAchievements(): Promise<StudentAchievementsRes
   const res = await apiFetch(
     `/api/achievements?tzOffsetMinutes=${encodeURIComponent(String(tzOffsetMinutes))}`
   );
-  const json = await res.json();
-  if (!res.ok) {
-    throw new Error(json.error || 'Unable to load student achievements.');
+  const { data: json, errorMessage } = await parseApiJson<StudentAchievementsResponse>(
+    res,
+    'Unable to load student achievements.'
+  );
+  if (errorMessage || !json) {
+    throw new Error(errorMessage || 'Unable to load student achievements.');
   }
-  return json as StudentAchievementsResponse;
+  return json;
 }

@@ -477,7 +477,7 @@ export const ProactiveStudyAssistant: React.FC<ProactiveStudyAssistantProps> = (
               aria-label="Previous study micro-tip"
               className="p-1.5 rounded-lg bg-surface-container-lowest text-on-surface hover:bg-surface-container transition-colors cursor-pointer"
             >
-              <ChevronLeft className="w-3.5 h-3.5" />
+              <ChevronLeft className="w-3.5 h-3.5 rtl:rotate-180" />
             </button>
             <button
               type="button"
@@ -485,7 +485,7 @@ export const ProactiveStudyAssistant: React.FC<ProactiveStudyAssistantProps> = (
               aria-label="Next study micro-tip"
               className="p-1.5 rounded-lg bg-surface-container-lowest text-on-surface hover:bg-surface-container transition-colors cursor-pointer"
             >
-              <ChevronRight className="w-3.5 h-3.5" />
+              <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
             </button>
           </div>
         )}

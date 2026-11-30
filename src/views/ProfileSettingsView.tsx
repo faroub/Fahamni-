@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   BadgeCheck,
@@ -7,57 +7,82 @@ import {
   CheckCircle2,
   CreditCard,
   Download,
-  Laptop,
   Loader2,
+  LogOut,
+  RefreshCw,
   Save,
   Shield,
-  Smartphone,
-  Trash2,
+  ShieldCheck,
   UserCheck,
   Wallet,
 } from 'lucide-react';
 import { StudentProfile } from '../types';
 import { STUDENT_AVATAR_URL } from '../data/curriculumData';
-import { apiFetch } from '../lib/api';
+import { apiFetch, parseApiJson } from '../lib/api';
+import { triggerBlobDownload } from '../lib/i18n';
 import { SubscriptionOverviewResponse } from '../components/SubscriptionModal';
 
 interface ProfileSettingsViewProps {
   profile: StudentProfile;
   onSaveProfile: (updated: StudentProfile) => Promise<void> | void;
   onOpenRechargeModal: () => void;
+  onLogout?: () => Promise<void> | void;
 }
 
 export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
   profile,
   onSaveProfile,
   onOpenRechargeModal,
+  onLogout,
 }) => {
   const [activeTab, setActiveTab] = useState<'identity' | 'ai' | 'billing' | 'security' | 'notifications'>('identity');
   const [draft, setDraft] = useState<StudentProfile>(profile);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedToast, setSavedToast] = useState(false);
-  const [devices, setDevices] = useState([
-    { id: 'd1', name: 'Current Browser Session', session: 'Firebase Auth · Verified', lastSeen: 'Active now' },
-  ]);
   const [subOverview, setSubOverview] = useState<SubscriptionOverviewResponse | null>(null);
   const [subLoading, setSubLoading] = useState(false);
+  const [subError, setSubError] = useState<string | null>(null);
+  const savedTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setDraft(profile);
   }, [profile]);
 
   useEffect(() => {
-    if (activeTab !== 'billing') return;
+    return () => {
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+      }
+    };
+  }, []);
+
+  const loadSubscriptionBilling = useCallback(async () => {
     setSubLoading(true);
-    apiFetch('/api/subscriptions/me')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data) setSubOverview(data as SubscriptionOverviewResponse);
-      })
-      .catch(() => {})
-      .finally(() => setSubLoading(false));
-  }, [activeTab, profile.planTier, profile.creditsDzd]);
+    setSubError(null);
+    try {
+      const res = await apiFetch('/api/subscriptions/me');
+      const { data, errorMessage } = await parseApiJson<SubscriptionOverviewResponse>(
+        res,
+        'Impossible de charger les informations de facturation.'
+      );
+      if (errorMessage || !data) {
+        throw new Error(errorMessage || 'Impossible de charger les informations de facturation.');
+      }
+      setSubOverview(data);
+    } catch (err) {
+      setSubError(
+        err instanceof Error ? err.message : 'Impossible de charger les informations de facturation.'
+      );
+    } finally {
+      setSubLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'billing') return;
+    void loadSubscriptionBilling();
+  }, [activeTab, profile.planTier, profile.creditsDzd, loadSubscriptionBilling]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -66,7 +91,13 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
     try {
       await onSaveProfile(draft);
       setSavedToast(true);
-      setTimeout(() => setSavedToast(false), 3000);
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+      }
+      savedTimerRef.current = window.setTimeout(() => {
+        setSavedToast(false);
+        savedTimerRef.current = null;
+      }, 3000);
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Unable to save profile changes.');
     } finally {
@@ -81,12 +112,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
       student: draft,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `fahamni-donnees-personnelles-${draft.matricule}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    triggerBlobDownload(blob, `fahamni-donnees-personnelles-${draft.matricule}.json`);
   };
 
   return (
@@ -118,7 +144,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
           </div>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-container text-on-secondary-container text-xs font-bold">
             <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse" />
-            <span>BAC 2025 • J-84</span>
+            <span>{draft.educationLevel} • {draft.academicYear}</span>
           </div>
           <button
             type="button"
@@ -209,7 +235,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                       </div>
                       <div className="flex items-center gap-2 mt-1 flex-wrap">
                         <span className="text-xs px-2.5 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed font-bold">
-                          3AS • {draft.branch}
+                          {draft.academicYear} • {draft.branch}
                         </span>
                         <span className="font-code-formula text-xs text-on-surface-variant">
                           Matricule: {draft.matricule}
@@ -292,9 +318,9 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                 <div className="p-4 rounded-xl bg-surface-container-low flex flex-col gap-3">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-on-surface uppercase tracking-wide">
-                      Pondération Officielle Ministère (Sciences Expérimentales)
+                      Pondération Officielle Ministère ({draft.branch || draft.educationLevel})
                     </span>
-                    <span className="font-code-formula text-xs text-primary font-bold">Total Coeff: 31</span>
+                    <span className="font-code-formula text-xs text-primary font-bold">Référentiel {draft.academicYear}</span>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">
                     {[
@@ -352,7 +378,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                       key={opt.id}
                       type="button"
                       onClick={() => setDraft({ ...draft, preferredDialect: opt.id })}
-                      className={`p-4 rounded-xl text-left transition-all cursor-pointer ${
+                      className={`p-4 rounded-xl text-start transition-all cursor-pointer ${
                         draft.preferredDialect === opt.id
                           ? 'bg-primary-fixed/40 ring-2 ring-primary-container'
                           : 'bg-surface-container-low hover:bg-surface-container'
@@ -366,7 +392,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
 
                 <div className="p-4 rounded-xl bg-surface-container-low flex flex-col gap-2">
                   <div className="flex items-center justify-between text-xs font-bold">
-                    <span>Objectif de Moyenne BAC 2025</span>
+                    <span>Objectif de Moyenne ({draft.educationLevel})</span>
                     <span className="font-code-formula text-primary text-base">
                       {draft.targetGrade.toFixed(2)} / 20
                     </span>
@@ -435,20 +461,35 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                       <Loader2 className="w-4 h-4 animate-spin text-primary" />
                       <span>Chargement du journal de paiements...</span>
                     </div>
+                  ) : subError && !subOverview ? (
+                    <div className="p-4 rounded-xl bg-error-container text-on-error-container text-xs flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <span>{subError}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void loadSubscriptionBilling()}
+                        className="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Réessayer</span>
+                      </button>
+                    </div>
                   ) : !subOverview || subOverview.payments.length === 0 ? (
                     <p className="text-xs text-on-surface-variant p-4 rounded-xl bg-surface-container-low">
                       Aucun paiement enregistré pour le moment.
                     </p>
                   ) : (
                     <div className="overflow-x-auto rounded-xl border border-surface-container">
-                      <table className="w-full text-left text-xs">
+                      <table className="w-full text-start text-xs">
                         <thead className="bg-surface-container-low text-on-surface-variant">
                           <tr>
                             <th className="p-2.5 font-bold">Référence</th>
                             <th className="p-2.5 font-bold">Méthode</th>
                             <th className="p-2.5 font-bold">Montant</th>
                             <th className="p-2.5 font-bold">Statut</th>
-                            <th className="p-2.5 font-bold text-right">Date</th>
+                            <th className="p-2.5 font-bold text-end">Date</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-surface-container">
@@ -476,7 +517,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                                   {pay.status}
                                 </span>
                               </td>
-                              <td className="p-2.5 text-right text-on-surface-variant">
+                              <td className="p-2.5 text-end text-on-surface-variant">
                                 {new Date(pay.createdAt).toLocaleDateString('fr-FR')}
                               </td>
                             </tr>
@@ -491,35 +532,33 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
 
             {activeTab === 'security' && (
               <div className="bg-surface-container-lowest rounded-xl shadow-sm p-6 flex flex-col gap-4">
-                <h3 className="text-base font-bold text-on-surface">Appareils Autorisés</h3>
-                {devices.map((d) => (
-                  <div
-                    key={d.id}
-                    className="p-4 rounded-xl bg-surface-container-low flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-3">
-                      {d.name.includes('MacBook') ? (
-                        <Laptop className="w-5 h-5 text-primary" />
-                      ) : (
-                        <Smartphone className="w-5 h-5 text-secondary" />
-                      )}
-                      <div>
-                        <span className="text-xs font-bold text-on-surface block">{d.name}</span>
-                        <span className="text-[11px] text-on-surface-variant">
-                          {d.session} • {d.lastSeen}
-                        </span>
-                      </div>
+                <h3 className="text-base font-bold text-on-surface">Session &amp; Sécurité du Compte</h3>
+                <div className="p-4 rounded-xl bg-surface-container-low flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <ShieldCheck className="w-5 h-5 text-secondary shrink-0" />
+                    <div>
+                      <span className="text-xs font-bold text-on-surface block">
+                        Session Active Authentifiée
+                      </span>
+                      <span className="text-[11px] text-on-surface-variant">
+                        {profile.email || 'Compte étudiant vérifié'} • Authentification Firebase active
+                      </span>
                     </div>
+                  </div>
+                  {onLogout && (
                     <button
                       type="button"
-                      onClick={() => setDevices((prev) => prev.filter((x) => x.id !== d.id))}
-                      className="px-3 py-1.5 rounded-lg bg-error-container text-on-error-container text-xs font-bold flex items-center gap-1 cursor-pointer"
+                      onClick={() => void onLogout()}
+                      className="px-3.5 py-2 rounded-lg bg-error-container text-on-error-container text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:opacity-90"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Révoquer
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Déconnecter cette session</span>
                     </button>
-                  </div>
-                ))}
+                  )}
+                </div>
+                <p className="text-[11px] text-on-surface-variant leading-relaxed">
+                  Votre session est protégée par jeton Firebase vérifié côté serveur à chaque requête.
+                </p>
               </div>
             )}
 

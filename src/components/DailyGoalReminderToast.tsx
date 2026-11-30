@@ -168,6 +168,17 @@ export const DailyGoalReminderToast: React.FC<DailyGoalReminderToastProps> = ({
   });
 
   useEffect(() => {
+    try {
+      setDismissedDate(window.sessionStorage.getItem(`fahamni_goal_toast_dismissed_${studentKey}`));
+      const raw = window.sessionStorage.getItem(`fahamni_goal_toast_snoozed_${studentKey}`);
+      setSnoozedUntil(raw ? Number(raw) : 0);
+    } catch {
+      setDismissedDate(null);
+      setSnoozedUntil(0);
+    }
+  }, [studentKey]);
+
+  useEffect(() => {
     if (loading) return;
     const timer = window.setTimeout(() => setSettled(true), 600);
     return () => window.clearTimeout(timer);
@@ -280,7 +291,7 @@ export const DailyGoalReminderToast: React.FC<DailyGoalReminderToastProps> = ({
       <p className="text-xs text-on-surface-variant leading-relaxed">{bodyCopy}</p>
 
       {/* Slim Pace Comparison Bar */}
-      <div className="relative h-1.5 w-full rounded-full bg-surface-container-high overflow-hidden">
+      <div dir="ltr" className="relative h-1.5 w-full rounded-full bg-surface-container-high overflow-hidden">
         <div
           className={`h-full rounded-full transition-all duration-500 ${
             isFinalHours ? 'bg-tertiary-fixed-dim' : 'bg-primary-container'

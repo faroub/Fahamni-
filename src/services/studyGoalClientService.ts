@@ -1,4 +1,4 @@
-import { apiFetch } from '../lib/api';
+import { apiFetch, parseApiJson } from '../lib/api';
 import { notifyStudyProgressUpdated } from '../lib/studyProgressEvents';
 import type {
   DailyStudyGoalSnapshot,
@@ -42,9 +42,12 @@ export async function persistDashboardStudyProgress(
     }),
   });
 
-  const json = await res.json();
-  if (!res.ok) {
-    throw new Error(json.error || 'Unable to persist study goal progress.');
+  const { data: json, errorMessage } = await parseApiJson<PersistDashboardStudyProgressResponse>(
+    res,
+    'Unable to persist study goal progress.'
+  );
+  if (errorMessage || !json) {
+    throw new Error(errorMessage || 'Unable to persist study goal progress.');
   }
 
   notifyStudyProgressUpdated(
@@ -52,7 +55,7 @@ export async function persistDashboardStudyProgress(
     safeMinutes
   );
 
-  return json as PersistDashboardStudyProgressResponse;
+  return json;
 }
 
 export async function createDashboardDailyTask(params: {
@@ -69,13 +72,15 @@ export async function createDashboardDailyTask(params: {
     }),
   });
 
-  const json = await res.json();
-  if (!res.ok) {
-    throw new Error(json.error || 'Unable to create daily study task.');
+  const { data: json, errorMessage } = await parseApiJson<{
+    dailyGoalProgress: DailyStudyGoalSnapshot;
+  }>(res, 'Unable to create daily study task.');
+  if (errorMessage || !json) {
+    throw new Error(errorMessage || 'Unable to create daily study task.');
   }
 
   notifyStudyProgressUpdated('study_session');
-  return json as { dailyGoalProgress: DailyStudyGoalSnapshot };
+  return json;
 }
 
 export async function toggleDashboardDailyTask(params: {
@@ -91,17 +96,17 @@ export async function toggleDashboardDailyTask(params: {
     body: JSON.stringify({ isCompleted: params.isCompleted }),
   });
 
-  const json = await res.json();
-  if (!res.ok) {
-    throw new Error(json.error || 'Unable to update daily study task.');
-  }
-
-  notifyStudyProgressUpdated('study_session');
-  return json as {
+  const { data: json, errorMessage } = await parseApiJson<{
     dailyGoalProgress: DailyStudyGoalSnapshot;
     newlyReachedGoal: boolean;
     streakDays: number;
-  };
+  }>(res, 'Unable to update daily study task.');
+  if (errorMessage || !json) {
+    throw new Error(errorMessage || 'Unable to update daily study task.');
+  }
+
+  notifyStudyProgressUpdated('study_session');
+  return json;
 }
 
 export async function deleteDashboardDailyTask(
@@ -111,20 +116,22 @@ export async function deleteDashboardDailyTask(
     method: 'DELETE',
   });
 
-  const json = await res.json();
-  if (!res.ok) {
-    throw new Error(json.error || 'Unable to remove daily study task.');
+  const { data: json, errorMessage } = await parseApiJson<{
+    dailyGoalProgress: DailyStudyGoalSnapshot;
+  }>(res, 'Unable to remove daily study task.');
+  if (errorMessage || !json) {
+    throw new Error(errorMessage || 'Unable to remove daily study task.');
   }
 
   notifyStudyProgressUpdated('study_session');
-  return json as { dailyGoalProgress: DailyStudyGoalSnapshot };
+  return json;
 }
 
 export async function fetchDailyStudyGoalSnapshot(): Promise<DailyStudyGoalSnapshot | null> {
   const res = await apiFetch('/api/dashboard/daily-goal');
   if (!res.ok) return null;
-  const json = await res.json();
-  return (json.dailyGoalProgress as DailyStudyGoalSnapshot) ?? null;
+  const { data: json } = await parseApiJson<{ dailyGoalProgress?: DailyStudyGoalSnapshot }>(res);
+  return json?.dailyGoalProgress ?? null;
 }
 
 export interface DailyStudyGoalTrendPoint {
@@ -162,11 +169,14 @@ export async function fetchDailyStudyGoalTrends(
 ): Promise<DailyStudyGoalTrendsResponse> {
   const safeDays = Math.max(7, Math.min(90, Math.round(days)));
   const res = await apiFetch(`/api/dashboard/daily-goal/trends?days=${safeDays}`);
-  const json = await res.json();
-  if (!res.ok) {
-    throw new Error(json.error || 'Unable to load daily goal completion trends.');
+  const { data: json, errorMessage } = await parseApiJson<DailyStudyGoalTrendsResponse>(
+    res,
+    'Unable to load daily goal completion trends.'
+  );
+  if (errorMessage || !json) {
+    throw new Error(errorMessage || 'Unable to load daily goal completion trends.');
   }
-  return json as DailyStudyGoalTrendsResponse;
+  return json;
 }
 
 export async function saveDailyStudyGoalConfig(params: {
@@ -190,17 +200,17 @@ export async function saveDailyStudyGoalConfig(params: {
     }),
   });
 
-  const json = await res.json();
-  if (!res.ok) {
-    throw new Error(json.error || 'Unable to save daily study goal.');
-  }
-
-  notifyStudyProgressUpdated('goal_update');
-  return json as {
+  const { data: json, errorMessage } = await parseApiJson<{
     dailyGoalProgress: DailyStudyGoalSnapshot;
     newlyReachedGoal: boolean;
     streakDays: number;
-  };
+  }>(res, 'Unable to save daily study goal.');
+  if (errorMessage || !json) {
+    throw new Error(errorMessage || 'Unable to save daily study goal.');
+  }
+
+  notifyStudyProgressUpdated('goal_update');
+  return json;
 }
 
 export async function saveDailyStudyGoalTarget(params: {
@@ -218,9 +228,9 @@ export async function saveDailyStudyGoalTarget(params: {
     }),
   });
 
-  const json = await res.json();
-  if (!res.ok) {
-    throw new Error(json.error || 'Unable to update daily study goal.');
+  const { errorMessage } = await parseApiJson(res, 'Unable to update daily study goal.');
+  if (errorMessage) {
+    throw new Error(errorMessage);
   }
 
   const snapshot = await fetchDailyStudyGoalSnapshot();

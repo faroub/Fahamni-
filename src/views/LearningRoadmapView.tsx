@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
@@ -23,8 +23,11 @@ import {
 } from 'lucide-react';
 import { PageId } from '../types';
 import { MathText } from '../components/MathText';
-import { apiFetch } from '../lib/api';
-import { notifyStudyProgressUpdated } from '../lib/studyProgressEvents';
+import { apiFetch, parseApiJson } from '../lib/api';
+import {
+  notifyStudyProgressUpdated,
+  subscribeStudyProgressUpdated,
+} from '../lib/studyProgressEvents';
 
 interface LearningRoadmapViewProps {
   onAskTutorTopic: (prompt: string, subject: string) => void;
@@ -130,21 +133,24 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
   const [targetGradeDraft, setTargetGradeDraft] = useState(16.5);
   const [savingGoals, setSavingGoals] = useState(false);
   const [goalSavedMsg, setGoalSavedMsg] = useState<string | null>(null);
+  const goalTimerRef = useRef<number | null>(null);
 
   const loadWorkspace = useCallback(async () => {
     setError(null);
     try {
       const res = await apiFetch('/api/learning/workspace');
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || `Erreur serveur (${res.status})`);
-      const parsed = data as LearningWorkspaceResponse;
-      setWorkspace(parsed);
-      setGoalMinutesDraft(parsed.student.dailyGoalMinutes);
-      setTargetGradeDraft(parsed.student.targetGrade);
+      const { data, errorMessage } = await parseApiJson<LearningWorkspaceResponse>(
+        res,
+        'Impossible de charger votre parcours d’apprentissage.'
+      );
+      if (errorMessage || !data) throw new Error(errorMessage || `Erreur serveur (${res.status})`);
+      setWorkspace(data);
+      setGoalMinutesDraft(data.student.dailyGoalMinutes);
+      setTargetGradeDraft(data.student.targetGrade);
       setSelectedSubjectId((prev) =>
-        prev && parsed.subjectGroups.some((s) => s.subjectId === prev)
+        prev && data.subjectGroups.some((s) => s.subjectId === prev)
           ? prev
-          : parsed.subjectGroups[0]?.subjectId ?? null
+          : data.subjectGroups[0]?.subjectId ?? null
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Impossible de charger votre parcours d’apprentissage.');
@@ -155,6 +161,22 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
 
   useEffect(() => {
     void loadWorkspace();
+    const unsub = subscribeStudyProgressUpdated((detail) => {
+      if (
+        detail.source === 'exercise' ||
+        detail.source === 'mock_exam' ||
+        detail.source === 'study_session' ||
+        detail.source === 'goal_update'
+      ) {
+        void loadWorkspace();
+      }
+    });
+    return () => {
+      unsub();
+      if (goalTimerRef.current !== null) {
+        window.clearTimeout(goalTimerRef.current);
+      }
+    };
   }, [loadWorkspace]);
 
   const handleToggleLessonStatus = async (lesson: LessonItem) => {
@@ -170,8 +192,8 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
           studyMinutesDelta: nextStatus === 'COMPLETED' ? lesson.estimatedMinutes : 0,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || `Erreur serveur (${res.status})`);
+      const { errorMessage } = await parseApiJson(res, 'Impossible de mettre à jour la leçon.');
+      if (errorMessage) throw new Error(errorMessage);
       notifyStudyProgressUpdated(
         'lesson',
         nextStatus === 'COMPLETED' ? lesson.estimatedMinutes : 0
@@ -197,12 +219,18 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
           targetGrade: targetGradeDraft,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || `Erreur serveur (${res.status})`);
+      const { errorMessage } = await parseApiJson(res, 'Impossible de sauvegarder vos objectifs.');
+      if (errorMessage) throw new Error(errorMessage);
       notifyStudyProgressUpdated('goal_update');
       await Promise.all([loadWorkspace(), Promise.resolve(onGoalsUpdated?.())]);
       setGoalSavedMsg('Objectifs d’apprentissage enregistrés dans PostgreSQL.');
-      setTimeout(() => setGoalSavedMsg(null), 3500);
+      if (goalTimerRef.current !== null) {
+        window.clearTimeout(goalTimerRef.current);
+      }
+      goalTimerRef.current = window.setTimeout(() => {
+        setGoalSavedMsg(null);
+        goalTimerRef.current = null;
+      }, 3500);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Impossible de sauvegarder vos objectifs.');
     } finally {
@@ -462,7 +490,7 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
                   Mes Objectifs d&apos;Apprentissage &amp; Rythme Quotidien
                 </h3>
                 <p className="text-xs text-on-surface-variant mt-1">
-                  Ces objectifs pilotent votre tableau de bord, le calcul de vos progrès et les plans générés par Gemini AI.
+                  Ces objectifs pilotent votre tableau de bord, le calcul de vos progrès et les plans générés par FAHAMNI AI.
                 </p>
               </div>
 
@@ -634,7 +662,7 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
                         key={subj.subjectId}
                         type="button"
                         onClick={() => setSelectedSubjectId(subj.subjectId)}
-                        className={`flex flex-col items-start p-3.5 rounded-2xl bg-surface-container-lowest shadow-xs text-left transition-all cursor-pointer ${
+                        className={`flex flex-col items-start p-3.5 rounded-2xl bg-surface-container-lowest shadow-xs text-start transition-all cursor-pointer ${
                           active ? 'ring-2 ring-primary' : 'hover:bg-surface-container-low'
                         }`}
                       >
@@ -928,7 +956,7 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
                       setViewMode('tree');
                       setExpandedLessonId(rec.id);
                     }}
-                    className="p-3.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-left flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                    className="p-3.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-start flex items-center justify-between gap-2 transition-colors cursor-pointer"
                   >
                     <div className="min-w-0">
                       <span className="text-[10px] font-bold text-primary uppercase block">

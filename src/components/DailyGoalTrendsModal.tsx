@@ -512,6 +512,12 @@ export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
                           onMouseEnter={() => setSelectedIndex(c.idx)}
                           onFocus={() => setSelectedIndex(c.idx)}
                           onClick={() => setSelectedIndex(c.idx)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSelectedIndex(c.idx);
+                            }
+                          }}
                         />
 
                         {/* Data point circle */}

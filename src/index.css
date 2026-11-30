@@ -186,6 +186,10 @@
   animation: streak-timer-drain 6500ms linear forwards;
 }
 
+[dir="rtl"] .animate-streak-drain {
+  transform-origin: right center;
+}
+
 @keyframes toast-enter {
   0% {
     opacity: 0;

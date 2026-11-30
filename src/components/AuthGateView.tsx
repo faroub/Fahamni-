@@ -93,7 +93,7 @@ const COPY: Record<
     kicker: 'AI-Only Algerian Academic Platform',
     title: 'Master Algerian BAC, BEM & University Exams with FAHAMNI',
     subtitle:
-      'Study directly with your 24/7 Gemini AI Tutor—step-by-step explanations, official exam archives, adaptive practice drills, and structured learning analytics.',
+      'Study directly with your 24/7 FAHAMNI AI Tutor—step-by-step explanations, official exam archives, adaptive practice drills, and structured learning analytics.',
     cta: 'Continue with Google (Sign In / Register)',
     ctaSub: 'Instant, secure access to create your student profile or resume studying',
     recoveryTrigger: 'Forgot your password or need account recovery?',
@@ -103,7 +103,7 @@ const COPY: Record<
     aiOnlyNotice: 'Students learn directly from FAHAMNI AI—no human teachers, no social feeds, no messaging.',
     pillars: [
       {
-        title: 'Multilingual Gemini AI Tutor',
+        title: 'Multilingual FAHAMNI AI Tutor',
         desc: 'Arabic, Algerian Arabic, French, and English with handwriting OCR and PDF analysis.',
       },
       {

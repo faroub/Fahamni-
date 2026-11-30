@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import { FLASHCARDS_DATA } from '../data/curriculumData';
 import { MathText } from '../components/MathText';
-import { apiFetch } from '../lib/api';
+import { apiFetch, parseApiJson } from '../lib/api';
 import { notifyStudyProgressUpdated } from '../lib/studyProgressEvents';
 
 interface PracticeCenterViewProps {
@@ -115,16 +115,23 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
   const loadPracticeCatalog = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
+    setHintData(null);
+    setHintError(null);
+    setSubmitError(null);
     try {
       const qs = exerciseTypeFilter !== 'ALL' ? `?type=${encodeURIComponent(exerciseTypeFilter)}` : '';
       const res = await apiFetch(`/api/practice/exercises${qs}`);
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || `Unable to load exercises (${res.status}).`);
+      const { data, errorMessage } = await parseApiJson<{
+        exercises?: PracticeExerciseItem[];
+        recentAttempts?: RecentAttemptRow[];
+      }>(res, `Unable to load exercises (${res.status}).`);
+      if (errorMessage || !data) {
+        throw new Error(errorMessage || `Unable to load exercises (${res.status}).`);
       }
       setExercises(Array.isArray(data.exercises) ? data.exercises : []);
       setRecentAttempts(Array.isArray(data.recentAttempts) ? data.recentAttempts : []);
       setCurrentIdx(0);
+      setSecondsElapsed(0);
       questionStartRef.current = Date.now();
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Unable to load practice exercises.');
@@ -134,15 +141,21 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
   }, [exerciseTypeFilter]);
 
   useEffect(() => {
-    loadPracticeCatalog();
+    void loadPracticeCatalog();
   }, [loadPracticeCatalog]);
 
+  const activeExerciseId = exercises[currentIdx]?.id ?? null;
+  const isExerciseSolved = activeExerciseId !== null && Boolean(outcomes[activeExerciseId]);
+
   useEffect(() => {
+    if (activeTab !== 'diagnostic' || loading || activeExerciseId === null || isExerciseSolved) {
+      return;
+    }
     const id = window.setInterval(() => {
       setSecondsElapsed((prev) => prev + 1);
     }, 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [activeTab, loading, activeExerciseId, isExerciseSolved]);
 
   const formatChrono = (sec: number) => {
     const m = Math.floor(sec / 60);
@@ -211,11 +224,21 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
           userAttempt: currentExercise.exerciseType === 'PROBLEM_SOLVING' ? currentDraft : scratchpadText,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || `Server error (${res.status})`);
+      const { data, errorMessage } = await parseApiJson<{
+        hint: string;
+        keyConcept: string;
+        trapToAvoid: string;
+        usage?: { usedToday?: number; dailyLimit?: number; remaining?: number; isUnlimited?: boolean };
+      }>(res, `Server error (${res.status})`);
+      if (errorMessage || !data) {
+        throw new Error(errorMessage || `Server error (${res.status})`);
       }
-      setHintData(data);
+      setHintData({
+        hint: data.hint,
+        keyConcept: data.keyConcept,
+        trapToAvoid: data.trapToAvoid,
+      });
+      notifyStudyProgressUpdated('ai_quota', undefined, data.usage);
     } catch (err) {
       setHintError(err instanceof Error ? err.message : "Impossible d'obtenir un indice IA.");
     } finally {
@@ -262,25 +285,28 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
           timeSpentSeconds: spentSec,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || `Submission failed (${res.status}).`);
+      const { data, errorMessage } = await parseApiJson<
+        SubmissionOutcome & {
+          usage?: { usedToday?: number; dailyLimit?: number; remaining?: number; isUnlimited?: boolean };
+        }
+      >(res, `Submission failed (${res.status}).`);
+      if (errorMessage || !data) {
+        throw new Error(errorMessage || `Submission failed (${res.status}).`);
       }
 
-      const outcome = data as SubmissionOutcome;
       submissionKeyRef.current = null;
-      setOutcomes((prev) => ({ ...prev, [currentExercise.id]: outcome }));
-      notifyStudyProgressUpdated('exercise', Math.max(1, Math.round(spentSec / 60)));
+      setOutcomes((prev) => ({ ...prev, [currentExercise.id]: data }));
+      notifyStudyProgressUpdated('exercise', Math.max(1, Math.round(spentSec / 60)), data.usage);
 
       // Refresh recent attempts snapshot
       const listRes = await apiFetch(
         `/api/practice/exercises${exerciseTypeFilter !== 'ALL' ? `?type=${exerciseTypeFilter}` : ''}`
       );
-      if (listRes.ok) {
-        const listData = await listRes.json();
-        if (Array.isArray(listData.recentAttempts)) {
-          setRecentAttempts(listData.recentAttempts);
-        }
+      const { data: listData, errorMessage: listErr } = await parseApiJson<{
+        recentAttempts?: RecentAttemptRow[];
+      }>(listRes);
+      if (!listErr && Array.isArray(listData?.recentAttempts)) {
+        setRecentAttempts(listData.recentAttempts);
       }
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Unable to grade answer right now.');
@@ -312,7 +338,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
             </span>
           </h1>
           <p className="text-sm text-on-surface-variant leading-relaxed">
-            Multiple-choice, True/False, written problem-solving graded by Gemini AI, and timed Wilaya mock exams—every attempt is saved directly to your PostgreSQL progress profile.
+            Multiple-choice, True/False, written problem-solving graded by FAHAMNI AI, and timed Wilaya mock exams—every attempt is saved directly to your personal progress profile.
           </p>
         </div>
 
@@ -873,12 +899,13 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                             setHintData(null);
                             setHintError(null);
                             setSubmitError(null);
+                            setSecondsElapsed(0);
                             questionStartRef.current = Date.now();
                           }}
                           className="flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-surface-container-high text-on-surface text-xs sm:text-sm font-bold hover:bg-surface-container-highest transition-all cursor-pointer"
                         >
                           <span>Suivant</span>
-                          <ArrowRight className="w-4 h-4" />
+                          <ArrowRight className="w-4 h-4 rtl:rotate-180" />
                         </button>
                       </div>
                     </div>

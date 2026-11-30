@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Loader2 } from 'lucide-react';
 import { AuthProvider, accountToStudentProfile, useAuth } from './context/AuthContext';
 import { AuthGateView } from './components/AuthGateView';
@@ -19,6 +19,8 @@ import { AchievementsView } from './views/AchievementsView';
 import { ProfileSettingsView } from './views/ProfileSettingsView';
 import { AdminDashboardView } from './views/AdminDashboardView';
 import { EXAM_ARCHIVE_PAPERS } from './data/curriculumData';
+import { apiFetch, parseApiJson } from './lib/api';
+import { subscribeStudyProgressUpdated } from './lib/studyProgressEvents';
 import {
   PageId,
   SimulationConfig,
@@ -29,6 +31,7 @@ import {
 function FahamniWorkspace() {
   const {
     account,
+    aiUsage,
     loading,
     authError,
     signInWithGoogle,
@@ -46,7 +49,7 @@ function FahamniWorkspace() {
 
   const [selectedPaperId, setSelectedPaperId] = useState<string>(EXAM_ARCHIVE_PAPERS[0].id);
   const [viewerInitialMode, setViewerInitialMode] = useState<'split' | 'pdf' | 'ai'>('split');
-  const [masteredPaperIds, setMasteredPaperIds] = useState<string[]>(['bac-2024-math-se']);
+  const [masteredPaperIds, setMasteredPaperIds] = useState<string[]>([]);
 
   const [simulatorModalOpen, setSimulatorModalOpen] = useState(false);
   const [simulatorInitialSubject, setSimulatorInitialSubject] = useState('Mathématiques');
@@ -54,6 +57,26 @@ function FahamniWorkspace() {
 
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
   const [statusToast, setStatusToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((message: string) => {
+    setStatusToast(message);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setStatusToast(null);
+      toastTimerRef.current = null;
+    }, 3500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (account?.preferredLang) {
@@ -66,9 +89,39 @@ function FahamniWorkspace() {
     document.documentElement.lang = uiLang;
   }, [uiLang]);
 
+  const syncMasteredPapers = useCallback(async () => {
+    if (!account) {
+      setMasteredPaperIds([]);
+      return;
+    }
+    try {
+      const res = await apiFetch('/api/exams?limit=100');
+      const { data, errorMessage } = await parseApiJson<{
+        exams?: Array<{ slug?: string; isMastered?: boolean }>;
+      }>(res);
+      if (errorMessage || !Array.isArray(data?.exams)) return;
+      const mastered = data.exams
+        .filter((item) => item.isMastered && typeof item.slug === 'string')
+        .map((item) => item.slug as string);
+      setMasteredPaperIds(mastered);
+    } catch {
+      // Non-blocking mastered hydration
+    }
+  }, [account]);
+
+  useEffect(() => {
+    void syncMasteredPapers();
+    const unsub = subscribeStudyProgressUpdated((detail) => {
+      if (detail.source === 'bookmark_update') {
+        void syncMasteredPapers();
+      }
+    });
+    return unsub;
+  }, [syncMasteredPapers]);
+
   const profile: StudentProfile | null = useMemo(
-    () => (account ? accountToStudentProfile(account) : null),
-    [account]
+    () => (account ? accountToStudentProfile(account, aiUsage, uiLang) : null),
+    [account, aiUsage, uiLang]
   );
 
   const handleChangeLang = (lang: UiLang) => {
@@ -93,7 +146,11 @@ function FahamniWorkspace() {
       <div className="min-h-screen bg-background text-on-surface flex flex-col items-center justify-center gap-3">
         <Loader2 className="w-7 h-7 animate-spin text-primary" />
         <p className="text-sm font-medium text-on-surface-variant">
-          {uiLang === 'ar' ? 'جاري تحميل فضاء فهمني...' : 'Loading FAHAMNI workspace...'}
+          {uiLang === 'ar'
+            ? 'جاري تحميل فضاء فهمني...'
+            : uiLang === 'fr'
+              ? 'Chargement de l’espace FAHAMNI...'
+              : 'Loading FAHAMNI workspace...'}
         </p>
       </div>
     );
@@ -143,12 +200,13 @@ function FahamniWorkspace() {
 
   const handleSaveProfileToDb = async (updated: StudentProfile) => {
     await saveStudentProfile(updated, uiLang);
-    setStatusToast(
+    showToast(
       uiLang === 'ar'
         ? 'تم حفظ ملفك الشخصي في قاعدة البيانات بنجاح.'
-        : 'Profile saved to PostgreSQL successfully.'
+        : uiLang === 'fr'
+          ? 'Profil enregistré avec succès.'
+          : 'Profile saved successfully.'
     );
-    setTimeout(() => setStatusToast(null), 3500);
   };
 
   return (
@@ -156,6 +214,7 @@ function FahamniWorkspace() {
       <Sidebar
         activePage={activePage}
         uiLang={uiLang}
+        onChangeLang={handleChangeLang}
         onNavigate={handleNavigate}
         onOpenUpgrade={() => setUpgradeModalOpen(true)}
         onLogout={logout}
@@ -169,7 +228,7 @@ function FahamniWorkspace() {
           uiLang={uiLang}
           onChangeLang={handleChangeLang}
           onNavigate={handleNavigate}
-          onSelectPaper={(id) => setSelectedPaperId(id)}
+          onSelectPaper={(id) => handleOpenExam(id, 'split')}
           onAskAi={() => handleNavigate('ai-tutor')}
           onToggleMobileMenu={() => setMobileMenuOpen((o) => !o)}
           profile={profile}
@@ -177,8 +236,12 @@ function FahamniWorkspace() {
 
         <main className="w-full pt-16 bg-background min-h-screen">
           {statusToast && (
-            <div className="fixed bottom-6 end-6 z-50 bg-secondary text-on-secondary px-4 py-3 rounded-xl shadow-lg text-xs font-bold flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4" />
+            <div
+              role="status"
+              aria-live="polite"
+              className="fixed bottom-6 end-6 z-50 bg-secondary text-on-secondary px-4 py-3 rounded-xl shadow-lg text-xs font-bold flex items-center gap-2 animate-toast-enter"
+            >
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>{statusToast}</span>
             </div>
           )}
@@ -186,6 +249,7 @@ function FahamniWorkspace() {
           {activePage === 'dashboard' && (
             <DashboardView
               profile={profile}
+              uiLang={uiLang}
               onNavigate={handleNavigate}
               onOpenExam={handleOpenExam}
               onAskTutorTopic={(prompt, subj) => handleCreateTutorSession(prompt, subj)}
@@ -241,11 +305,47 @@ function FahamniWorkspace() {
             />
           )}
 
-          {activePage === 'active-exam' && activeSimConfig && (
-            <ActiveExamSessionView
-              config={activeSimConfig}
-              onExitSession={() => handleNavigate('practice-center')}
-            />
+          {activePage === 'active-exam' && (
+            activeSimConfig ? (
+              <ActiveExamSessionView
+                config={activeSimConfig}
+                profile={profile}
+                onExitSession={() => handleNavigate('practice-center')}
+              />
+            ) : (
+              <div className="p-8 max-w-xl mx-auto mt-10 bg-surface-container-lowest rounded-2xl border border-outline-variant/30 text-center space-y-4">
+                <h2 className="font-display-heading text-lg font-bold text-on-surface">
+                  {uiLang === 'ar'
+                    ? 'لم يتم اختيار موضوع المحاكاة بعد'
+                    : uiLang === 'fr'
+                      ? 'Aucune session d’examen active'
+                      : 'No active exam simulation selected'}
+                </h2>
+                <p className="text-xs text-on-surface-variant">
+                  {uiLang === 'ar'
+                    ? 'يرجى تهيئة جلسة محاكاة جديدة أو العودة إلى مركز التمارين.'
+                    : uiLang === 'fr'
+                      ? 'Configurez une nouvelle simulation Wilaya ou revenez au centre d’exercices.'
+                      : 'Configure a new Wilaya simulation or return to the practice center.'}
+                </p>
+                <div className="flex items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setSimulatorModalOpen(true)}
+                    className="px-4 py-2 rounded-xl bg-primary-container text-on-primary text-xs font-bold cursor-pointer"
+                  >
+                    {uiLang === 'ar' ? 'إطلاق محاكاة' : uiLang === 'fr' ? 'Lancer le Simulateur' : 'Launch Simulator'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('practice-center')}
+                    className="px-4 py-2 rounded-xl bg-surface-container text-on-surface text-xs font-bold cursor-pointer"
+                  >
+                    {uiLang === 'ar' ? 'مركز التمارين' : uiLang === 'fr' ? 'Centre d’exercices' : 'Practice Center'}
+                  </button>
+                </div>
+              </div>
+            )
           )}
 
           {activePage === 'my-learning' && (
@@ -269,6 +369,7 @@ function FahamniWorkspace() {
               profile={profile}
               onSaveProfile={handleSaveProfileToDb}
               onOpenRechargeModal={() => setUpgradeModalOpen(true)}
+              onLogout={logout}
             />
           )}
 
@@ -291,6 +392,7 @@ function FahamniWorkspace() {
 
       <SubscriptionModal
         open={upgradeModalOpen}
+        uiLang={uiLang}
         onClose={() => setUpgradeModalOpen(false)}
         onSubscriptionUpdated={refreshAccount}
       />

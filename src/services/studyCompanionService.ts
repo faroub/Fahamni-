@@ -88,8 +88,9 @@ export async function generateStudyCompanionRecommendation(params: {
   uid: string;
   forceRefresh?: boolean;
   idempotencyKey?: string | null;
+  aiClient?: { models: { generateContent: (args: any) => Promise<{ text?: string }> } };
 }): Promise<StudyCompanionPayload> {
-  const { uid, forceRefresh = false, idempotencyKey } = params;
+  const { uid, forceRefresh = false, idempotencyKey, aiClient } = params;
 
   const [accountRows, progressRows, attemptRows, wrongAnswerRows, catalogLessons] = await Promise.all([
     db
@@ -337,7 +338,7 @@ export async function generateStudyCompanionRecommendation(params: {
     metadata: { forceRefresh, trackedSubjectsCount: subjectMasterySummary.length },
     run: async () =>
       defaultGeminiConcurrencyLimiter.run(uid, async () => {
-        const ai = getGeminiClient();
+        const ai = aiClient ?? getGeminiClient();
         const nonce = createPromptBoundaryNonce();
         const wrappedTelemetry = wrapUntrustedContent(
           'STUDENT_TELEMETRY_JSON',

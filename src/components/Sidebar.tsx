@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Archive,
   Bookmark,
@@ -19,6 +19,7 @@ import { BRAND_LOGO_URL } from '../data/curriculumData';
 interface SidebarProps {
   activePage: PageId;
   uiLang: UiLang;
+  onChangeLang?: (lang: UiLang) => void;
   onNavigate: (page: PageId) => void;
   onOpenUpgrade: () => void;
   onLogout: () => Promise<void>;
@@ -79,6 +80,7 @@ const NAV_ITEMS: {
 export const Sidebar: React.FC<SidebarProps> = ({
   activePage,
   uiLang,
+  onChangeLang,
   onNavigate,
   onOpenUpgrade,
   onLogout,
@@ -87,6 +89,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
 }) => {
   const isRtl = uiLang === 'ar';
+  const [signingOut, setSigningOut] = useState(false);
 
   const isNavItemActive = (id: PageId) => {
     if (id === 'exam-archive' && activePage === 'pdf-viewer') return true;
@@ -98,6 +101,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
     ? 'translate-x-full lg:translate-x-0'
     : '-translate-x-full lg:translate-x-0';
 
+  const quotaCountLabel = profile.aiIsUnlimited
+    ? '∞'
+    : typeof profile.aiDailyLimit === 'number' && typeof profile.aiUsedToday === 'number'
+      ? `${profile.aiUsedToday}/${profile.aiDailyLimit} (${profile.aiQuotaPercent}%)`
+      : `${profile.aiQuotaPercent}%`;
+
+  const handleLogoutClick = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await onLogout();
+    } finally {
+      setSigningOut(false);
+    }
+  };
+
   return (
     <>
       {mobileOpen && (
@@ -107,6 +126,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         />
       )}
       <aside
+        aria-label={uiLang === 'ar' ? 'القائمة الجانبية' : uiLang === 'fr' ? 'Navigation principale' : 'Primary navigation'}
         className={`fixed start-0 top-0 h-full w-72 bg-surface-container-lowest z-50 flex flex-col justify-between shadow-[0_1px_8px_rgba(2,25,67,0.04)] transition-transform duration-200 ${
           mobileOpen ? 'translate-x-0' : hiddenSlideClass
         }`}
@@ -141,12 +161,39 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               type="button"
               onClick={onCloseMobile}
-              className="lg:hidden p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container"
-              aria-label="Close navigation"
+              className="lg:hidden p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container cursor-pointer"
+              aria-label={uiLang === 'ar' ? 'إغلاق القائمة' : uiLang === 'fr' ? 'Fermer le menu' : 'Close navigation'}
             >
               <X className="w-5 h-5" />
             </button>
           </div>
+
+          {onChangeLang && (
+            <div className="sm:hidden mb-4 px-1">
+              <div className="flex items-center rounded-lg bg-surface-container-low p-1 text-xs text-on-surface-variant">
+                {(
+                  [
+                    { id: 'ar', label: 'العربية' },
+                    { id: 'fr', label: 'FR' },
+                    { id: 'en', label: 'EN' },
+                  ] as const
+                ).map((lang) => (
+                  <button
+                    key={lang.id}
+                    type="button"
+                    onClick={() => onChangeLang(lang.id)}
+                    className={`flex-1 py-1.5 rounded text-center transition-colors cursor-pointer ${
+                      uiLang === lang.id
+                        ? 'bg-surface-container-lowest text-on-surface font-bold shadow-xs'
+                        : 'hover:text-on-surface'
+                    }`}
+                  >
+                    {lang.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <nav className="flex flex-col gap-1">
             {NAV_ITEMS.map((item) => {
@@ -214,24 +261,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         <div className="p-4 flex flex-col gap-3 bg-surface-container-lowest">
           <div className="p-3.5 rounded-xl bg-surface-container-low shadow-[0_1px_3px_0_rgba(23,43,85,0.04)] flex flex-col gap-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] uppercase tracking-wider text-primary font-bold">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] uppercase tracking-wider text-primary font-bold truncate">
                 {profile.planName}
               </span>
-              <span className="text-[11px] text-tertiary-container font-semibold font-code-formula">
+              <span className="text-[11px] text-tertiary-container font-semibold font-code-formula shrink-0">
                 {profile.planPrice}
               </span>
             </div>
             <p className="text-[11px] text-on-surface-variant leading-relaxed">
               {uiLang === 'ar'
-                ? 'شرح ذكي غير محدود لمواضيع البكالوريا والبيام والجامعة.'
+                ? 'شرح ذكي متكامل لمواضيع البكالوريا والبيام والجامعة.'
                 : uiLang === 'fr'
-                  ? 'Résolution IA illimitée pour le BAC, BEM et l’Université.'
-                  : 'Unlimited Algerian BAC, BEM & University AI tutoring.'}
+                  ? 'Résolution IA ciblée pour le BAC, BEM et l’Université.'
+                  : 'Algerian BAC, BEM & University AI tutoring.'}
             </p>
             <button
               type="button"
-              onClick={onOpenUpgrade}
+              onClick={() => {
+                onCloseMobile();
+                onOpenUpgrade();
+              }}
               className="w-full py-1.5 px-3 rounded-lg bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-colors flex items-center justify-center gap-1.5 shadow-[0_2px_8px_rgba(36,89,211,0.2)] cursor-pointer whitespace-nowrap"
             >
               <Zap className="w-3.5 h-3.5" />
@@ -244,15 +294,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="px-1.5 py-1">
             <div className="flex justify-between items-center text-xs text-on-surface-variant mb-1.5">
               <span className="text-[11px]">
-                {uiLang === 'ar' ? 'استهلاك الذكاء اليومي' : 'Daily AI Quota'}
+                {uiLang === 'ar'
+                  ? 'استهلاك الذكاء اليومي'
+                  : uiLang === 'fr'
+                    ? 'Quota IA du jour'
+                    : 'Daily AI Quota'}
               </span>
               <span className="text-[11px] font-bold text-on-surface font-code-formula">
-                {profile.aiQuotaPercent}%
+                {quotaCountLabel}
               </span>
             </div>
             <div className="w-full h-1.5 bg-surface-container-highest rounded-full overflow-hidden">
               <div
-                className="h-full bg-secondary rounded-full transition-all duration-500"
+                className={`h-full rounded-full transition-all duration-500 ${
+                  profile.aiQuotaPercent >= 90 ? 'bg-error' : 'bg-secondary'
+                }`}
                 style={{ width: `${profile.aiQuotaPercent}%` }}
               />
             </div>
@@ -260,8 +316,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           <button
             type="button"
-            onClick={onLogout}
-            className="w-full py-2 px-3 rounded-lg text-xs font-semibold text-on-surface-variant hover:text-error hover:bg-error-container/40 transition-colors flex items-center justify-center gap-2 cursor-pointer"
+            disabled={signingOut}
+            onClick={() => void handleLogoutClick()}
+            className="w-full py-2 px-3 rounded-lg text-xs font-semibold text-on-surface-variant hover:text-error hover:bg-error-container/40 transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
           >
             <LogOut className="w-4 h-4" />
             <span>

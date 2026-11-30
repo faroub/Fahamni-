@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
@@ -10,7 +10,7 @@ import {
   Sparkles,
   Target,
 } from 'lucide-react';
-import { apiFetch } from '../lib/api';
+import { apiFetch, parseApiJson } from '../lib/api';
 import { subscribeStudyProgressUpdated } from '../lib/studyProgressEvents';
 import { MathText } from './MathText';
 
@@ -58,12 +58,13 @@ export const StudyCompanionWidget: React.FC<StudyCompanionWidgetProps> = ({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const hasDataRef = useRef(false);
 
   const loadRecommendation = useCallback(async (forceRefresh = false) => {
     if (forceRefresh) {
       setRefreshing(true);
-    } else {
-      setLoading((prev) => (data ? prev : true));
+    } else if (!hasDataRef.current) {
+      setLoading(true);
     }
     setError(null);
 
@@ -72,26 +73,28 @@ export const StudyCompanionWidget: React.FC<StudyCompanionWidgetProps> = ({
         ? '/api/dashboard/study-companion?refresh=1'
         : '/api/dashboard/study-companion';
       const res = await apiFetch(endpoint);
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || 'Unable to generate Study Companion recommendation.');
+      const { data: json, errorMessage } = await parseApiJson<StudyCompanionResponse>(
+        res,
+        'Unable to generate Study Companion recommendation.'
+      );
+      if (errorMessage || !json) {
+        throw new Error(errorMessage || 'Unable to generate Study Companion recommendation.');
       }
-      setData(json as StudyCompanionResponse);
+      hasDataRef.current = true;
+      setData(json);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Unable to reach Gemini Study Companion right now.'
+        err instanceof Error ? err.message : 'Unable to reach Study Companion right now.'
       );
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [data]);
+  }, []);
 
   useEffect(() => {
     void loadRecommendation(false);
-    // Only run on mount or explicit refreshSignal changes
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refreshSignal]);
+  }, [refreshSignal, loadRecommendation]);
 
   useEffect(() => {
     const unsubscribe = subscribeStudyProgressUpdated((detail) => {
@@ -144,7 +147,7 @@ export const StudyCompanionWidget: React.FC<StudyCompanionWidgetProps> = ({
       {loading && !rec ? (
         <div className="rounded-xl bg-surface-container-low p-6 flex items-center gap-3 text-xs text-on-surface-variant">
           <Loader2 className="w-4 h-4 animate-spin text-primary shrink-0" />
-          <span>Analyzing your student progress &amp; quiz history with Gemini AI...</span>
+          <span>Analyzing your student progress &amp; quiz history with FAHAMNI AI...</span>
         </div>
       ) : error && !rec ? (
         <div

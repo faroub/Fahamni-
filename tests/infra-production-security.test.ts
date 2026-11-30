@@ -153,6 +153,30 @@ async function main() {
       assert.equal(valid.appOrigin, 'https://fahamni.edu.dz');
       assert(valid.allowedCorsOrigins.includes('https://fahamni.edu.dz'));
       assert(valid.allowedCorsOrigins.includes('https://aistudio.google.com'));
+
+      const devWithProxyPort = validateStartupEnvironment({
+        NODE_ENV: 'development',
+        PORT: '8080',
+        CORS_ALLOWED_ORIGINS: '*',
+        SQL_HOST: '10.0.0.5',
+        SQL_USER: 'fahamni_app',
+        SQL_PASSWORD: 'dev-password',
+        SQL_DB_NAME: 'fahamni',
+      });
+      assert.equal(devWithProxyPort.port, 3000);
+      assert.equal(devWithProxyPort.allowedCorsOrigins.includes('*'), false);
+
+      const prodWithPort8080 = validateStartupEnvironment(
+        {
+          ...makeValidProdEnv(fakeDistIndex),
+          PORT: '8080',
+        },
+        {
+          requireDistIndex: true,
+          distIndexPath: fakeDistIndex,
+        }
+      );
+      assert.equal(prodWithPort8080.port, 8080);
     });
 
     await runTest('2. Bundle secret scanner verifies clean dist/ and rejects leaked secrets/URIs', () => {

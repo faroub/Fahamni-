@@ -15,7 +15,10 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { apiFetch } from '../lib/api';
+import { apiFetch, parseApiJson } from '../lib/api';
+import { createIdempotencyKey, formatLocalizedDate } from '../lib/i18n';
+import { notifyStudyProgressUpdated } from '../lib/studyProgressEvents';
+import { UiLang } from '../types';
 
 export interface SubscriptionPlanCatalogItem {
   tier: 'FREE' | 'STUDENT_PRO' | 'PREMIUM';
@@ -102,16 +105,9 @@ export interface SubscriptionOverviewResponse {
 
 interface SubscriptionModalProps {
   open: boolean;
+  uiLang?: UiLang;
   onClose: () => void;
   onSubscriptionUpdated: () => Promise<void> | void;
-}
-
-function createIdempotencyKey(prefix: string): string {
-  const randomPart =
-    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID()
-      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
-  return `${prefix}:${randomPart}`;
 }
 
 function isSafeExternalCheckoutUrl(url?: string | null): url is string {
@@ -165,6 +161,7 @@ function renderStatusBadge(status: string) {
 
 export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
   open,
+  uiLang = 'fr',
   onClose,
   onSubscriptionUpdated,
 }) => {
@@ -188,20 +185,32 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
     checkoutUrl?: string | null;
   } | null>(null);
 
+  const tr = (ar: string, fr: string, en: string) =>
+    uiLang === 'ar' ? ar : uiLang === 'en' ? en : fr;
+
   const fetchOverview = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const res = await apiFetch('/api/subscriptions/me');
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || `Erreur serveur (${res.status})`);
-      setOverview(data as SubscriptionOverviewResponse);
+      const { data, errorMessage } = await parseApiJson<SubscriptionOverviewResponse>(
+        res,
+        tr('تعذر تحميل تفاصيل الاشتراك.', 'Impossible de charger les abonnements.', 'Unable to load subscriptions.')
+      );
+      if (errorMessage || !data) {
+        throw new Error(errorMessage || 'Unable to load subscriptions.');
+      }
+      setOverview(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Impossible de charger les abonnements.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : tr('تعذر تحميل تفاصيل الاشتراك.', 'Impossible de charger les abonnements.', 'Unable to load subscriptions.')
+      );
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [uiLang]);
 
   useEffect(() => {
     if (open) {
@@ -211,6 +220,17 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
       void fetchOverview();
     }
   }, [open, fetchOverview]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -235,16 +255,29 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
           idempotencyKey,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || `Erreur serveur (${res.status})`);
+      const { data, errorMessage } = await parseApiJson<{
+        settlementRequired?: boolean;
+        status?: string;
+        message?: string;
+        checkoutUrl?: string | null;
+        payment?: { referenceCode?: string };
+      }>(res, tr('فشل طلب تغيير الاشتراك.', 'Échec de la demande d’abonnement.', 'Failed to update subscription.'));
+      if (errorMessage || !data) {
+        throw new Error(errorMessage || 'Failed to update subscription.');
+      }
 
       await Promise.all([fetchOverview(), Promise.resolve(onSubscriptionUpdated())]);
+      notifyStudyProgressUpdated('ai_quota');
 
       if (data.settlementRequired || data.status === 'PENDING_PAYMENT') {
         setPendingNotice({
           message:
             data.message ||
-            `Demande de paiement enregistrée en statut PENDING (${data.payment?.referenceCode ?? ''}). Les avantages payants seront activés uniquement après règlement externe vérifié.`,
+            tr(
+              `تم تسجيل طلب الدفع في حالة انتظار (${data.payment?.referenceCode ?? ''}). يتم التفعيل بعد تأكيد المزود.`,
+              `Demande de paiement enregistrée en statut PENDING (${data.payment?.referenceCode ?? ''}). Les avantages payants seront activés uniquement après règlement externe vérifié.`,
+              `Payment request recorded as PENDING (${data.payment?.referenceCode ?? ''}). Paid benefits unlock after verified provider settlement.`
+            ),
           referenceCode: data.payment?.referenceCode,
           checkoutUrl: data.checkoutUrl ?? null,
         });
@@ -252,12 +285,20 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
         setSuccessMsg(
           data.message ||
             (tier === 'FREE'
-              ? 'Votre compte est passé au Plan Gratuit.'
-              : `Forfait ${tier === 'PREMIUM' ? 'FAHAMNI Premium' : 'Student Pro'} activé.`)
+              ? tr('تم التحويل إلى الخطة المجانية.', 'Votre compte est passé au Plan Gratuit.', 'Switched to Free plan.')
+              : tr(
+                  `تم تفعيل باقة ${tier === 'PREMIUM' ? 'FAHAMNI Premium' : 'Student Pro'}.`,
+                  `Forfait ${tier === 'PREMIUM' ? 'FAHAMNI Premium' : 'Student Pro'} activé.`,
+                  `${tier === 'PREMIUM' ? 'FAHAMNI Premium' : 'Student Pro'} plan activated.`
+                ))
         );
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Échec de la demande d’abonnement.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : tr('فشل طلب تغيير الاشتراك.', 'Échec de la demande d’abonnement.', 'Subscription update failed.')
+      );
     } finally {
       setSubmitting(null);
     }
@@ -282,20 +323,34 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
           idempotencyKey,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || `Erreur serveur (${res.status})`);
+      const { data, errorMessage } = await parseApiJson<{
+        message?: string;
+        checkoutUrl?: string | null;
+        payment?: { referenceCode?: string };
+      }>(res, tr('تعذر بدء عملية الشحن.', 'Échec de l’initiation de la recharge DZD.', 'Failed to initiate DZD top-up.'));
+      if (errorMessage || !data) {
+        throw new Error(errorMessage || 'Failed to initiate DZD top-up.');
+      }
 
       await Promise.all([fetchOverview(), Promise.resolve(onSubscriptionUpdated())]);
 
       setPendingNotice({
         message:
           data.message ||
-          `Demande de recharge +${selectedTopUp.toLocaleString('fr-FR')} DZD enregistrée en attente (Réf: ${data.payment?.referenceCode ?? ''}). Votre solde sera crédité uniquement après confirmation vérifiée du prestataire.`,
+          tr(
+            `تم تسجيل طلب شحن +${selectedTopUp.toLocaleString('en-US')} دج في الانتظار (${data.payment?.referenceCode ?? ''}).`,
+            `Demande de recharge +${selectedTopUp.toLocaleString('fr-FR')} DZD enregistrée en attente (Réf: ${data.payment?.referenceCode ?? ''}). Votre solde sera crédité uniquement après confirmation vérifiée du prestataire.`,
+            `Top-up request +${selectedTopUp.toLocaleString('en-US')} DZD recorded as pending (Ref: ${data.payment?.referenceCode ?? ''}). Balance updates upon verified settlement.`
+          ),
         referenceCode: data.payment?.referenceCode,
         checkoutUrl: data.checkoutUrl ?? null,
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Échec de l’initiation de la recharge DZD.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : tr('تعذر بدء عملية الشحن.', 'Échec de l’initiation de la recharge DZD.', 'Top-up request failed.')
+      );
     } finally {
       setSubmitting(null);
     }
@@ -310,12 +365,25 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
         `/api/subscriptions/payments/${encodeURIComponent(referenceCode)}/cancel`,
         { method: 'POST' }
       );
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || `Erreur serveur (${res.status})`);
+      const { errorMessage } = await parseApiJson(
+        res,
+        tr('تعذر إلغاء الدفع المعلق.', 'Impossible d’annuler ce paiement.', 'Unable to cancel this payment.')
+      );
+      if (errorMessage) throw new Error(errorMessage);
       await fetchOverview();
-      setSuccessMsg(`Paiement en attente ${referenceCode} annulé.`);
+      setSuccessMsg(
+        tr(
+          `تم إلغاء الدفع المعلق ${referenceCode}.`,
+          `Paiement en attente ${referenceCode} annulé.`,
+          `Pending payment ${referenceCode} cancelled.`
+        )
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Impossible d’annuler ce paiement.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : tr('تعذر إلغاء الدفع المعلق.', 'Impossible d’annuler ce paiement.', 'Unable to cancel this payment.')
+      );
     } finally {
       setCancellingRef(null);
     }
@@ -324,7 +392,15 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
   const providerConfigured = overview?.paymentProvider?.configured ?? false;
 
   return (
-    <div className="fixed inset-0 bg-on-surface/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="subscription-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 bg-on-surface/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto"
+    >
       <div className="bg-surface-container-lowest rounded-3xl p-6 sm:p-8 max-w-4xl w-full shadow-2xl flex flex-col gap-5 my-8 max-h-[92vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-start justify-between gap-4">
@@ -333,19 +409,30 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
               <Zap className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-extrabold text-on-surface tracking-tight">
-                Abonnements FAHAMNI &amp; Portefeuille DZD
+              <h2
+                id="subscription-modal-title"
+                className="text-lg font-extrabold text-on-surface tracking-tight"
+              >
+                {tr(
+                  'اشتراكات فهمني ومحفظة الدينار الجزائري',
+                  'Abonnements FAHAMNI & Portefeuille DZD',
+                  'FAHAMNI Subscriptions & DZD Wallet'
+                )}
               </h2>
               <p className="text-xs text-on-surface-variant">
-                Tarification algérienne (DZD) • Règlement sécurisé et vérifié (Edahabia, CIB, BaridiMob ou Portefeuille)
+                {tr(
+                  'تسعير بالدينار الجزائري (DZD) • دفع موثق عبر الذهبية، CIB، بريدي موب أو المحفظة',
+                  'Tarification algérienne (DZD) • Règlement sécurisé et vérifié (Edahabia, CIB, BaridiMob ou Portefeuille)',
+                  'Algerian DZD pricing • Verified settlement (Edahabia, CIB, BaridiMob, or Wallet)'
+                )}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Fermer"
-            className="p-2 rounded-xl hover:bg-surface-container cursor-pointer"
+            aria-label={tr('إغلاق', 'Fermer', 'Close')}
+            className="p-2 rounded-xl hover:bg-surface-container cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -353,11 +440,11 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 
         {/* Mode Switcher + Wallet Balance */}
         <div className="flex flex-wrap items-center justify-between gap-3 bg-surface-container-low p-2 rounded-2xl">
-          <div className="inline-flex gap-1">
+          <div className="inline-flex flex-wrap gap-1">
             {[
-              { id: 'plans' as const, label: 'Forfaits DZD', icon: Sparkles },
-              { id: 'topup' as const, label: 'Recharger Portefeuille', icon: Wallet },
-              { id: 'history' as const, label: 'Reçus & Journal', icon: Receipt },
+              { id: 'plans' as const, label: tr('الباقات DZD', 'Forfaits DZD', 'DZD Plans'), icon: Sparkles },
+              { id: 'topup' as const, label: tr('شحن المحفظة', 'Recharger Portefeuille', 'Top Up Wallet'), icon: Wallet },
+              { id: 'history' as const, label: tr('السجل والفواتير', 'Reçus & Journal', 'Receipts & Ledger'), icon: Receipt },
             ].map((tab) => {
               const Icon = tab.icon;
               return (
@@ -381,13 +468,13 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
           {overview && (
             <div className="flex items-center gap-3 px-3">
               <span className="text-[11px] text-on-surface-variant">
-                Quota IA :{' '}
+                {tr('الحصة اليومية :', 'Quota IA :', 'Daily AI Quota:')}{' '}
                 <strong className="font-code-formula tabular-nums text-primary">
-                  {overview.entitlements.aiDailyLimit}/jour
+                  {overview.entitlements.aiDailyLimit}/{tr('يوم', 'jour', 'day')}
                 </strong>
               </span>
               <span className="px-2.5 py-1 rounded-lg bg-secondary-container text-on-secondary-container font-code-formula tabular-nums text-xs font-bold">
-                {overview.creditsDzd.toLocaleString('fr-FR')} DZD
+                {overview.creditsDzd.toLocaleString('en-US')} DZD
               </span>
             </div>
           )}
@@ -397,17 +484,29 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
           <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-xs flex items-start gap-2.5">
             <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
             <div className="flex flex-col gap-0.5">
-              <span className="font-bold">Passerelle de paiement externe non configurée</span>
+              <span className="font-bold">
+                {tr(
+                  'بوابة الدفع الإلكتروني غير مفعلة حالياً',
+                  'Passerelle de paiement externe non configurée',
+                  'External payment gateway not configured'
+                )}
+              </span>
               <span className="text-amber-900/90 leading-relaxed">
-                Les paiements externes (Edahabia, CIB, BaridiMob) sont enregistrés en statut{' '}
-                <strong>PENDING</strong> sans activer d’avantages payants ni créditer le portefeuille tant qu’un prestataire vérifié ne confirme pas le règlement. Votre solde portefeuille déjà réglé reste utilisable immédiatement.
+                {tr(
+                  'طلبات الدفع الخارجي (الذهبية، CIB، بريدي موب) تُسجل بحالة PENDING دون تفعيل المزايا المدفوعة حتى تأكيد المزود الموثق. يمكنك استخدام رصيد المحفظة المتاح مباشرة.',
+                  'Les paiements externes (Edahabia, CIB, BaridiMob) sont enregistrés en statut PENDING sans activer d’avantages payants tant qu’un prestataire vérifié ne confirme pas le règlement. Votre solde portefeuille déjà réglé reste utilisable immédiatement.',
+                  'External payments (Edahabia, CIB, BaridiMob) are logged as PENDING until verified by the provider. Existing settled DZD wallet balance remains usable immediately.'
+                )}
               </span>
             </div>
           </div>
         )}
 
         {error && (
-          <div className="p-3.5 rounded-xl bg-error-container text-on-error-container text-xs font-medium flex items-center gap-2">
+          <div
+            role="alert"
+            className="p-3.5 rounded-xl bg-error-container text-on-error-container text-xs font-medium flex items-center gap-2"
+          >
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{error}</span>
           </div>
@@ -420,14 +519,20 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
               <span>{pendingNotice.message}</span>
             </div>
             {isSafeExternalCheckoutUrl(pendingNotice.checkoutUrl) && (
-              <div className="pl-6">
+              <div className="ps-6">
                 <a
                   href={pendingNotice.checkoutUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary-container text-on-primary text-xs font-bold hover:bg-primary"
                 >
-                  <span>Finaliser sur le prestataire sécurisé</span>
+                  <span>
+                    {tr(
+                      'إتمام الدفع عبر البوابة الآمنة',
+                      'Finaliser sur le prestataire sécurisé',
+                      'Complete payment on secure provider'
+                    )}
+                  </span>
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
               </div>
@@ -445,7 +550,9 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
         {loading && !overview ? (
           <div className="py-12 flex items-center justify-center gap-2 text-xs text-on-surface-variant">
             <Loader2 className="w-5 h-5 animate-spin text-primary" />
-            <span>Chargement des offres FAHAMNI...</span>
+            <span>
+              {tr('جاري تحميل عروض فهمني...', 'Chargement des offres FAHAMNI...', 'Loading FAHAMNI plans...')}
+            </span>
           </div>
         ) : overview && mode === 'plans' ? (
           <div className="flex flex-col gap-5">
@@ -461,7 +568,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                       : 'text-on-surface-variant'
                   }`}
                 >
-                  Mensuel
+                  {tr('شهري', 'Mensuel', 'Monthly')}
                 </button>
                 <button
                   type="button"
@@ -472,7 +579,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                       : 'text-on-surface-variant'
                   }`}
                 >
-                  <span>Annuel</span>
+                  <span>{tr('سنوي', 'Annuel', 'Yearly')}</span>
                   <span className="px-1.5 py-0.5 rounded bg-secondary-fixed text-on-secondary-fixed text-[10px]">
                     -20%
                   </span>
@@ -481,14 +588,14 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs text-on-surface-variant font-semibold">
-                  Mode de règlement :
+                  {tr('طريقة الدفع :', 'Mode de règlement :', 'Payment method:')}
                 </span>
                 {(
                   [
-                    { id: 'EDAHABIA', label: 'Edahabia' },
+                    { id: 'EDAHABIA', label: tr('الذهبية', 'Edahabia', 'Edahabia') },
                     { id: 'CIB', label: 'CIB' },
                     { id: 'BARIDIMOB', label: 'BaridiMob' },
-                    { id: 'WALLET_DZD', label: 'Portefeuille DZD' },
+                    { id: 'WALLET_DZD', label: tr('المحفظة DZD', 'Portefeuille DZD', 'DZD Wallet') },
                   ] as const
                 ).map((pm) => (
                   <button
@@ -516,6 +623,8 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                 const isBusy = submitting === plan.tier;
                 const isWalletPayment = price > 0 && paymentMethod === 'WALLET_DZD';
                 const insufficientWallet = isWalletPayment && overview.creditsDzd < price;
+                const cycleMatch =
+                  isCurrent && overview.activeSubscription.billingCycle === billingCycle;
 
                 return (
                   <div
@@ -531,11 +640,11 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                         <span className="text-sm font-extrabold text-on-surface">{plan.name}</span>
                         {isCurrent ? (
                           <span className="px-2 py-0.5 rounded bg-secondary-container text-on-secondary-container text-[10px] font-bold">
-                            Actif
+                            {tr('نشط', 'Actif', 'Active')}
                           </span>
                         ) : plan.recommended ? (
                           <span className="px-2 py-0.5 rounded bg-primary-fixed text-primary text-[10px] font-bold">
-                            Recommandé
+                            {tr('موصى به', 'Recommandé', 'Recommended')}
                           </span>
                         ) : null}
                       </div>
@@ -544,10 +653,13 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                       </span>
                       <div className="flex items-baseline gap-1.5">
                         <span className="font-code-formula tabular-nums text-2xl font-extrabold text-on-surface">
-                          {price.toLocaleString('fr-FR')}
+                          {price.toLocaleString('en-US')}
                         </span>
                         <span className="text-xs text-on-surface-variant font-semibold">
-                          DZD / {billingCycle === 'YEARLY' ? 'an' : 'mois'}
+                          DZD /{' '}
+                          {billingCycle === 'YEARLY'
+                            ? tr('سنة', 'an', 'yr')
+                            : tr('شهر', 'mois', 'mo')}
                         </span>
                       </div>
                       <p className="text-[11px] text-on-surface-variant leading-relaxed">
@@ -569,14 +681,10 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 
                     <button
                       type="button"
-                      disabled={
-                        Boolean(submitting) ||
-                        insufficientWallet ||
-                        (isCurrent && overview.activeSubscription.billingCycle === billingCycle)
-                      }
+                      disabled={Boolean(submitting) || insufficientWallet || cycleMatch}
                       onClick={() => void handleActivatePlan(plan.tier)}
                       className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-55 ${
-                        isCurrent && overview.activeSubscription.billingCycle === billingCycle
+                        cycleMatch
                           ? 'bg-secondary-container text-on-secondary-container'
                           : plan.recommended
                             ? 'bg-primary-container text-on-primary hover:bg-primary shadow-sm'
@@ -585,15 +693,23 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                     >
                       {isBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                       <span>
-                        {isCurrent && overview.activeSubscription.billingCycle === billingCycle
-                          ? 'Forfait Actuel'
+                        {cycleMatch
+                          ? tr('الباقة الحالية', 'Forfait Actuel', 'Current Plan')
                           : price === 0
-                            ? 'Passer au Gratuit'
+                            ? tr('التحويل للمجاني', 'Passer au Gratuit', 'Switch to Free')
                             : insufficientWallet
-                              ? 'Solde portefeuille insuffisant'
+                              ? tr('رصيد المحفظة غير كافٍ', 'Solde portefeuille insuffisant', 'Insufficient wallet balance')
                               : isWalletPayment
-                                ? `Payer par Portefeuille (${price.toLocaleString('fr-FR')} DZD)`
-                                : `Initier paiement (${price.toLocaleString('fr-FR')} DZD)`}
+                                ? tr(
+                                    `ادفع بالمحفظة (${price.toLocaleString('en-US')} DZD)`,
+                                    `Payer par Portefeuille (${price.toLocaleString('fr-FR')} DZD)`,
+                                    `Pay with Wallet (${price.toLocaleString('en-US')} DZD)`
+                                  )
+                                : tr(
+                                    `بدء الدفع (${price.toLocaleString('en-US')} DZD)`,
+                                    `Initier paiement (${price.toLocaleString('fr-FR')} DZD)`,
+                                    `Start Payment (${price.toLocaleString('en-US')} DZD)`
+                                  )}
                       </span>
                     </button>
                   </div>
@@ -605,10 +721,18 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
           <div className="p-5 rounded-2xl bg-surface-container-low flex flex-col gap-5">
             <div>
               <h3 className="text-sm font-bold text-on-surface">
-                Initier une Recharge du Portefeuille Académique (DZD)
+                {tr(
+                  'شحن المحفظة الدراسية (DZD)',
+                  'Initier une Recharge du Portefeuille Académique (DZD)',
+                  'Top Up Academic DZD Wallet'
+                )}
               </h3>
               <p className="text-xs text-on-surface-variant mt-0.5">
-                Crée une demande de recharge sécurisée en Dinars Algériens. Votre solde est crédité uniquement après confirmation vérifiée du prestataire de paiement.
+                {tr(
+                  'يُنشئ طلباً آمناً لشحن رصيدك بالدينار الجزائري، ويُضاف الرصيد بعد التأكيد الموثق من مزود الدفع.',
+                  'Crée une demande de recharge sécurisée en Dinars Algériens. Votre solde est crédité uniquement après confirmation vérifiée du prestataire de paiement.',
+                  'Creates a secure DZD top-up request. Balance is credited once verified by the payment provider.'
+                )}
               </p>
             </div>
 
@@ -625,7 +749,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                   }`}
                 >
                   <span className="font-code-formula tabular-nums text-lg font-extrabold block">
-                    +{amt.toLocaleString('fr-FR')}
+                    +{amt.toLocaleString('en-US')}
                   </span>
                   <span className="text-[11px] opacity-85">DZD</span>
                 </button>
@@ -658,7 +782,13 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                 className="px-5 py-2.5 rounded-xl bg-secondary text-on-secondary hover:bg-secondary/90 text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-55 whitespace-nowrap"
               >
                 {submitting === 'TOPUP' && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>Initier la recharge (+{selectedTopUp.toLocaleString('fr-FR')} DZD)</span>
+                <span>
+                  {tr(
+                    `بدء الشحن (+${selectedTopUp.toLocaleString('en-US')} DZD)`,
+                    `Initier la recharge (+${selectedTopUp.toLocaleString('fr-FR')} DZD)`,
+                    `Start Top-Up (+${selectedTopUp.toLocaleString('en-US')} DZD)`
+                  )}
+                </span>
               </button>
             </div>
           </div>
@@ -666,23 +796,31 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
           <div className="flex flex-col gap-5">
             <div className="flex flex-col gap-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-on-surface-variant">
-                Transactions &amp; Demandes de Paiement
+                {tr(
+                  'المعاملات وطلبات الدفع',
+                  'Transactions & Demandes de Paiement',
+                  'Transactions & Payment Requests'
+                )}
               </h3>
               {overview.payments.length === 0 ? (
                 <div className="p-6 rounded-2xl bg-surface-container-low text-center text-xs text-on-surface-variant">
-                  Aucune transaction enregistrée pour le moment.
+                  {tr(
+                    'لا توجد معاملات مسجلة حالياً.',
+                    'Aucune transaction enregistrée pour le moment.',
+                    'No transactions recorded yet.'
+                  )}
                 </div>
               ) : (
                 <div className="overflow-x-auto rounded-2xl border border-surface-container">
-                  <table className="w-full text-left text-xs">
+                  <table className="w-full text-start text-xs">
                     <thead className="bg-surface-container-low text-on-surface-variant">
                       <tr>
-                        <th className="p-3 font-bold">Référence</th>
-                        <th className="p-3 font-bold">Type</th>
-                        <th className="p-3 font-bold">Méthode</th>
-                        <th className="p-3 font-bold">Montant</th>
-                        <th className="p-3 font-bold">Statut</th>
-                        <th className="p-3 font-bold text-right">Action / Date</th>
+                        <th className="p-3 font-bold text-start">{tr('المرجع', 'Référence', 'Reference')}</th>
+                        <th className="p-3 font-bold text-start">{tr('النوع', 'Type', 'Type')}</th>
+                        <th className="p-3 font-bold text-start">{tr('الوسيلة', 'Méthode', 'Method')}</th>
+                        <th className="p-3 font-bold text-start">{tr('المبلغ', 'Montant', 'Amount')}</th>
+                        <th className="p-3 font-bold text-start">{tr('الحالة', 'Statut', 'Status')}</th>
+                        <th className="p-3 font-bold text-end">{tr('إجراء / تاريخ', 'Action / Date', 'Action / Date')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-surface-container">
@@ -693,17 +831,17 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                           </td>
                           <td className="p-3 text-on-surface-variant">
                             {p.paymentPurpose === 'WALLET_TOPUP'
-                              ? 'Recharge Portefeuille'
-                              : `Abonnement${p.intendedPlanTier ? ` (${p.intendedPlanTier})` : ''}`}
+                              ? tr('شحن المحفظة', 'Recharge Portefeuille', 'Wallet Top-Up')
+                              : `${tr('اشتراك', 'Abonnement', 'Subscription')}${p.intendedPlanTier ? ` (${p.intendedPlanTier})` : ''}`}
                           </td>
                           <td className="p-3 text-on-surface-variant font-semibold">
                             {p.provider}
                           </td>
                           <td className="p-3 font-code-formula tabular-nums font-bold text-primary">
-                            {p.amountDzd.toLocaleString('fr-FR')} {p.currency}
+                            {p.amountDzd.toLocaleString('en-US')} {p.currency}
                           </td>
                           <td className="p-3">{renderStatusBadge(p.status)}</td>
-                          <td className="p-3 text-right text-on-surface-variant">
+                          <td className="p-3 text-end text-on-surface-variant">
                             <div className="inline-flex items-center gap-2 justify-end">
                               {p.status === 'PENDING' && (
                                 <button
@@ -712,16 +850,12 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                                   onClick={() => void handleCancelPending(p.referenceCode)}
                                   className="px-2 py-1 rounded-md bg-error-container text-on-error-container text-[11px] font-bold hover:opacity-90 cursor-pointer disabled:opacity-50"
                                 >
-                                  {cancellingRef === p.referenceCode ? 'Annulation...' : 'Annuler'}
+                                  {cancellingRef === p.referenceCode
+                                    ? tr('إلغاء...', 'Annulation...', 'Cancelling...')
+                                    : tr('إلغاء', 'Annuler', 'Cancel')}
                                 </button>
                               )}
-                              <span>
-                                {new Date(p.createdAt).toLocaleDateString('fr-FR', {
-                                  day: '2-digit',
-                                  month: 'short',
-                                  year: 'numeric',
-                                })}
-                              </span>
+                              <span>{formatLocalizedDate(p.createdAt, uiLang)}</span>
                             </div>
                           </td>
                         </tr>
@@ -735,17 +869,21 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
             {overview.walletLedger && overview.walletLedger.length > 0 && (
               <div className="flex flex-col gap-2">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-on-surface-variant">
-                  Grand Livre du Portefeuille (Écritures Vérifiées)
+                  {tr(
+                    'سجل حركات المحفظة الموثق',
+                    'Grand Livre du Portefeuille (Écritures Vérifiées)',
+                    'Verified Wallet Ledger'
+                  )}
                 </h3>
                 <div className="overflow-x-auto rounded-2xl border border-surface-container">
-                  <table className="w-full text-left text-xs">
+                  <table className="w-full text-start text-xs">
                     <thead className="bg-surface-container-low text-on-surface-variant">
                       <tr>
-                        <th className="p-3 font-bold">Référence</th>
-                        <th className="p-3 font-bold">Opération</th>
-                        <th className="p-3 font-bold text-right">Variation</th>
-                        <th className="p-3 font-bold text-right">Solde Après</th>
-                        <th className="p-3 font-bold text-right">Date</th>
+                        <th className="p-3 font-bold text-start">{tr('المرجع', 'Référence', 'Reference')}</th>
+                        <th className="p-3 font-bold text-start">{tr('العملية', 'Opération', 'Operation')}</th>
+                        <th className="p-3 font-bold text-end">{tr('التغيير', 'Variation', 'Delta')}</th>
+                        <th className="p-3 font-bold text-end">{tr('الرصيد بعد', 'Solde Après', 'Balance After')}</th>
+                        <th className="p-3 font-bold text-end">{tr('التاريخ', 'Date', 'Date')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-surface-container">
@@ -756,18 +894,18 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                           </td>
                           <td className="p-3 text-on-surface-variant">{entry.entryType}</td>
                           <td
-                            className={`p-3 font-code-formula tabular-nums font-bold text-right ${
+                            className={`p-3 font-code-formula tabular-nums font-bold text-end ${
                               entry.deltaDzd > 0 ? 'text-secondary' : 'text-error'
                             }`}
                           >
                             {entry.deltaDzd > 0 ? '+' : ''}
-                            {entry.deltaDzd.toLocaleString('fr-FR')} {entry.currency}
+                            {entry.deltaDzd.toLocaleString('en-US')} {entry.currency}
                           </td>
-                          <td className="p-3 font-code-formula tabular-nums font-bold text-right text-on-surface">
-                            {entry.balanceAfterDzd.toLocaleString('fr-FR')} {entry.currency}
+                          <td className="p-3 font-code-formula tabular-nums font-bold text-end text-on-surface">
+                            {entry.balanceAfterDzd.toLocaleString('en-US')} {entry.currency}
                           </td>
-                          <td className="p-3 text-right text-on-surface-variant">
-                            {new Date(entry.createdAt).toLocaleDateString('fr-FR')}
+                          <td className="p-3 text-end text-on-surface-variant">
+                            {formatLocalizedDate(entry.createdAt, uiLang)}
                           </td>
                         </tr>
                       ))}

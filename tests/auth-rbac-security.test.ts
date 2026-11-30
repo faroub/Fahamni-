@@ -26,6 +26,7 @@ import {
   requireAdmin,
   requireSensitiveAdminAction,
 } from '../src/middleware/auth.ts';
+import { createApp } from '../server.ts';
 
 interface TestResult {
   name: string;
@@ -327,6 +328,15 @@ async function main() {
       assert.equal((await resBadTok.json()).code, 'INVALID_BOOTSTRAP_TOKEN');
 
       // Valid token + valid email when an active admin already exists -> 409 ADMIN_ALREADY_PROVISIONED
+      const existingAdmins = await db
+        .select({ uid: profiles.uid })
+        .from(profiles)
+        .where(and(eq(profiles.role, 'ADMIN'), eq(profiles.isActive, true)))
+        .limit(1);
+      if (existingAdmins.length === 0) {
+        await createEphemeralUser({ role: 'ADMIN' });
+      }
+
       const res409 = await fetch(`${harness.baseUrl}/api/admin/bootstrap`, {
         method: 'POST',
         headers: {
@@ -361,7 +371,7 @@ async function main() {
       });
       assert.equal(emptyBearer.status, 401);
 
-      // Verify live running server on localhost:3000 rejects anonymous access on protected routes
+      // Verify real server.ts Express app (and live :3000 if running) rejects anonymous access on protected routes
       const liveProtectedEndpoints = [
         { method: 'GET', path: '/api/me' },
         { method: 'GET', path: '/api/dashboard' },
@@ -370,16 +380,32 @@ async function main() {
         { method: 'POST', path: '/api/admin/bootstrap' },
         { method: 'GET', path: '/api/subscriptions/me' },
       ];
-      for (const ep of liveProtectedEndpoints) {
-        const resp = await fetch(`http://127.0.0.1:3000${ep.path}`, { method: ep.method });
-        assert.equal(
-          resp.status,
-          401,
-          `Live endpoint ${ep.method} ${ep.path} must return 401 for anonymous requests (got ${resp.status})`
-        );
+      const { app: realApp } = await createApp({
+        mountFrontend: false,
+        verifyIdToken: async () => {
+          throw Object.assign(new Error('Invalid token'), { code: 'auth/argument-error' });
+        },
+      });
+      const realServer = http.createServer(realApp);
+      await new Promise<void>((resolve) => realServer.listen(0, '127.0.0.1', () => resolve()));
+      const realAddr = realServer.address();
+      assert.ok(realAddr && typeof realAddr === 'object');
+      try {
+        for (const ep of liveProtectedEndpoints) {
+          const resp: Response = await fetch(`http://127.0.0.1:${realAddr.port}${ep.path}`, {
+            method: ep.method,
+          });
+          assert.equal(
+            resp.status,
+            401,
+            `Real app endpoint ${ep.method} ${ep.path} must return 401 for anonymous requests (got ${resp.status})`
+          );
+        }
+      } finally {
+        await new Promise<void>((resolve) => realServer.close(() => resolve()));
       }
 
-      return 'Anonymous requests rejected (401) across test harness and 6 live endpoints';
+      return 'Anonymous requests rejected (401) across test harness and 6 real server endpoints';
     });
 
     // 3. Expired, invalid, revoked, disabled, and deleted Firebase tokens

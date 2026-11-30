@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Camera,
   CheckCircle2,
@@ -45,6 +45,23 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
   const [reportLang, setReportLang] = useState<'ar_fr' | 'fr' | 'ar'>('ar_fr');
   const [showGuide, setShowGuide] = useState(false);
 
+  useEffect(() => {
+    if (!open) return;
+    const matched =
+      SUBJECT_OPTIONS.find((s) => s.name.toLowerCase().includes(initialSubject.toLowerCase())) ??
+      SUBJECT_OPTIONS[0];
+    setSelectedSubject(matched);
+  }, [open, initialSubject]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   const filteredWilayas = useMemo(() => {
     const q = wilayaSearch.trim().toLowerCase();
     if (!q) return WILAYA_CENTERS;
@@ -59,8 +76,19 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 bg-on-surface/45 backdrop-blur-md z-50 flex items-center justify-center p-4 lg:p-8 overflow-y-auto">
-      <div className="w-full max-w-5xl bg-surface-container-lowest rounded-3xl shadow-2xl flex flex-col overflow-hidden my-auto">
+    <div
+      role="presentation"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 bg-on-surface/45 backdrop-blur-md z-50 flex items-center justify-center p-4 lg:p-8 overflow-y-auto"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="wilaya-simulator-title"
+        className="w-full max-w-5xl bg-surface-container-lowest rounded-3xl shadow-2xl flex flex-col overflow-hidden my-auto"
+      >
         {/* Header */}
         <div className="px-6 sm:px-8 pt-6 pb-5 bg-gradient-to-r from-surface-container-lowest via-surface-container-low to-surface-container-lowest flex flex-col gap-4 border-b border-surface-container">
           <div className="flex items-start justify-between gap-4">
@@ -77,7 +105,10 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
                   محاكاة رسمية 100%
                 </span>
               </div>
-              <h2 className="text-xl sm:text-2xl font-bold text-on-surface tracking-tight flex flex-wrap items-center gap-2">
+              <h2
+                id="wilaya-simulator-title"
+                className="text-xl sm:text-2xl font-bold text-on-surface tracking-tight flex flex-wrap items-center gap-2"
+              >
                 <span>Simulateur BAC Blanc par Wilaya</span>
                 <span className="text-outline-variant font-normal">/</span>
                 <span className="text-primary text-lg sm:text-xl font-semibold font-arabic" dir="rtl">
@@ -93,6 +124,8 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
               <button
                 type="button"
                 onClick={() => setShowGuide((g) => !g)}
+                aria-label="Guide Méthodologique ONEC"
+                aria-expanded={showGuide}
                 title="Guide Méthodologique ONEC"
                 className="p-2 rounded-xl text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors cursor-pointer"
               >
@@ -101,6 +134,7 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
+                aria-label="Fermer la fenêtre du simulateur"
                 title="Fermer la fenêtre"
                 className="p-2 rounded-xl text-on-surface-variant hover:bg-error-container hover:text-error transition-colors cursor-pointer"
               >
@@ -165,13 +199,14 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
                 </h3>
               </div>
               <div className="relative w-full sm:w-64">
-                <Search className="w-3.5 h-3.5 text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-on-surface-variant absolute start-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
+                  aria-label="Filtrer par wilaya ou lycée"
                   value={wilayaSearch}
                   onChange={(e) => setWilayaSearch(e.target.value)}
                   placeholder="Filtrer par wilaya ou lycée..."
-                  className="w-full h-9 pl-8 pr-3 rounded-lg bg-surface-container-low text-xs focus:outline-none focus:ring-2 focus:ring-primary/20"
+                  className="w-full h-9 ps-8 pe-3 rounded-lg bg-surface-container-low text-xs focus:outline-none focus:ring-2 focus:ring-primary/20"
                 />
               </div>
             </div>
@@ -184,7 +219,7 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
                     key={w.code}
                     type="button"
                     onClick={() => setSelectedWilaya(w)}
-                    className={`p-3.5 rounded-2xl text-left flex flex-col justify-between transition-all cursor-pointer ${
+                    className={`p-3.5 rounded-2xl text-start flex flex-col justify-between transition-all cursor-pointer ${
                       isSel
                         ? 'bg-surface-container-high ring-2 ring-primary shadow-sm'
                         : 'bg-surface-container-low hover:bg-surface-container'
@@ -232,7 +267,7 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-3 bg-surface-container-lowest px-4 py-2 rounded-xl shrink-0 shadow-xs">
-                <div className="text-right">
+                <div className="text-end">
                   <span className="block text-[10px] uppercase text-on-surface-variant">Indice Difficulté</span>
                   <span className="font-code-formula text-xs font-bold text-tertiary">
                     {selectedWilaya.difficultyLabel}
@@ -257,7 +292,7 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
                       key={subj.name}
                       type="button"
                       onClick={() => setSelectedSubject(subj)}
-                      className={`p-3 rounded-xl flex items-center justify-between text-left transition-all cursor-pointer ${
+                      className={`p-3 rounded-xl flex items-center justify-between text-start transition-all cursor-pointer ${
                         active
                           ? 'bg-primary-fixed/60 ring-2 ring-primary text-on-surface'
                           : 'bg-surface-container-low hover:bg-surface-container text-on-surface'
@@ -288,7 +323,7 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setMode('strict')}
-                  className={`p-3.5 rounded-xl text-left transition-all cursor-pointer ${
+                  className={`p-3.5 rounded-xl text-start transition-all cursor-pointer ${
                     mode === 'strict'
                       ? 'bg-primary-container text-on-primary shadow-sm'
                       : 'bg-surface-container-low text-on-surface'
@@ -301,7 +336,7 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setMode('guided')}
-                  className={`p-3.5 rounded-xl text-left transition-all cursor-pointer ${
+                  className={`p-3.5 rounded-xl text-start transition-all cursor-pointer ${
                     mode === 'guided'
                       ? 'bg-primary-container text-on-primary shadow-sm'
                       : 'bg-surface-container-low text-on-surface'

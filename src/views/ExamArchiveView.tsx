@@ -19,7 +19,7 @@ import {
   Timer,
   Verified,
 } from 'lucide-react';
-import { apiFetch } from '../lib/api';
+import { apiFetch, parseApiJson } from '../lib/api';
 import { notifyStudyProgressUpdated } from '../lib/studyProgressEvents';
 
 interface ExamArchiveViewProps {
@@ -105,78 +105,103 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
   const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
   const [sortBy, setSortBy] = useState<'newest' | 'coeff' | 'popular'>('newest');
 
-  useEffect(() => {
-    let active = true;
-    apiFetch('/api/catalog/taxonomy')
-      .then((res) => res.json())
-      .then((json) => {
-        if (active && json.educationLevels) {
-          setTaxonomy(json as TaxonomyData);
-        }
-      })
-      .catch(() => {
-        // Taxonomy error handled alongside exam fetch
-      });
-    return () => {
-      active = false;
-    };
+  const [taxonomyError, setTaxonomyError] = useState<string | null>(null);
+
+  const loadTaxonomy = useCallback(async () => {
+    setTaxonomyError(null);
+    try {
+      const res = await apiFetch('/api/catalog/taxonomy');
+      const { data: json, errorMessage } = await parseApiJson<TaxonomyData>(
+        res,
+        'Unable to load filter catalog.'
+      );
+      if (errorMessage || !json) {
+        setTaxonomyError(errorMessage || 'Unable to load filter catalog.');
+        return;
+      }
+      if (json.educationLevels) {
+        setTaxonomy(json);
+      }
+    } catch {
+      setTaxonomyError('Unable to load filter catalog.');
+    }
   }, []);
 
-  const fetchExams = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const params = new URLSearchParams();
-      if (programFilter !== 'ALL') params.set('program', programFilter);
-      if (branchId) params.set('branchId', branchId);
-      if (subjectId) params.set('subjectId', subjectId);
-      if (yearFilter) params.set('year', yearFilter);
-      if (sessionFilter !== 'ALL') params.set('session', sessionFilter);
-      if (universityId) params.set('universityId', universityId);
-      if (facultyId) params.set('facultyId', facultyId);
-      if (departmentId) params.set('departmentId', departmentId);
-      if (specialtyQuery.trim()) params.set('specialty', specialtyQuery.trim());
-      if (semesterFilter !== 'ALL') params.set('semester', semesterFilter);
-      if (searchQuery.trim()) params.set('search', searchQuery.trim());
-      if (officialOnly) params.set('officialOnly', 'true');
-      if (favoritesOnly) params.set('favoritesOnly', 'true');
-      if (bookmarkedOnly) params.set('bookmarkedOnly', 'true');
-      params.set('sort', sortBy);
+  useEffect(() => {
+    void loadTaxonomy();
+  }, [loadTaxonomy]);
 
-      const res = await apiFetch(`/api/exams?${params.toString()}`);
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || 'Failed to load exams from database.');
+  const fetchExams = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const params = new URLSearchParams();
+        if (programFilter !== 'ALL') params.set('program', programFilter);
+        if (branchId) params.set('branchId', branchId);
+        if (subjectId) params.set('subjectId', subjectId);
+        if (yearFilter) params.set('year', yearFilter);
+        if (sessionFilter !== 'ALL') params.set('session', sessionFilter);
+        if (universityId) params.set('universityId', universityId);
+        if (facultyId) params.set('facultyId', facultyId);
+        if (departmentId) params.set('departmentId', departmentId);
+        if (specialtyQuery.trim()) params.set('specialty', specialtyQuery.trim());
+        if (semesterFilter !== 'ALL') params.set('semester', semesterFilter);
+        if (searchQuery.trim()) params.set('search', searchQuery.trim());
+        if (officialOnly) params.set('officialOnly', 'true');
+        if (favoritesOnly) params.set('favoritesOnly', 'true');
+        if (bookmarkedOnly) params.set('bookmarkedOnly', 'true');
+        params.set('sort', sortBy);
+
+        const res = await apiFetch(`/api/exams?${params.toString()}`, { signal });
+        const { data: json, errorMessage } = await parseApiJson<{ exams?: DbExamItem[] }>(
+          res,
+          'Failed to load exams from database.'
+        );
+        if (signal?.aborted) return;
+        if (errorMessage) {
+          throw new Error(errorMessage);
+        }
+        setExams(Array.isArray(json?.exams) ? json.exams : []);
+      } catch (err) {
+        if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+          return;
+        }
+        setError(err instanceof Error ? err.message : 'Unable to load exam archive.');
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
       }
-      setExams(Array.isArray(json.exams) ? (json.exams as DbExamItem[]) : []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load exam archive.');
-    } finally {
-      setLoading(false);
-    }
-  }, [
-    programFilter,
-    branchId,
-    subjectId,
-    yearFilter,
-    sessionFilter,
-    universityId,
-    facultyId,
-    departmentId,
-    specialtyQuery,
-    semesterFilter,
-    searchQuery,
-    officialOnly,
-    favoritesOnly,
-    bookmarkedOnly,
-    sortBy,
-  ]);
+    },
+    [
+      programFilter,
+      branchId,
+      subjectId,
+      yearFilter,
+      sessionFilter,
+      universityId,
+      facultyId,
+      departmentId,
+      specialtyQuery,
+      semesterFilter,
+      searchQuery,
+      officialOnly,
+      favoritesOnly,
+      bookmarkedOnly,
+      sortBy,
+    ]
+  );
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      fetchExams();
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void fetchExams(controller.signal);
     }, 150);
-    return () => clearTimeout(timer);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
   }, [fetchExams]);
 
   const filteredFaculties = useMemo(() => {
@@ -195,13 +220,16 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
     setFavPendingId(examId);
     try {
       const res = await apiFetch(`/api/exams/${examId}/favorite`, { method: 'POST' });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Unable to update favorite.');
+      const { data, errorMessage } = await parseApiJson<{ isFavorite?: boolean }>(
+        res,
+        'Unable to update favorite.'
+      );
+      if (errorMessage) {
+        throw new Error(errorMessage);
       }
       setExams((prev) =>
         prev
-          .map((item) => (item.id === examId ? { ...item, isFavorite: Boolean(data.isFavorite) } : item))
+          .map((item) => (item.id === examId ? { ...item, isFavorite: Boolean(data?.isFavorite) } : item))
           .filter((item) => (!favoritesOnly ? true : item.isFavorite))
       );
     } catch (err) {
@@ -215,11 +243,14 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
     setBookmarkPendingId(examId);
     try {
       const res = await apiFetch(`/api/exams/${examId}/bookmark`, { method: 'POST' });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Unable to update bookmark.');
+      const { data, errorMessage } = await parseApiJson<{ isBookmarked?: boolean }>(
+        res,
+        'Unable to update bookmark.'
+      );
+      if (errorMessage) {
+        throw new Error(errorMessage);
       }
-      const nextBookmarked = Boolean(data.isBookmarked);
+      const nextBookmarked = Boolean(data?.isBookmarked);
       setExams((prev) =>
         prev
           .map((item) => (item.id === examId ? { ...item, isBookmarked: nextBookmarked } : item))
@@ -415,6 +446,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               <select
                 value={universityId}
+                aria-label="Filter by university"
                 onChange={(e) => {
                   setUniversityId(e.target.value);
                   setFacultyId('');
@@ -432,6 +464,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
 
               <select
                 value={facultyId}
+                aria-label="Filter by faculty"
                 onChange={(e) => {
                   setFacultyId(e.target.value);
                   setDepartmentId('');
@@ -448,6 +481,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
 
               <select
                 value={departmentId}
+                aria-label="Filter by department"
                 onChange={(e) => setDepartmentId(e.target.value)}
                 className="h-10 px-3 rounded-xl bg-surface-container-low text-xs font-medium text-on-surface focus:outline-none"
               >
@@ -462,6 +496,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
               <input
                 type="text"
                 value={specialtyQuery}
+                aria-label="Filter by specialty"
                 onChange={(e) => setSpecialtyQuery(e.target.value)}
                 placeholder="Specialty (e.g. ISIL, Médecine)"
                 className="h-10 px-3 rounded-xl bg-surface-container-low text-xs text-on-surface placeholder:text-on-surface-variant focus:outline-none"
@@ -469,6 +504,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
 
               <select
                 value={semesterFilter}
+                aria-label="Filter by semester"
                 onChange={(e) => setSemesterFilter(e.target.value as 'ALL' | 'S1' | 'S2' | 'Annuel')}
                 className="h-10 px-3 rounded-xl bg-surface-container-low text-xs font-medium text-on-surface focus:outline-none"
               >
@@ -548,6 +584,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
 
             <select
               value={sortBy}
+              aria-label="Sort exams"
               onChange={(e) => setSortBy(e.target.value as 'newest' | 'coeff' | 'popular')}
               className="bg-surface-container-low px-3 py-1.5 rounded-lg text-xs font-bold text-on-surface focus:outline-none cursor-pointer"
             >
@@ -561,15 +598,21 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
 
       {/* Results Roster */}
       <div className="px-6 lg:px-8 pb-12">
-        {error && (
-          <div className="mb-6 p-4 rounded-2xl bg-error-container text-on-error-container text-xs font-medium flex items-center justify-between gap-3">
+        {(error || taxonomyError) && (
+          <div
+            role="alert"
+            className="mb-6 p-4 rounded-2xl bg-error-container text-on-error-container text-xs font-medium flex items-center justify-between gap-3"
+          >
             <div className="flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{error}</span>
+              <span>{error || taxonomyError}</span>
             </div>
             <button
               type="button"
-              onClick={fetchExams}
+              onClick={() => {
+                if (taxonomyError) void loadTaxonomy();
+                void fetchExams();
+              }}
               className="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface font-bold flex items-center gap-1 cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" />

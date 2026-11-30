@@ -18,33 +18,33 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        run: npm ci || bun install --frozen-lockfile
 
       - name: TypeScript typecheck
-        run: bun run lint
+        run: npm run lint
 
       - name: Build production frontend bundle
-        run: bun run build
+        run: npm run build
 
       - name: Verify no server secrets exposed in dist bundle
-        run: bun run verify:secrets
+        run: npm run verify:secrets
 
       - name: Audit dependencies (fail on critical runtime advisories)
-        run: bun audit --audit-level=critical || true
+        run: bun audit --audit-level=critical
 
-  infra-and-security-tests:
-    name: Infrastructure, Concurrency & Security Tests
+  qa-suite-and-coverage:
+    name: Unit, Integration, E2E & Frontend QA Suite
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -63,35 +63,53 @@ jobs:
     env:
       NODE_ENV: test
       PORT: "3000"
-      APP_URL: http://localhost:3000
+      APP_URL: https://fahamni.qa.test
       SQL_HOST: 127.0.0.1
       SQL_USER: fahamni_test
       SQL_PASSWORD: fahamni_test_password
+      SQL_ADMIN_USER: fahamni_test
+      SQL_ADMIN_PASSWORD: fahamni_test_password
       SQL_DB_NAME: fahamni_test
       SQL_SSL: disable
+      SCHEDULER_ENABLED: "false"
       GEMINI_API_KEY: test-gemini-key-placeholder-ci-only
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        run: npm ci || bun install --frozen-lockfile
 
-      - name: Push Drizzle PostgreSQL schema to test DB
-        run: npx drizzle-kit push --force
+      - name: Initialize isolated QA PostgreSQL schema, migrations & taxonomy
+        run: npx tsx scripts/qa-db-setup.ts
 
-      - name: Build frontend bundle for static/SPA production tests
-        run: bun run build
+      - name: Build production frontend bundle for static/SPA tests
+        run: npm run build
 
-      - name: Run infrastructure & production security suite
-        run: npx tsx tests/infra-production-security.test.ts
+      - name: Run full QA suite with c8 V8 coverage
+        run: npm run test:coverage -- --skip-db-setup
+
+      - name: Upload QA & Coverage Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fahamni-qa-coverage
+          path: coverage/
+
+  deploy-gate:
+    name: Production Deployment Gate
+    needs: [build-verify-and-audit, qa-suite-and-coverage]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm all QA and security gates passed
+        run: echo "All typecheck, secret-scan, unit, integration, E2E, and frontend QA gates passed."

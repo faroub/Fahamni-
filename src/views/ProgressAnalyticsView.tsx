@@ -19,7 +19,9 @@ import {
   Trophy,
   Verified,
 } from 'lucide-react';
-import { apiFetch } from '../lib/api';
+import { apiFetch, parseApiJson } from '../lib/api';
+import { triggerBlobDownload } from '../lib/i18n';
+import { subscribeStudyProgressUpdated } from '../lib/studyProgressEvents';
 
 interface ProgressAnalyticsViewProps {
   onNavigateToPractice: () => void;
@@ -176,11 +178,14 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
     setError(null);
     try {
       const res = await apiFetch(`/api/progress/analytics?timeframe=${encodeURIComponent(tf)}`);
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || `Erreur serveur (${res.status})`);
+      const { data, errorMessage } = await parseApiJson<ProgressAnalyticsResponse>(
+        res,
+        'Impossible de charger vos statistiques de progression.'
+      );
+      if (errorMessage || !data) {
+        throw new Error(errorMessage || `Erreur serveur (${res.status})`);
       }
-      setAnalytics(data as ProgressAnalyticsResponse);
+      setAnalytics(data);
       setSyncedAt(
         new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
       );
@@ -196,6 +201,18 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
 
   useEffect(() => {
     void loadAnalytics(timeframe);
+    const unsub = subscribeStudyProgressUpdated((detail) => {
+      if (
+        detail.source === 'exercise' ||
+        detail.source === 'mock_exam' ||
+        detail.source === 'lesson' ||
+        detail.source === 'study_session' ||
+        detail.source === 'goal_update'
+      ) {
+        void loadAnalytics(timeframe, true);
+      }
+    });
+    return unsub;
   }, [timeframe, loadAnalytics]);
 
   const handleExportReport = () => {
@@ -231,12 +248,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
     ].join('\n');
 
     const blob = new Blob([lines], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `FAHAMNI-Rapport-Progression-${timeframe}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
+    triggerBlobDownload(blob, `FAHAMNI-Rapport-Progression-${timeframe}.txt`);
   };
 
   if (loading && !analytics) {
@@ -413,7 +425,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
                   {actualStudyHours.toFixed(1)}
                 </span>
                 <span className="text-xs text-on-surface-variant">hrs</span>
-                <span className="text-[11px] font-bold text-secondary bg-secondary-container px-2 py-0.5 rounded-full ml-auto font-code-formula">
+                <span className="text-[11px] font-bold text-secondary bg-secondary-container px-2 py-0.5 rounded-full ms-auto font-code-formula">
                   {actualStudyMinutes} min
                 </span>
               </div>
@@ -528,7 +540,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
                     : '—'}
                 </span>
                 <span className="text-xs text-on-surface-variant">/ 20</span>
-                <span className="text-[10px] font-bold text-primary bg-primary-fixed px-2 py-0.5 rounded-full ml-auto">
+                <span className="text-[10px] font-bold text-primary bg-primary-fixed px-2 py-0.5 rounded-full ms-auto">
                   {summary.hasPerformanceData ? 'Pondéré Coeff' : 'En attente'}
                 </span>
               </div>
@@ -650,19 +662,19 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="w-full text-start text-xs">
                 <thead>
                   <tr className="text-on-surface-variant border-b border-surface-container">
                     <th className="py-2 font-bold">Matière</th>
                     <th className="py-2 font-bold">Coeff</th>
                     <th className="py-2 font-bold">Note</th>
-                    <th className="py-2 font-bold text-right">Statut</th>
+                    <th className="py-2 font-bold text-end">Statut</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-container">
                   {subjectPerformance.map((row) => (
                     <tr key={row.subjectId} className="hover:bg-surface-container-low/60">
-                      <td className="py-2.5 pr-2">
+                      <td className="py-2.5 pe-2">
                         <span className="font-bold text-on-surface block">{row.subjectName}</span>
                         <span className="text-[10px] text-on-surface-variant line-clamp-1">
                           {row.weakPoint}
@@ -672,7 +684,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
                       <td className="py-2.5 font-code-formula font-bold text-on-surface">
                         {row.estimatedGrade !== null ? row.estimatedGrade.toFixed(1) : '—'}
                       </td>
-                      <td className="py-2.5 text-right">
+                      <td className="py-2.5 text-end">
                         <span
                           className={`px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${
                             row.status === 'Priorité IA'
@@ -770,14 +782,14 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
                 </div>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
+                  <table className="w-full text-start text-xs">
                     <thead>
                       <tr className="text-on-surface-variant border-b border-surface-container">
                         <th className="py-2 font-bold">Matière</th>
                         <th className="py-2 font-bold">Type</th>
                         <th className="py-2 font-bold">Score</th>
                         <th className="py-2 font-bold">Durée</th>
-                        <th className="py-2 font-bold text-right">Date</th>
+                        <th className="py-2 font-bold text-end">Date</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-surface-container">
@@ -804,7 +816,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
                               {Math.max(1, Math.round(res.durationSeconds / 60))}m
                             </span>
                           </td>
-                          <td className="py-2.5 text-right text-on-surface-variant">
+                          <td className="py-2.5 text-end text-on-surface-variant">
                             {new Date(res.completedAt).toLocaleDateString('fr-FR', {
                               day: '2-digit',
                               month: 'short',
@@ -883,7 +895,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
             <button
               type="button"
               onClick={() => setShowFormulas((prev) => !prev)}
-              className="w-full flex items-center justify-between gap-3 text-left cursor-pointer"
+              className="w-full flex items-center justify-between gap-3 text-start cursor-pointer"
             >
               <div className="flex items-center gap-2.5">
                 <Info className="w-4 h-4 text-primary shrink-0" />
