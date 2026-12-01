@@ -6,28 +6,41 @@ import { db } from '../src/db/index.ts';
 import {
   aiConversations,
   aiDailyQuotaBuckets,
+  aiMessages,
   aiQuotaOverrides,
   aiUsageLedger,
   auditLogs,
+  mockExamGrades,
+  mockExamSessions,
   profiles,
   studentProfiles,
   subscriptions,
 } from '../src/db/schema.ts';
-import { appendConversationExchange, createConversation, deleteConversation } from '../src/db/tutor.ts';
+import { createMockExamSession, upsertMockExamSessionGrade } from '../src/db/practice.ts';
+import {
+  appendConversationExchange,
+  createConversation,
+  deleteConversation,
+  getConversationWithMessages,
+} from '../src/db/tutor.ts';
 import {
   AiQuotaError,
   AiQuotaExceededError,
+  AiRequestCancelledError,
   AiRequestTimeoutError,
   AiTrackedEndpoint,
+  awaitPendingAiQuotaFinalizations,
   commitAiQuotaReservation,
   executeWithAiQuota,
   getCentralizedDailyAiUsage,
   getUtcQuotaWindow,
   reclaimAllExpiredAiReservations,
+  releaseAiQuotaReservation,
   reserveAiQuota,
   resolveServerAiEntitlement,
   upsertAdminAiQuotaOverride,
 } from '../src/services/aiQuotaService.ts';
+import { GeminiConcurrencyLimiter } from '../src/services/aiSecurityService.ts';
 
 const ALL_ENDPOINTS: AiTrackedEndpoint[] = [
   '/api/tutor/solve',
@@ -75,6 +88,8 @@ async function cleanupTestUsers() {
   if (createdUids.length === 0) return;
   await db.delete(auditLogs).where(inArray(auditLogs.actorUid, createdUids));
   await db.delete(auditLogs).where(inArray(auditLogs.entityId, createdUids));
+  await db.delete(mockExamGrades).where(inArray(mockExamGrades.profileUid, createdUids));
+  await db.delete(mockExamSessions).where(inArray(mockExamSessions.profileUid, createdUids));
   await db.delete(aiQuotaOverrides).where(inArray(aiQuotaOverrides.profileUid, createdUids));
   await db.delete(aiUsageLedger).where(inArray(aiUsageLedger.profileUid, createdUids));
   await db.delete(aiDailyQuotaBuckets).where(inArray(aiDailyQuotaBuckets.profileUid, createdUids));
@@ -589,7 +604,646 @@ async function main() {
       assert.equal(nextDayUsage.resetsAtIso, '2026-12-03T00:00:00.000Z');
     });
 
-    console.log('\nALL 9 AI QUOTA SECURITY & RELIABILITY TESTS PASSED');
+    // TEST 10: Gemini responds before timeout -> persists exchange & consumes 1 quota
+    await runTest('10. Gemini responds before timeout -> persists conversation and consumes quota', async () => {
+      const uid = await createTestUser({ planTier: 'FREE' });
+      const { conversation: conv } = await createConversation(uid, {
+        title: 'Before Timeout Session',
+        subjectName: 'Mathématiques',
+      });
+      let capturedSignal: AbortSignal | null = null;
+
+      const result = await executeWithAiQuota({
+        uid,
+        endpoint: '/api/tutor/solve',
+        timeoutMs: 2_000,
+        run: async (ctx) => {
+          capturedSignal = ctx.signal;
+          await new Promise((r) => setTimeout(r, 15));
+          ctx.assertNotCancelled();
+          const saved = await ctx.runPersist((persistSignal) =>
+            appendConversationExchange(
+              {
+                uid,
+                conversationId: conv.id,
+                userText: 'Calculer la dérivée de x^2',
+                assistantContent: 'La dérivée est 2x.',
+                structuredJson: { intro: 'La dérivée est 2x.' },
+              },
+              { signal: persistSignal }
+            )
+          );
+          return { data: { savedId: saved?.assistantMessage.id ?? 0 }, tokenEstimate: 30 };
+        },
+      });
+
+      assert.ok(capturedSignal && !(capturedSignal as AbortSignal).aborted);
+      assert.ok(result.data.savedId > 0);
+      assert.equal(result.usage.consumedToday, 1);
+      assert.equal(result.usage.reservedInFlight, 0);
+
+      const details = await getConversationWithMessages(uid, conv.id);
+      assert.equal(details?.messages.length, 3, '1 welcome + 2 exchange messages');
+      assert.equal(details?.conversation.messageCount, 3);
+    });
+
+    // TEST 11 (MOST IMPORTANT): Gemini responds AFTER timeout -> zero late messages, zero late grades, exact quota, zero unhandled rejections
+    await runTest(
+      '11. Timed-out AI operation resolving later inserts ZERO late messages/grades, keeps exact quota, and emits ZERO unhandled rejections',
+      async () => {
+        const uid = await createTestUser({ planTier: 'FREE' });
+        const { conversation: conv } = await createConversation(uid, {
+          title: 'Late Resolution Guard',
+          subjectName: 'Mathématiques',
+        });
+        const session = await createMockExamSession({
+          uid,
+          subjectName: 'Mathématiques',
+          sujetNumber: 1,
+          wilayaLabel: 'Alger',
+          plannedDurationSeconds: 10_800,
+        });
+
+        const unhandledRejections: unknown[] = [];
+        const onUnhandled = (reason: unknown) => {
+          unhandledRejections.push(reason);
+        };
+        process.on('unhandledRejection', onUnhandled);
+
+        let resolveLateTutorGemini!: (val: { text: string }) => void;
+        let resolveLateExamGemini!: (val: { score: number; feedback: string }) => void;
+        let tutorSignalRef: AbortSignal | null = null;
+        let examSignalRef: AbortSignal | null = null;
+        let tutorPersistAttempted = false;
+        let examPersistAttempted = false;
+
+        try {
+          // 11a. Tutor operation times out, THEN underlying Gemini promise resolves with a valid response
+          await assert.rejects(
+            () =>
+              executeWithAiQuota({
+                uid,
+                endpoint: '/api/tutor/solve',
+                timeoutMs: 40,
+                run: async (ctx) => {
+                  tutorSignalRef = ctx.signal;
+                  const geminiResult = await new Promise<{ text: string }>((resolve) => {
+                    resolveLateTutorGemini = resolve;
+                  });
+                  // Even if a provider ignores abortSignal and resolves late, runPersist & assertNotCancelled MUST block DB writes
+                  ctx.assertNotCancelled();
+                  const saved = await ctx.runPersist(async (persistSignal) => {
+                    tutorPersistAttempted = true;
+                    return appendConversationExchange(
+                      {
+                        uid,
+                        conversationId: conv.id,
+                        userText: 'Late user message that must never persist',
+                        assistantContent: geminiResult.text,
+                        structuredJson: { intro: geminiResult.text },
+                      },
+                      { signal: persistSignal }
+                    );
+                  });
+                  return { data: saved, tokenEstimate: 50 };
+                },
+              }),
+            (err: unknown) => err instanceof AiRequestTimeoutError && err.statusCode === 504
+          );
+
+          // 11b. Exam grading operation times out, THEN underlying Gemini promise resolves with a valid grade
+          await assert.rejects(
+            () =>
+              executeWithAiQuota({
+                uid,
+                endpoint: '/api/exam/grade',
+                timeoutMs: 40,
+                run: async (ctx) => {
+                  examSignalRef = ctx.signal;
+                  const lateGrade = await new Promise<{ score: number; feedback: string }>((resolve) => {
+                    resolveLateExamGemini = resolve;
+                  });
+                  // Deliberately skip assertNotCancelled and go straight to runPersist to prove runPersist alone blocks late writes
+                  await ctx.runPersist(async (persistSignal) => {
+                    examPersistAttempted = true;
+                    return upsertMockExamSessionGrade(
+                      {
+                        uid,
+                        sessionId: session.id,
+                        exerciseId: 's1-ex1',
+                        score: lateGrade.score,
+                        maxScore: 5,
+                        criteria: [{ label: 'Q1', awarded: 4, max: 5, comment: 'Late grade' }],
+                        feedback: lateGrade.feedback,
+                      },
+                      { signal: persistSignal }
+                    );
+                  });
+                  return { data: lateGrade, tokenEstimate: 45 };
+                },
+              }),
+            (err: unknown) => err instanceof AiRequestTimeoutError && err.statusCode === 504
+          );
+
+          assert.equal((tutorSignalRef as AbortSignal | null)?.aborted, true, 'Tutor AbortSignal must be aborted on timeout');
+          assert.equal((examSignalRef as AbortSignal | null)?.aborted, true, 'Exam AbortSignal must be aborted on timeout');
+
+          // NOW deliberately resolve BOTH underlying Gemini promises AFTER timeout
+          resolveLateTutorGemini({ text: 'Late Gemini response after timeout' });
+          resolveLateExamGemini({ score: 4, feedback: 'Late Gemini grade after timeout' });
+          await new Promise((r) => setTimeout(r, 60));
+          await awaitPendingAiQuotaFinalizations();
+
+          assert.equal(tutorPersistAttempted, false, 'Late tutor persistence callback must never execute');
+          assert.equal(examPersistAttempted, false, 'Late exam grading persistence callback must never execute');
+
+          // Verify ZERO late conversation messages were inserted (only the initial 1 welcome message exists)
+          const storedMsgs = await db
+            .select()
+            .from(aiMessages)
+            .where(eq(aiMessages.conversationId, conv.id));
+          assert.equal(storedMsgs.length, 1, 'Zero late conversation messages may be inserted after timeout');
+
+          // Verify ZERO late mock exam grading records were created
+          const storedGrades = await db
+            .select()
+            .from(mockExamGrades)
+            .where(eq(mockExamGrades.sessionId, session.id));
+          assert.equal(storedGrades.length, 0, 'Zero late mock exam grades may be inserted after timeout');
+
+          // Verify exact quota accounting & ledger states
+          const usage = await getCentralizedDailyAiUsage(uid);
+          assert.equal(usage.consumedToday, 0);
+          assert.equal(usage.reservedInFlight, 0);
+          assert.equal(usage.remaining, 15);
+
+          const ledgers = await db
+            .select()
+            .from(aiUsageLedger)
+            .where(eq(aiUsageLedger.profileUid, uid));
+          assert.equal(ledgers.length, 2);
+          assert.ok(ledgers.every((l) => l.status === 'RELEASED'));
+
+          // Verify an already-RELEASED reservation can NEVER be committed later
+          await assert.rejects(
+            () =>
+              commitAiQuotaReservation({
+                uid,
+                reservationToken: ledgers[0].reservationToken,
+                tokenEstimate: 99,
+              }),
+            (err: unknown) => err instanceof AiQuotaError && err.code === 'RESERVATION_ALREADY_RELEASED'
+          );
+
+          assert.equal(unhandledRejections.length, 0, 'Must emit zero unhandled promise rejections');
+        } finally {
+          process.off('unhandledRejection', onUnhandled);
+        }
+      }
+    );
+
+    // TEST 12: Gemini never responds -> timeout aborts signal, releases quota & concurrency slot, zero unhandled rejections
+    await runTest('12. Gemini never responds -> timeout releases quota and concurrency limiter slot cleanly', async () => {
+      const uid = await createTestUser({ planTier: 'FREE' });
+      const limiter = new GeminiConcurrencyLimiter({ maxGlobal: 2, maxPerUser: 1 });
+      let receivedSignal: AbortSignal | null = null;
+
+      await assert.rejects(
+        () =>
+          executeWithAiQuota({
+            uid,
+            endpoint: '/api/practice/hint',
+            timeoutMs: 40,
+            run: async (ctx) =>
+              limiter.run(
+                uid,
+                async () => {
+                  receivedSignal = ctx.signal;
+                  // Promise that genuinely never settles
+                  return new Promise<never>(() => {});
+                },
+                ctx.signal
+              ),
+          }),
+        (err: unknown) => err instanceof AiRequestTimeoutError
+      );
+
+      assert.equal((receivedSignal as AbortSignal | null)?.aborted, true);
+      assert.equal(limiter.getSnapshot().activeGlobal, 0, 'Concurrency limiter slot must be released when signal aborts');
+      const usage = await getCentralizedDailyAiUsage(uid);
+      assert.equal(usage.consumedToday, 0);
+      assert.equal(usage.reservedInFlight, 0);
+    });
+
+    // TEST 13: Database persistence fails after Gemini succeeds -> rollback & quota released
+    await runTest('13. Database persistence failure after Gemini succeeds rolls back DB and releases quota', async () => {
+      const uid = await createTestUser({ planTier: 'FREE' });
+      const { conversation: conv } = await createConversation(uid, {
+        title: 'DB Fail After Gemini',
+        subjectName: 'Physique',
+      });
+
+      await assert.rejects(
+        () =>
+          executeWithAiQuota({
+            uid,
+            endpoint: '/api/tutor/solve',
+            timeoutMs: 2_000,
+            run: async (ctx) => {
+              await ctx.runPersist((persistSignal) =>
+                appendConversationExchange(
+                  {
+                    uid,
+                    conversationId: conv.id,
+                    userText: 'Explain Newton 2nd law',
+                    assistantContent: 'F = ma',
+                    structuredJson: { intro: 'F = ma' },
+                  },
+                  {
+                    signal: persistSignal,
+                    beforeCommitHook: async () => {
+                      throw new Error('SIMULATED_PG_COMMIT_FAILURE');
+                    },
+                  }
+                )
+              );
+              return { data: { ok: true }, tokenEstimate: 20 };
+            },
+          }),
+        /Unable to save AI conversation messages/
+      );
+
+      const msgs = await db.select().from(aiMessages).where(eq(aiMessages.conversationId, conv.id));
+      assert.equal(msgs.length, 1, 'Failed persistence transaction must roll back all inserted messages (only welcome remains)');
+      const usage = await getCentralizedDailyAiUsage(uid);
+      assert.equal(usage.consumedToday, 0);
+      assert.equal(usage.reservedInFlight, 0);
+    });
+
+    // TEST 14: Database persistence delayed beyond timeout (abortable rollback + non-cancellable commit consistency)
+    await runTest('14. Database persistence delayed beyond timeout maintains strict DB and quota consistency', async () => {
+      const uid = await createTestUser({ planTier: 'FREE' });
+      const { conversation: conv } = await createConversation(uid, {
+        title: 'Delayed Persistence Session',
+        subjectName: 'Mathématiques',
+      });
+
+      // 14a. Signal-aware DB transaction delayed beyond timeout: reservation is HELD until rollback, then RELEASED
+      let releaseSlowDbHook!: () => void;
+      let hookEnteredResolve!: () => void;
+      const hookEntered = new Promise<void>((r) => {
+        hookEnteredResolve = r;
+      });
+
+      const execPromiseA = executeWithAiQuota({
+        uid,
+        endpoint: '/api/tutor/solve',
+        timeoutMs: 50,
+        run: async (ctx) => {
+          const saved = await ctx.runPersist((persistSignal) =>
+            appendConversationExchange(
+              {
+                uid,
+                conversationId: conv.id,
+                userText: 'Slow DB tx that must roll back on timeout',
+                assistantContent: 'Should roll back',
+                structuredJson: { intro: 'Should roll back' },
+              },
+              {
+                signal: persistSignal,
+                beforeCommitHook: async () => {
+                  hookEnteredResolve();
+                  await new Promise<void>((resolve) => {
+                    releaseSlowDbHook = resolve;
+                  });
+                },
+              }
+            )
+          );
+          return { data: saved, tokenEstimate: 40 };
+        },
+      });
+
+      await hookEntered;
+      await assert.rejects(
+        () => execPromiseA,
+        (err: unknown) => err instanceof AiRequestTimeoutError
+      );
+
+      // While DB tx is still open, reservation MUST NOT be prematurely released
+      const midUsage = await getCentralizedDailyAiUsage(uid);
+      assert.equal(midUsage.reservedInFlight, 1, 'Reservation must remain RESERVED while in-flight DB tx is still open');
+      assert.equal(midUsage.consumedToday, 0);
+
+      // Unblock beforeCommitHook -> appendConversationExchange detects signal.aborted and rolls back tx
+      releaseSlowDbHook();
+      await awaitPendingAiQuotaFinalizations();
+
+      const msgsAfterRollback = await db
+        .select()
+        .from(aiMessages)
+        .where(eq(aiMessages.conversationId, conv.id));
+      assert.equal(msgsAfterRollback.length, 1, 'Delayed abort-aware DB tx must roll back cleanly (only welcome remains)');
+
+      const usageAfterRollback = await getCentralizedDailyAiUsage(uid);
+      assert.equal(usageAfterRollback.consumedToday, 0);
+      assert.equal(usageAfterRollback.reservedInFlight, 0);
+
+      // 14b. Non-cancellable late persistence that commits despite timeout -> quota MUST be consumed to match persisted side effect
+      let finishUnabortableWrite!: () => void;
+      let nonAbortableEnteredResolve!: () => void;
+      const nonAbortableEntered = new Promise<void>((r) => {
+        nonAbortableEnteredResolve = r;
+      });
+
+      const execPromiseB = executeWithAiQuota({
+        uid,
+        endpoint: '/api/tutor/solve',
+        timeoutMs: 50,
+        run: async (ctx) => {
+          const saved = await ctx.runPersist(async () => {
+            nonAbortableEnteredResolve();
+            await new Promise<void>((resolve) => {
+              finishUnabortableWrite = resolve;
+            });
+            // Simulates a side effect that ignored AbortSignal and committed anyway
+            return { committedAnyway: true };
+          });
+          return { data: saved, tokenEstimate: 35 };
+        },
+      });
+
+      await nonAbortableEntered;
+      await assert.rejects(
+        () => execPromiseB,
+        (err: unknown) => err instanceof AiRequestTimeoutError
+      );
+
+      const usageWhileCommitting = await getCentralizedDailyAiUsage(uid);
+      assert.equal(usageWhileCommitting.reservedInFlight, 1);
+
+      finishUnabortableWrite();
+      await awaitPendingAiQuotaFinalizations();
+
+      const usageAfterLateCommit = await getCentralizedDailyAiUsage(uid);
+      assert.equal(
+        usageAfterLateCommit.consumedToday,
+        1,
+        'If a non-cancellable persistence step commits after timeout, quota must be consumed rather than released'
+      );
+      assert.equal(usageAfterLateCommit.reservedInFlight, 0);
+    });
+
+    // TEST 15: Client disconnects during AI execution + cancellation never releases already-CONSUMED reservation
+    await runTest(
+      '15. Client disconnect cancels in-flight AI work safely and post-commit abort never releases consumed quota',
+      async () => {
+        const uid = await createTestUser({ planTier: 'FREE' });
+        const { conversation: conv } = await createConversation(uid, {
+          title: 'Client Disconnect Session',
+          subjectName: 'Sciences',
+        });
+
+        // 15a. Already-disconnected client never reserves quota
+        const preAborted = new AbortController();
+        preAborted.abort(new AiRequestCancelledError('Client disconnected before start'));
+        await assert.rejects(
+          () =>
+            executeWithAiQuota({
+              uid,
+              endpoint: '/api/tutor/solve',
+              signal: preAborted.signal,
+              run: async () => ({ data: { ok: true } }),
+            }),
+          (err: unknown) => err instanceof AiRequestCancelledError && err.statusCode === 499
+        );
+        const ledgersAfterPreAbort = await db
+          .select()
+          .from(aiUsageLedger)
+          .where(eq(aiUsageLedger.profileUid, uid));
+        assert.equal(ledgersAfterPreAbort.length, 0, 'Pre-aborted request must never insert a quota ledger row');
+
+        // 15b. Client disconnects mid-flight during Gemini call
+        const clientController = new AbortController();
+        let resolveGeminiAfterDisconnect!: (val: string) => void;
+        let runEnteredResolve!: () => void;
+        const runEntered = new Promise<void>((r) => {
+          runEnteredResolve = r;
+        });
+        let signalObserved: AbortSignal | null = null;
+
+        const inflightPromise = executeWithAiQuota({
+          uid,
+          endpoint: '/api/tutor/solve',
+          signal: clientController.signal,
+          timeoutMs: 5_000,
+          run: async (ctx) => {
+            signalObserved = ctx.signal;
+            runEnteredResolve();
+            const answer = await new Promise<string>((resolve) => {
+              resolveGeminiAfterDisconnect = resolve;
+            });
+            await ctx.runPersist((persistSignal) =>
+              appendConversationExchange(
+                {
+                  uid,
+                  conversationId: conv.id,
+                  userText: 'Disconnected prompt',
+                  assistantContent: answer,
+                  structuredJson: { intro: answer },
+                },
+                { signal: persistSignal }
+              )
+            );
+            return { data: { answer } };
+          },
+        });
+
+        await runEntered;
+        clientController.abort(new AiRequestCancelledError('Client socket closed'));
+
+        await assert.rejects(
+          () => inflightPromise,
+          (err: unknown) => err instanceof AiRequestCancelledError && err.statusCode === 499
+        );
+        assert.equal((signalObserved as AbortSignal | null)?.aborted, true);
+
+        // Late Gemini response after client disconnect cannot persist
+        resolveGeminiAfterDisconnect('Late answer after client disconnect');
+        await new Promise((r) => setTimeout(r, 40));
+
+        const msgs = await db.select().from(aiMessages).where(eq(aiMessages.conversationId, conv.id));
+        assert.equal(msgs.length, 1, 'Disconnected client must insert zero messages (only welcome remains)');
+        const usageAfterDisconnect = await getCentralizedDailyAiUsage(uid);
+        assert.equal(usageAfterDisconnect.consumedToday, 0);
+        assert.equal(usageAfterDisconnect.reservedInFlight, 0);
+
+        // 15c. Cancellation AFTER commit NEVER releases an already-CONSUMED reservation
+        const postCommitController = new AbortController();
+        const committed = await executeWithAiQuota({
+          uid,
+          endpoint: '/api/tutor/solve',
+          signal: postCommitController.signal,
+          run: async () => ({ data: { done: true }, tokenEstimate: 15 }),
+        });
+        assert.equal(committed.usage.consumedToday, 1);
+
+        postCommitController.abort(new AiRequestCancelledError('Late post-commit disconnect'));
+        await releaseAiQuotaReservation({
+          uid,
+          reservationToken: committed.reservationToken,
+          failureReason: 'Late cancel attempt after CONSUMED',
+        });
+
+        const usageAfterPostCommitAbort = await getCentralizedDailyAiUsage(uid);
+        assert.equal(
+          usageAfterPostCommitAbort.consumedToday,
+          1,
+          'An already-CONSUMED reservation must never be released by late cancellation'
+        );
+        assert.equal(usageAfterPostCommitAbort.reservedInFlight, 0);
+      }
+    );
+
+    // TEST 16: Idempotency retry after timeout + duplicate retry + concurrent race on same conversation
+    await runTest(
+      '16. Idempotency retry after timeout and two concurrent requests racing on the same conversation preserve exact messages and quota',
+      async () => {
+        const uid = await createTestUser({ planTier: 'FREE' });
+        const { conversation: conv } = await createConversation(uid, {
+          title: 'Race & Idempotency Session',
+          subjectName: 'Mathématiques',
+        });
+        const idemKey = `retry-after-timeout-${crypto.randomUUID()}`;
+
+        // 16a. First attempt times out -> releases reservation
+        await assert.rejects(
+          () =>
+            executeWithAiQuota({
+              uid,
+              endpoint: '/api/tutor/solve',
+              idempotencyKey: idemKey,
+              requestPayloadForHash: { conversationId: conv.id, prompt: 'Solve ln(x)=1' },
+              timeoutMs: 35,
+              run: async () => new Promise<never>(() => {}),
+            }),
+          (err: unknown) => err instanceof AiRequestTimeoutError
+        );
+
+        // 16b. Retry with exact same idempotency key succeeds and persists 1 exchange
+        let persistCount = 0;
+        const firstSuccess = await executeWithAiQuota({
+          uid,
+          endpoint: '/api/tutor/solve',
+          idempotencyKey: idemKey,
+          requestPayloadForHash: { conversationId: conv.id, prompt: 'Solve ln(x)=1' },
+          timeoutMs: 2_000,
+          run: async (ctx) => {
+            persistCount += 1;
+            const saved = await ctx.runPersist((persistSignal) =>
+              appendConversationExchange(
+                {
+                  uid,
+                  conversationId: conv.id,
+                  userText: 'Solve ln(x)=1',
+                  assistantContent: 'x = e',
+                  structuredJson: { intro: 'x = e' },
+                  idempotencyKey: idemKey,
+                },
+                { signal: persistSignal }
+              )
+            );
+            return {
+              data: { answer: 'x = e', assistantMessageId: saved?.assistantMessage.id ?? 0 },
+              tokenEstimate: 25,
+            };
+          },
+        });
+        assert.equal(firstSuccess.idempotentReplay, false);
+        assert.equal(firstSuccess.usage.consumedToday, 1);
+
+        // 16c. Duplicate retry with same idempotency key replays cached response without re-running or duplicating messages
+        const replay = await executeWithAiQuota<{ assistantMessageId: number }>({
+          uid,
+          endpoint: '/api/tutor/solve',
+          idempotencyKey: idemKey,
+          requestPayloadForHash: { conversationId: conv.id, prompt: 'Solve ln(x)=1' },
+          timeoutMs: 2_000,
+          run: async () => {
+            persistCount += 1;
+            throw new Error('Should not re-run on idempotent replay');
+          },
+        });
+        assert.equal(replay.idempotentReplay, true);
+        assert.equal(replay.data.assistantMessageId, firstSuccess.data.assistantMessageId);
+        assert.equal(persistCount, 1);
+
+        // 16d. Two requests race concurrently against the exact same conversation
+        const [raceA, raceB] = await Promise.all([
+          executeWithAiQuota({
+            uid,
+            endpoint: '/api/tutor/solve',
+            idempotencyKey: `race-a-${crypto.randomUUID()}`,
+            requestPayloadForHash: { conversationId: conv.id, prompt: 'Turn A' },
+            timeoutMs: 3_000,
+            run: async (ctx) => {
+              const saved = await ctx.runPersist((persistSignal) =>
+                appendConversationExchange(
+                  {
+                    uid,
+                    conversationId: conv.id,
+                    userText: 'Turn A',
+                    assistantContent: 'Answer A',
+                    structuredJson: { intro: 'Answer A' },
+                  },
+                  { signal: persistSignal }
+                )
+              );
+              return { data: { turn: 'A', count: saved?.conversation.messageCount }, tokenEstimate: 20 };
+            },
+          }),
+          executeWithAiQuota({
+            uid,
+            endpoint: '/api/tutor/solve',
+            idempotencyKey: `race-b-${crypto.randomUUID()}`,
+            requestPayloadForHash: { conversationId: conv.id, prompt: 'Turn B' },
+            timeoutMs: 3_000,
+            run: async (ctx) => {
+              const saved = await ctx.runPersist((persistSignal) =>
+                appendConversationExchange(
+                  {
+                    uid,
+                    conversationId: conv.id,
+                    userText: 'Turn B',
+                    assistantContent: 'Answer B',
+                    structuredJson: { intro: 'Answer B' },
+                  },
+                  { signal: persistSignal }
+                )
+              );
+              return { data: { turn: 'B', count: saved?.conversation.messageCount }, tokenEstimate: 20 };
+            },
+          }),
+        ]);
+
+        assert.equal(raceA.idempotentReplay, false);
+        assert.equal(raceB.idempotentReplay, false);
+
+        const finalConv = await getConversationWithMessages(uid, conv.id);
+        assert.equal(finalConv?.messages.length, 7, '1 welcome + 1 idempotent exchange + 2 racing exchanges = 7 messages');
+        assert.equal(
+          finalConv?.conversation.messageCount,
+          7,
+          'Authoritative messageCount must match actual stored message count under concurrent races'
+        );
+
+        const finalUsage = await getCentralizedDailyAiUsage(uid);
+        assert.equal(finalUsage.consumedToday, 3, '1 idempotent + 2 racing turns = 3 consumed quota units');
+        assert.equal(finalUsage.reservedInFlight, 0);
+      }
+    );
+
+    console.log('\nALL 16 AI QUOTA SECURITY & CANCELLATION INTEGRITY TESTS PASSED');
   } finally {
     await cleanupTestUsers();
   }

@@ -88,9 +88,11 @@ export async function generateStudyCompanionRecommendation(params: {
   uid: string;
   forceRefresh?: boolean;
   idempotencyKey?: string | null;
+  signal?: AbortSignal;
+  timeoutMs?: number;
   aiClient?: { models: { generateContent: (args: any) => Promise<{ text?: string }> } };
 }): Promise<StudyCompanionPayload> {
-  const { uid, forceRefresh = false, idempotencyKey, aiClient } = params;
+  const { uid, forceRefresh = false, idempotencyKey, signal, timeoutMs, aiClient } = params;
 
   const [accountRows, progressRows, attemptRows, wrongAnswerRows, catalogLessons] = await Promise.all([
     db
@@ -334,18 +336,22 @@ export async function generateStudyCompanionRecommendation(params: {
     idempotencyKey,
     requestPayloadForHash: { signature, forceRefresh },
     modelName: COMPANION_MODEL,
-    timeoutMs: GEMINI_TIMEOUT_TEXT_MS,
+    timeoutMs: timeoutMs ?? GEMINI_TIMEOUT_TEXT_MS,
+    signal,
     metadata: { forceRefresh, trackedSubjectsCount: subjectMasterySummary.length },
-    run: async () =>
-      defaultGeminiConcurrencyLimiter.run(uid, async () => {
-        const ai = aiClient ?? getGeminiClient();
-        const nonce = createPromptBoundaryNonce();
-        const wrappedTelemetry = wrapUntrustedContent(
-          'STUDENT_TELEMETRY_JSON',
-          JSON.stringify(promptPayload, null, 2),
-          nonce
-        );
-        const contents = `Analyze this Algerian student's real student_progress mastery data and past quiz performance, then recommend EXACTLY ONE specific, high-priority sub-topic to focus on next.
+    run: async (ctx) =>
+      defaultGeminiConcurrencyLimiter.run(
+        uid,
+        async () => {
+          ctx.assertNotCancelled();
+          const ai = aiClient ?? getGeminiClient();
+          const nonce = createPromptBoundaryNonce();
+          const wrappedTelemetry = wrapUntrustedContent(
+            'STUDENT_TELEMETRY_JSON',
+            JSON.stringify(promptPayload, null, 2),
+            nonce
+          );
+          const contents = `Analyze this Algerian student's real student_progress mastery data and past quiz performance, then recommend EXACTLY ONE specific, high-priority sub-topic to focus on next.
 
 ${wrappedTelemetry}
 
@@ -358,60 +364,64 @@ Instructions:
 - Provide a concise priorityBadgeLabel (e.g., "42% Mastery · Coeff 5" or "High-Yield Focus").
 - Provide a ready-to-run tutorPrompt in French/Arabic asking the AI tutor to teach this exact sub-topic with a mini BAC/BEM exercise.`;
 
-        const response = await ai.models.generateContent({
-          model: COMPANION_MODEL,
-          contents,
-          config: {
-            systemInstruction: buildHardenedSystemInstruction(
-              'You are FAHAMNI Study Companion, a diagnostic academic advisor for Algerian BAC, BEM, and University students. Output strictly valid JSON matching the schema.',
-              nonce
-            ),
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                subjectName: { type: Type.STRING },
-                arabicSubject: { type: Type.STRING },
-                subTopicTitle: { type: Type.STRING },
-                arabicSubTopic: { type: Type.STRING },
-                priorityReason: { type: Type.STRING },
-                studyActionPlan: { type: Type.STRING },
-                keyFormulaOrConcept: { type: Type.STRING },
-                estimatedMinutes: { type: Type.INTEGER },
-                priorityBadgeLabel: { type: Type.STRING },
-                tutorPrompt: { type: Type.STRING },
+          const response = await ai.models.generateContent({
+            model: COMPANION_MODEL,
+            contents,
+            config: {
+              abortSignal: ctx.signal,
+              systemInstruction: buildHardenedSystemInstruction(
+                'You are FAHAMNI Study Companion, a diagnostic academic advisor for Algerian BAC, BEM, and University students. Output strictly valid JSON matching the schema.',
+                nonce
+              ),
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  subjectName: { type: Type.STRING },
+                  arabicSubject: { type: Type.STRING },
+                  subTopicTitle: { type: Type.STRING },
+                  arabicSubTopic: { type: Type.STRING },
+                  priorityReason: { type: Type.STRING },
+                  studyActionPlan: { type: Type.STRING },
+                  keyFormulaOrConcept: { type: Type.STRING },
+                  estimatedMinutes: { type: Type.INTEGER },
+                  priorityBadgeLabel: { type: Type.STRING },
+                  tutorPrompt: { type: Type.STRING },
+                },
+                required: [
+                  'subjectName',
+                  'arabicSubject',
+                  'subTopicTitle',
+                  'arabicSubTopic',
+                  'priorityReason',
+                  'studyActionPlan',
+                  'keyFormulaOrConcept',
+                  'estimatedMinutes',
+                  'priorityBadgeLabel',
+                  'tutorPrompt',
+                ],
               },
-              required: [
-                'subjectName',
-                'arabicSubject',
-                'subTopicTitle',
-                'arabicSubTopic',
-                'priorityReason',
-                'studyActionPlan',
-                'keyFormulaOrConcept',
-                'estimatedMinutes',
-                'priorityBadgeLabel',
-                'tutorPrompt',
-              ],
             },
-          },
-        });
+          });
 
-        const validated = parseAndValidateAiJson(response.text, studyCompanionOutputSchema, {
-          endpoint: '/api/dashboard/study-companion',
-        });
+          ctx.assertNotCancelled();
+          const validated = parseAndValidateAiJson(response.text, studyCompanionOutputSchema, {
+            endpoint: '/api/dashboard/study-companion',
+          });
 
-        const recommendation: StudyCompanionRecommendation = {
-          ...validated,
-          estimatedMinutes: Math.max(10, Math.min(45, validated.estimatedMinutes)),
-        };
+          const recommendation: StudyCompanionRecommendation = {
+            ...validated,
+            estimatedMinutes: Math.max(10, Math.min(45, validated.estimatedMinutes)),
+          };
 
-        return {
-          data: recommendation,
-          tokenEstimate: Math.ceil((contents.length + (response.text?.length ?? 0)) / 4),
-        };
-      }),
+          return {
+            data: recommendation,
+            tokenEstimate: Math.ceil((contents.length + (response.text?.length ?? 0)) / 4),
+          };
+        },
+        ctx.signal
+      ),
   });
 
   const generatedAt = new Date().toISOString();
@@ -423,11 +433,13 @@ Instructions:
     usage: quotaExecution.usage,
   };
 
-  companionCache.set(uid, {
-    signature,
-    generatedAtMs: Date.now(),
-    payload,
-  });
+  if (!signal?.aborted) {
+    companionCache.set(uid, {
+      signature,
+      generatedAtMs: Date.now(),
+      payload,
+    });
+  }
 
   return payload;
 }

@@ -24,8 +24,11 @@ import {
   computeChargilyWebhookSignature,
   computeTimestampedWebhookSignature,
   createExternalCheckoutSession,
+  getPaymentProviderStatus,
+  validatePaymentGatewayConfig,
   verifyAndParsePaymentWebhook,
 } from '../src/services/paymentGateway.ts';
+import { validateStartupEnvironment } from '../src/lib/envConfig.ts';
 
 interface TestResult {
   name: string;
@@ -108,12 +111,15 @@ async function main() {
   const origPaymentSecret = process.env.PAYMENT_WEBHOOK_SECRET;
   const origChargilySecret = process.env.CHARGILY_WEBHOOK_SECRET;
   const origChargilyKey = process.env.CHARGILY_API_KEY;
+  const origChargilyMode = process.env.CHARGILY_MODE;
+  const origAppUrl = process.env.APP_URL;
 
   try {
     // Ensure clean unconfigured provider state initially
     delete process.env.PAYMENT_WEBHOOK_SECRET;
     delete process.env.CHARGILY_WEBHOOK_SECRET;
     delete process.env.CHARGILY_API_KEY;
+    delete process.env.CHARGILY_MODE;
 
     // ------------------------------------------------------------------
     // 1. Unverified payment attempts (no provider configured)
@@ -766,6 +772,7 @@ async function main() {
       createdUids.push(uid);
 
       // 9a. Outbound Chargily checkout timeout aborts hung fetch within bounded timeout
+      process.env.CHARGILY_MODE = 'test';
       process.env.CHARGILY_API_KEY = 'test_pk_chargily_key_value_123456';
       process.env.CHARGILY_WEBHOOK_SECRET = 'test_wh_chargily_secret_value_123456';
 
@@ -798,6 +805,7 @@ async function main() {
       );
 
       delete process.env.CHARGILY_API_KEY;
+      delete process.env.CHARGILY_MODE;
       const chargilySecret = process.env.CHARGILY_WEBHOOK_SECRET!;
 
       // 9b. Conflicting webhook payload on duplicate (provider, eventId) is detected & audited
@@ -931,6 +939,293 @@ async function main() {
       return 'Checkout fetch timeout (120ms), conflicting duplicate eventId payload (CONFLICTING_EVENT_PAYLOAD + audited) & stale PENDING payment expiration verified';
     });
 
+    // ------------------------------------------------------------------
+    // 10. Strict Payment Provider Configuration Hardening (fail-closed)
+    // ------------------------------------------------------------------
+    await runTest('10. Payment provider configuration validation fails closed across all modes & runtime drift', async () => {
+      const uid = await createEphemeralStudent(500);
+      createdUids.push(uid);
+
+      const baseEnv: NodeJS.ProcessEnv = {
+        NODE_ENV: 'production',
+        PORT: '3000',
+        APP_URL: 'https://fahamni.example.dz',
+        SQL_HOST: '10.0.0.5',
+        SQL_USER: 'fahamni_app',
+        SQL_PASSWORD: 'strong_production_password_1234',
+        SQL_DB_NAME: 'fahamni_prod',
+        SQL_SSL: 'require',
+        GEMINI_API_KEY: 'AIzaSyProdDummyKeyForValidationOnly123456',
+      };
+
+      let fetchCalls = 0;
+      const spyFetch = (async (url: string | URL | Request) => {
+        fetchCalls += 1;
+        const urlStr = typeof url === 'string' ? url : url instanceof URL ? url.toString() : url.url;
+        const isTest = urlStr.includes('/test/api/v2/checkouts');
+        return new Response(
+          JSON.stringify({
+            id: isTest ? 'chk_test_001' : 'chk_live_001',
+            checkout_url: isTest
+              ? 'https://pay.chargily.net/test/checkouts/chk_test_001'
+              : 'https://pay.chargily.net/checkouts/chk_live_001',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }) as typeof fetch;
+
+      // 10a. Missing CHARGILY_MODE -> rejected at startup AND never defaults to live
+      const missingModeEnv: NodeJS.ProcessEnv = {
+        ...baseEnv,
+        CHARGILY_API_KEY: 'test_sk_valid_key_1234567890',
+        CHARGILY_WEBHOOK_SECRET: 'test_wh_valid_secret_1234567890',
+      };
+      const missingModeCheck = validatePaymentGatewayConfig(missingModeEnv);
+      assert.equal(missingModeCheck.valid, false);
+      assert.equal(missingModeCheck.status.configured, false);
+      assert.equal(missingModeCheck.status.checkoutConfigured, false);
+      assert.equal(missingModeCheck.status.mode, 'unconfigured');
+      assert.ok(missingModeCheck.errors.some((e) => e.includes('CHARGILY_MODE')));
+      assert.throws(
+        () => validateStartupEnvironment(missingModeEnv, { requireDistIndex: false }),
+        /CHARGILY_MODE/
+      );
+
+      // 10b. Invalid CHARGILY_MODE (e.g., staging, LIVE, sandbox) -> rejected & never defaults to live
+      for (const badMode of ['staging', 'LIVE', 'TEST', 'sandbox', 'production', '1']) {
+        const badEnv: NodeJS.ProcessEnv = {
+          ...baseEnv,
+          CHARGILY_MODE: badMode,
+          CHARGILY_API_KEY: 'live_sk_valid_key_1234567890',
+          CHARGILY_WEBHOOK_SECRET: 'live_wh_valid_secret_1234567890',
+        };
+        const check = validatePaymentGatewayConfig(badEnv);
+        assert.equal(check.valid, false, `Mode "${badMode}" must be rejected`);
+        assert.equal(check.status.mode, 'unconfigured', `Mode "${badMode}" must never default to live`);
+        assert.equal(check.endpoint, null);
+        assert.throws(
+          () => validateStartupEnvironment(badEnv, { requireDistIndex: false }),
+          /CHARGILY_MODE/
+        );
+      }
+
+      // 10c. Test mode with valid credentials -> uses test endpoint, rejects live_ key & rejects prod checkout URL
+      const validTestEnv: NodeJS.ProcessEnv = {
+        ...baseEnv,
+        CHARGILY_MODE: 'test',
+        CHARGILY_API_KEY: 'test_sk_valid_key_1234567890',
+        CHARGILY_WEBHOOK_SECRET: 'test_wh_valid_secret_1234567890',
+      };
+      const testCheck = validatePaymentGatewayConfig(validTestEnv);
+      assert.equal(testCheck.valid, true);
+      assert.equal(testCheck.status.mode, 'test');
+      assert.equal(testCheck.status.checkoutConfigured, true);
+      assert.equal(testCheck.endpoint, 'https://pay.chargily.net/test/api/v2/checkouts');
+      validateStartupEnvironment(validTestEnv, { requireDistIndex: false });
+
+      // Test mode with live_ API key MUST fail closed
+      const testWithLiveKey = validatePaymentGatewayConfig({
+        ...validTestEnv,
+        CHARGILY_API_KEY: 'live_sk_production_secret_1234567890',
+      });
+      assert.equal(testWithLiveKey.valid, false);
+      assert.ok(testWithLiveKey.errors.some((e) => e.includes('live-prefixed CHARGILY_API_KEY')));
+
+      // Test mode receiving a production checkout_url MUST fail closed
+      process.env.CHARGILY_MODE = 'test';
+      process.env.CHARGILY_API_KEY = 'test_sk_valid_key_1234567890';
+      process.env.CHARGILY_WEBHOOK_SECRET = 'test_wh_valid_secret_1234567890';
+      process.env.APP_URL = 'https://fahamni.example.dz';
+
+      const prodUrlInTestRes = await createExternalCheckoutSession(
+        {
+          referenceCode: `FAH-TEST-URL-${crypto.randomUUID()}`,
+          profileUid: uid,
+          paymentPurpose: 'WALLET_TOPUP',
+          amountDzd: 1000,
+          paymentMethod: 'EDAHABIA',
+          description: 'Test mode prod-URL guard',
+        },
+        {
+          fetchImpl: (async () =>
+            new Response(
+              JSON.stringify({
+                id: 'chk_wrong_prod',
+                checkout_url: 'https://pay.chargily.net/checkouts/chk_wrong_prod',
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } }
+            )) as typeof fetch,
+        }
+      );
+      assert.equal(prodUrlInTestRes.checkoutUrl, null);
+      assert.ok(prodUrlInTestRes.error?.includes('non-test checkout URL'));
+
+      // Valid test checkout succeeds strictly against /test/ endpoint
+      fetchCalls = 0;
+      let calledUrl = '';
+      const goodTestRes = await createExternalCheckoutSession(
+        {
+          referenceCode: `FAH-TEST-OK-${crypto.randomUUID()}`,
+          profileUid: uid,
+          paymentPurpose: 'WALLET_TOPUP',
+          amountDzd: 1000,
+          paymentMethod: 'EDAHABIA',
+          description: 'Valid test checkout',
+        },
+        {
+          fetchImpl: (async (url: string | URL | Request, init?: RequestInit) => {
+            calledUrl = String(url);
+            return spyFetch(url, init);
+          }) as typeof fetch,
+        }
+      );
+      assert.equal(fetchCalls, 1);
+      assert.equal(calledUrl, 'https://pay.chargily.net/test/api/v2/checkouts');
+      assert.equal(goodTestRes.configured, true);
+      assert.equal(goodTestRes.checkoutId, 'chk_test_001');
+
+      // 10d. Live mode with valid credentials -> passes startup & targets live endpoint; rejects test_ key & non-HTTPS APP_URL
+      const validLiveEnv: NodeJS.ProcessEnv = {
+        ...baseEnv,
+        CHARGILY_MODE: 'live',
+        CHARGILY_API_KEY: 'live_sk_production_secret_1234567890',
+        CHARGILY_WEBHOOK_SECRET: 'live_wh_production_secret_1234567890',
+        APP_URL: 'https://fahamni.example.dz',
+      };
+      const liveCheck = validatePaymentGatewayConfig(validLiveEnv);
+      assert.equal(liveCheck.valid, true);
+      assert.equal(liveCheck.status.mode, 'live');
+      assert.equal(liveCheck.endpoint, 'https://pay.chargily.net/api/v2/checkouts');
+      validateStartupEnvironment(validLiveEnv, { requireDistIndex: false });
+
+      // Live mode with test_ key fails closed
+      const liveWithTestKey = validatePaymentGatewayConfig({
+        ...validLiveEnv,
+        CHARGILY_API_KEY: 'test_sk_not_for_live_1234567890',
+      });
+      assert.equal(liveWithTestKey.valid, false);
+      assert.ok(liveWithTestKey.errors.some((e) => e.includes('test-prefixed CHARGILY_API_KEY')));
+
+      // Live mode with non-HTTPS APP_URL fails closed
+      const liveWithHttpUrl = validatePaymentGatewayConfig({
+        ...validLiveEnv,
+        APP_URL: 'http://localhost:3000',
+      });
+      assert.equal(liveWithHttpUrl.valid, false);
+      assert.ok(liveWithHttpUrl.errors.some((e) => e.includes('APP_URL to be configured with https://')));
+
+      // 10e. Missing API key -> fails closed at startup and execution
+      const missingKeyEnv: NodeJS.ProcessEnv = {
+        ...baseEnv,
+        CHARGILY_MODE: 'test',
+        CHARGILY_WEBHOOK_SECRET: 'test_wh_valid_secret_1234567890',
+      };
+      assert.equal(validatePaymentGatewayConfig(missingKeyEnv).valid, false);
+      assert.throws(
+        () => validateStartupEnvironment(missingKeyEnv, { requireDistIndex: false }),
+        /CHARGILY_API_KEY/
+      );
+
+      // 10f. Missing webhook secret -> fails closed at startup and execution
+      const missingWebhookEnv: NodeJS.ProcessEnv = {
+        ...baseEnv,
+        CHARGILY_MODE: 'live',
+        CHARGILY_API_KEY: 'live_sk_production_secret_1234567890',
+      };
+      assert.equal(validatePaymentGatewayConfig(missingWebhookEnv).valid, false);
+      assert.throws(
+        () => validateStartupEnvironment(missingWebhookEnv, { requireDistIndex: false }),
+        /CHARGILY_WEBHOOK_SECRET/
+      );
+
+      // 10g. Webhook-only configuration (PAYMENT_WEBHOOK_SECRET only) -> checkoutConfigured is FALSE, 0 outbound calls
+      delete process.env.CHARGILY_MODE;
+      delete process.env.CHARGILY_API_KEY;
+      delete process.env.CHARGILY_WEBHOOK_SECRET;
+      process.env.PAYMENT_WEBHOOK_SECRET = 'generic_webhook_only_secret_123456';
+
+      const whOnlyStatus = getPaymentProviderStatus();
+      assert.equal(whOnlyStatus.configured, true);
+      assert.equal(whOnlyStatus.webhookConfigured, true);
+      assert.equal(whOnlyStatus.checkoutConfigured, false, 'Webhook-only mode must NEVER enable external checkout');
+      assert.equal(whOnlyStatus.providerName, 'CONFIGURED_WEBHOOK_GATEWAY');
+      assert.equal(whOnlyStatus.mode, 'unconfigured');
+
+      fetchCalls = 0;
+      const whOnlyCheckout = await createExternalCheckoutSession(
+        {
+          referenceCode: `FAH-WH-ONLY-${crypto.randomUUID()}`,
+          profileUid: uid,
+          paymentPurpose: 'WALLET_TOPUP',
+          amountDzd: 1000,
+          paymentMethod: 'EDAHABIA',
+          description: 'Webhook-only must not call external checkout',
+        },
+        { fetchImpl: spyFetch }
+      );
+      assert.equal(fetchCalls, 0, 'Webhook-only config must make 0 outbound checkout fetch calls');
+      assert.equal(whOnlyCheckout.externalProvider, 'CONFIGURED_WEBHOOK_GATEWAY');
+      assert.equal(whOnlyCheckout.checkoutId, null);
+      assert.equal(whOnlyCheckout.checkoutUrl, null);
+      delete process.env.PAYMENT_WEBHOOK_SECRET;
+
+      // 10h. Runtime configuration drift between startup initialization and payment execution fails closed
+      // Step 1: Startup passes with valid test credentials
+      validateStartupEnvironment(validTestEnv, { requireDistIndex: false });
+      process.env.CHARGILY_MODE = 'test';
+      process.env.CHARGILY_API_KEY = 'test_sk_valid_key_1234567890';
+      process.env.CHARGILY_WEBHOOK_SECRET = 'test_wh_valid_secret_1234567890';
+
+      // Step 2: Before payment execution, CHARGILY_MODE is mutated to an invalid value or deleted
+      process.env.CHARGILY_MODE = 'invalid_drift_mode';
+      fetchCalls = 0;
+      const driftInvalidRes = await createExternalCheckoutSession(
+        {
+          referenceCode: `FAH-DRIFT-1-${crypto.randomUUID()}`,
+          profileUid: uid,
+          paymentPurpose: 'SUBSCRIPTION',
+          amountDzd: 900,
+          paymentMethod: 'CIB',
+          intendedPlanTier: 'STUDENT_PRO',
+          intendedBillingCycle: 'MONTHLY',
+          description: 'Config drift invalid mode',
+        },
+        { fetchImpl: spyFetch }
+      );
+      assert.equal(fetchCalls, 0, 'Drifted invalid mode must NEVER call fetch or default to live');
+      assert.equal(driftInvalidRes.configured, false);
+      assert.equal(driftInvalidRes.checkoutUrl, null);
+      assert.ok(driftInvalidRes.error?.includes('CHARGILY_MODE'));
+
+      // Step 3: Mutated by deleting CHARGILY_MODE entirely
+      delete process.env.CHARGILY_MODE;
+      fetchCalls = 0;
+      const driftDeletedRes = await createExternalCheckoutSession(
+        {
+          referenceCode: `FAH-DRIFT-2-${crypto.randomUUID()}`,
+          profileUid: uid,
+          paymentPurpose: 'WALLET_TOPUP',
+          amountDzd: 1000,
+          paymentMethod: 'EDAHABIA',
+          description: 'Config drift missing mode',
+        },
+        { fetchImpl: spyFetch }
+      );
+      assert.equal(fetchCalls, 0, 'Drifted missing mode must NEVER call fetch or default to live');
+      assert.equal(driftDeletedRes.configured, false);
+      assert.equal(driftDeletedRes.checkoutUrl, null);
+
+      // Verify student wallet and subscription were never prematurely credited/activated
+      const [studentAfter] = await db
+        .select()
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, uid));
+      assert.equal(studentAfter.creditsDzd, 500);
+      assert.equal(studentAfter.planTier, 'FREE');
+
+      return 'All 8 payment provider config scenarios (missing/invalid mode, test/live isolation, missing key/webhook, webhook-only, runtime config drift) failed closed with 0 unauthorized live requests';
+    });
+
     console.log(`\nALL ${results.length} FINANCIAL SECURITY TESTS PASSED.`);
   } finally {
     if (origPaymentSecret === undefined) delete process.env.PAYMENT_WEBHOOK_SECRET;
@@ -941,6 +1236,12 @@ async function main() {
 
     if (origChargilyKey === undefined) delete process.env.CHARGILY_API_KEY;
     else process.env.CHARGILY_API_KEY = origChargilyKey;
+
+    if (origChargilyMode === undefined) delete process.env.CHARGILY_MODE;
+    else process.env.CHARGILY_MODE = origChargilyMode;
+
+    if (origAppUrl === undefined) delete process.env.APP_URL;
+    else process.env.APP_URL = origAppUrl;
 
     await cleanupEphemeralStudents(createdUids);
   }

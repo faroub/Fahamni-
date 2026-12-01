@@ -89,62 +89,190 @@ function timingSafeHexEqual(expectedHex: string, receivedHex: string): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
-export function getPaymentProviderStatus(): PaymentProviderStatus {
-  const chargilyApiKey = process.env.CHARGILY_API_KEY?.trim() || '';
-  const chargilyWebhookSecret = process.env.CHARGILY_WEBHOOK_SECRET?.trim() || '';
-  const genericWebhookSecret = process.env.PAYMENT_WEBHOOK_SECRET?.trim() || '';
-  const rawMode = (process.env.CHARGILY_MODE || 'live').trim().toLowerCase();
-  const mode: 'live' | 'test' = rawMode === 'test' ? 'test' : 'live';
+export type ChargilyMode = 'live' | 'test';
 
-  const chargilyConfigured = Boolean(chargilyApiKey && chargilyWebhookSecret);
-  const webhookConfigured = Boolean(chargilyWebhookSecret || genericWebhookSecret);
+export interface ValidatedPaymentGatewayConfig {
+  valid: boolean;
+  errors: string[];
+  status: PaymentProviderStatus;
+  endpoint: string | null;
+}
 
-  if (chargilyConfigured) {
+const PAYMENT_PLACEHOLDER_VALUES = new Set([
+  'changeme',
+  'replace_me',
+  'your_api_key_here',
+  'your_secret_here',
+  'secret',
+  'placeholder',
+]);
+
+function isEmptyOrPlaceholderCredential(value: string | undefined): boolean {
+  if (!value) return true;
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  if (PAYMENT_PLACEHOLDER_VALUES.has(trimmed.toLowerCase())) return true;
+  if (/^<[^>]+>$/.test(trimmed)) return true;
+  return false;
+}
+
+/**
+ * Validates payment provider configuration strictly and fail-closed.
+ * - Never defaults missing or invalid `CHARGILY_MODE` to `live`.
+ * - Accepts only exact `'live'` or `'test'` for `CHARGILY_MODE`.
+ * - Prevents `test` mode from using live credentials or production checkout endpoints.
+ * - Requires all mandatory production credentials (`CHARGILY_API_KEY`, `CHARGILY_WEBHOOK_SECRET`,
+ *   and HTTPS `APP_URL`) in `live` mode.
+ * - Ensures generic webhook-only (`PAYMENT_WEBHOOK_SECRET`) never enables external checkout.
+ */
+export function validatePaymentGatewayConfig(
+  env: NodeJS.ProcessEnv = process.env
+): ValidatedPaymentGatewayConfig {
+  const chargilyApiKey = env.CHARGILY_API_KEY?.trim() || '';
+  const chargilyWebhookSecret = env.CHARGILY_WEBHOOK_SECRET?.trim() || '';
+  const genericWebhookSecret = env.PAYMENT_WEBHOOK_SECRET?.trim() || '';
+  const rawMode = env.CHARGILY_MODE?.trim() ?? '';
+  const appUrl = env.APP_URL?.trim() || '';
+
+  const hasApiKey = !isEmptyOrPlaceholderCredential(chargilyApiKey);
+  const hasChargilyWebhook = !isEmptyOrPlaceholderCredential(chargilyWebhookSecret);
+  const hasGenericWebhook = !isEmptyOrPlaceholderCredential(genericWebhookSecret);
+  const hasAnyChargilyVar = Boolean(
+    env.CHARGILY_API_KEY?.trim() ||
+      env.CHARGILY_WEBHOOK_SECRET?.trim() ||
+      env.CHARGILY_MODE?.trim()
+  );
+
+  const errors: string[] = [];
+
+  if (hasAnyChargilyVar) {
+    if (!rawMode) {
+      errors.push('CHARGILY_MODE is required and must be explicitly set to "live" or "test"');
+    } else if (rawMode !== 'live' && rawMode !== 'test') {
+      errors.push(`CHARGILY_MODE must be exactly "live" or "test" (received "${rawMode}")`);
+    }
+
+    if (!hasApiKey) {
+      errors.push('CHARGILY_API_KEY is required when Chargily payment gateway is configured');
+    }
+    if (!hasChargilyWebhook) {
+      errors.push('CHARGILY_WEBHOOK_SECRET is required when Chargily payment gateway is configured');
+    }
+
+    if (rawMode === 'test' && hasApiKey && /^live_/i.test(chargilyApiKey)) {
+      errors.push('CHARGILY_MODE=test cannot use a live-prefixed CHARGILY_API_KEY');
+    }
+
+    if (rawMode === 'live') {
+      if (hasApiKey && /^test_/i.test(chargilyApiKey)) {
+        errors.push('CHARGILY_MODE=live cannot use a test-prefixed CHARGILY_API_KEY');
+      }
+      if (!appUrl || !/^https:\/\//i.test(appUrl)) {
+        errors.push('CHARGILY_MODE=live requires APP_URL to be configured with https://');
+      }
+    }
+
+    if (errors.length === 0 && (rawMode === 'live' || rawMode === 'test')) {
+      return {
+        valid: true,
+        errors: [],
+        status: {
+          configured: true,
+          checkoutConfigured: true,
+          webhookConfigured: true,
+          providerName: 'CHARGILY_PAY',
+          mode: rawMode,
+        },
+        endpoint: CHARGILY_ENDPOINTS[rawMode],
+      };
+    }
+
+    // Fail closed: invalid or partial Chargily configuration NEVER enables checkout or defaults to live
     return {
-      configured: true,
-      checkoutConfigured: true,
-      webhookConfigured: true,
-      providerName: 'CHARGILY_PAY',
-      mode,
+      valid: false,
+      errors,
+      status: {
+        configured: false,
+        checkoutConfigured: false,
+        webhookConfigured: hasGenericWebhook,
+        providerName: hasGenericWebhook ? 'CONFIGURED_WEBHOOK_GATEWAY' : 'NONE',
+        mode: 'unconfigured',
+      },
+      endpoint: null,
     };
   }
 
-  if (genericWebhookSecret) {
+  if (hasGenericWebhook) {
     return {
-      configured: true,
-      checkoutConfigured: false,
-      webhookConfigured: true,
-      providerName: 'CONFIGURED_WEBHOOK_GATEWAY',
-      mode: 'live',
+      valid: true,
+      errors: [],
+      status: {
+        configured: true,
+        checkoutConfigured: false,
+        webhookConfigured: true,
+        providerName: 'CONFIGURED_WEBHOOK_GATEWAY',
+        mode: 'unconfigured',
+      },
+      endpoint: null,
     };
   }
 
   return {
-    configured: false,
-    checkoutConfigured: false,
-    webhookConfigured: false,
-    providerName: 'NONE',
-    mode: 'unconfigured',
+    valid: true,
+    errors: [],
+    status: {
+      configured: false,
+      checkoutConfigured: false,
+      webhookConfigured: false,
+      providerName: 'NONE',
+      mode: 'unconfigured',
+    },
+    endpoint: null,
   };
+}
+
+export function getPaymentProviderStatus(
+  env: NodeJS.ProcessEnv = process.env
+): PaymentProviderStatus {
+  return validatePaymentGatewayConfig(env).status;
 }
 
 export const EXTERNAL_CHECKOUT_TIMEOUT_MS = 10_000;
 
 /**
  * Initiates a hosted checkout session ONLY when genuine Chargily Pay credentials
- * are configured in process.env. Never simulates checkout approval or payment settlement.
- * Enforces a hard outbound HTTP timeout so a stalled payment gateway never hangs requests.
+ * and an explicit valid `CHARGILY_MODE` (`live` | `test`) are configured in `process.env`.
+ * Re-validates configuration at execution time so runtime config drift fails closed
+ * without initiating any live payment request. Never simulates payment settlement.
  */
 export async function createExternalCheckoutSession(
   input: ExternalCheckoutInput,
   options?: {
     timeoutMs?: number;
     fetchImpl?: typeof fetch;
+    env?: NodeJS.ProcessEnv;
   }
 ): Promise<ExternalCheckoutResult> {
-  const status = getPaymentProviderStatus();
+  const runtimeEnv = options?.env ?? process.env;
+  const validated = validatePaymentGatewayConfig(runtimeEnv);
+  const { status, endpoint } = validated;
 
-  if (!status.checkoutConfigured || status.providerName !== 'CHARGILY_PAY') {
+  if (!validated.valid) {
+    return {
+      configured: false,
+      externalProvider: 'UNCONFIGURED_GATEWAY',
+      checkoutId: null,
+      checkoutUrl: null,
+      error: `Payment gateway configuration is invalid: ${validated.errors.join('; ')}.`,
+    };
+  }
+
+  if (
+    !status.checkoutConfigured ||
+    status.providerName !== 'CHARGILY_PAY' ||
+    !endpoint ||
+    (status.mode !== 'live' && status.mode !== 'test')
+  ) {
     return {
       configured: status.configured,
       externalProvider:
@@ -156,9 +284,19 @@ export async function createExternalCheckoutSession(
     };
   }
 
-  const apiKey = process.env.CHARGILY_API_KEY!.trim();
-  const appUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
-  const endpoint = CHARGILY_ENDPOINTS[status.mode === 'test' ? 'test' : 'live'];
+  // Defense-in-depth endpoint isolation check
+  if (status.mode === 'test' && endpoint !== CHARGILY_ENDPOINTS.test) {
+    return {
+      configured: false,
+      externalProvider: 'UNCONFIGURED_GATEWAY',
+      checkoutId: null,
+      checkoutUrl: null,
+      error: 'Test mode refused to use non-test checkout endpoint.',
+    };
+  }
+
+  const apiKey = runtimeEnv.CHARGILY_API_KEY!.trim();
+  const appUrl = (runtimeEnv.APP_URL || '').trim().replace(/\/+$/, '');
   const timeoutMs = Math.max(50, Math.min(30_000, options?.timeoutMs ?? EXTERNAL_CHECKOUT_TIMEOUT_MS));
   const fetchFn = options?.fetchImpl ?? fetch;
 
@@ -207,8 +345,25 @@ export async function createExternalCheckoutSession(
     }
 
     const body = (await response.json()) as { id?: string; checkout_url?: string };
+    const allowedCheckoutPrefix =
+      status.mode === 'test' ? /^https:\/\/pay\.chargily\.net\/test\//i : /^https:\/\/pay\.chargily\.net\//i;
+    const isForbiddenTestProdUrl =
+      status.mode === 'test' &&
+      typeof body.checkout_url === 'string' &&
+      /^https:\/\/pay\.chargily\.net\//i.test(body.checkout_url) &&
+      !/^https:\/\/pay\.chargily\.net\/test\//i.test(body.checkout_url);
+    if (isForbiddenTestProdUrl) {
+      return {
+        configured: true,
+        externalProvider: 'CHARGILY_PAY',
+        checkoutId: null,
+        checkoutUrl: null,
+        error: 'Test mode rejected a non-test checkout URL returned by the payment gateway.',
+      };
+    }
+
     const checkoutUrl =
-      typeof body.checkout_url === 'string' && /^https:\/\/pay\.chargily\.net\//i.test(body.checkout_url)
+      typeof body.checkout_url === 'string' && allowedCheckoutPrefix.test(body.checkout_url)
         ? body.checkout_url
         : null;
 

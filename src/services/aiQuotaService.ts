@@ -101,9 +101,68 @@ export class AiRequestTimeoutError extends Error {
   code = 'AI_REQUEST_TIMEOUT';
 
   constructor(timeoutMs: number) {
-    super(`AI request timed out after ${Math.round(timeoutMs / 1000)}s. No quota was consumed.`);
+    const secondsLabel = timeoutMs >= 1000 ? `${Math.round(timeoutMs / 1000)}s` : `${timeoutMs}ms`;
+    super(`AI request timed out after ${secondsLabel}. No quota was consumed.`);
     this.name = 'AiRequestTimeoutError';
   }
+}
+
+export class AiRequestCancelledError extends Error {
+  statusCode = 499;
+  code = 'AI_REQUEST_CANCELLED';
+
+  constructor(message = 'AI request was cancelled before completion. No quota was consumed.') {
+    super(message);
+    this.name = 'AiRequestCancelledError';
+  }
+}
+
+export interface AiExecutionContext {
+  signal: AbortSignal;
+  reservationToken: string;
+  isCancelled: () => boolean;
+  assertNotCancelled: () => void;
+  /**
+   * Guards irreversible database persistence steps.
+   * - Refuses to start if the AI execution was already timed out or cancelled.
+   * - Transitions the execution into PERSISTING so timeout/abort does not prematurely
+   *   release the quota reservation while a transaction may still commit.
+   */
+  runPersist: <R>(fn: (signal: AbortSignal) => Promise<R>) => Promise<R>;
+}
+
+const pendingQuotaFinalizations = new Set<Promise<void>>();
+
+function trackPendingFinalization(promise: Promise<void>): void {
+  pendingQuotaFinalizations.add(promise);
+  void promise.finally(() => {
+    pendingQuotaFinalizations.delete(promise);
+  });
+}
+
+/**
+ * Awaits any in-flight late-persistence quota finalizations (used by graceful shutdown and tests).
+ */
+export async function awaitPendingAiQuotaFinalizations(): Promise<void> {
+  while (pendingQuotaFinalizations.size > 0) {
+    await Promise.allSettled(Array.from(pendingQuotaFinalizations));
+  }
+}
+
+function toCancellationError(reason: unknown): Error {
+  if (reason instanceof AiRequestTimeoutError || reason instanceof AiRequestCancelledError) {
+    return reason;
+  }
+  if (reason instanceof Error) {
+    if (reason.name === 'AbortError') {
+      return new AiRequestCancelledError(reason.message || undefined);
+    }
+    return new AiRequestCancelledError(reason.message || undefined);
+  }
+  if (typeof reason === 'string' && reason.trim()) {
+    return new AiRequestCancelledError(reason.trim());
+  }
+  return new AiRequestCancelledError();
 }
 
 export function getUtcQuotaWindow(now: Date = new Date()): UtcQuotaWindow {
@@ -769,7 +828,14 @@ export async function commitAiQuotaReservation(
 
       consumedUnits = updatedBucket.consumedUnits;
       reservedUnits = updatedBucket.reservedUnits;
+    } else if (ledger.status === 'RELEASED') {
+      throw new AiQuotaError(
+        409,
+        'RESERVATION_ALREADY_RELEASED',
+        'Cannot commit an AI quota reservation that was already released due to timeout or cancellation.'
+      );
     }
+    // Note: if ledger.status === 'CONSUMED', this is an idempotent commit replay; return snapshot.
 
     if (internalOptions?.beforeCommitHook) {
       await internalOptions.beforeCommitHook();
@@ -857,8 +923,21 @@ export async function releaseAiQuotaReservation(input: {
 /**
  * Reclaims all expired RESERVED reservations across all users (called on server startup
  * and periodically in the background to recover from restarts or process crashes).
+ * Idempotent per bucket via FOR UPDATE locking and status='RESERVED' predicates.
  */
-export async function reclaimAllExpiredAiReservations(now: Date = new Date()): Promise<number> {
+export async function reclaimAllExpiredAiReservations(
+  now: Date = new Date(),
+  options?: {
+    signal?: AbortSignal;
+    beforeBucketStep?: () => Promise<void> | void;
+  }
+): Promise<number> {
+  if (options?.signal?.aborted) {
+    throw options.signal.reason instanceof Error
+      ? options.signal.reason
+      : new Error('AI quota reclamation aborted.');
+  }
+
   const staleBuckets = await db
     .selectDistinct({
       profileUid: aiUsageLedger.profileUid,
@@ -870,6 +949,15 @@ export async function reclaimAllExpiredAiReservations(now: Date = new Date()): P
   let reclaimedCount = 0;
 
   for (const row of staleBuckets) {
+    if (options?.signal?.aborted) {
+      throw options.signal.reason instanceof Error
+        ? options.signal.reason
+        : new Error('AI quota reclamation aborted.');
+    }
+    if (options?.beforeBucketStep) {
+      await options.beforeBucketStep();
+    }
+
     await db.transaction(async (tx) => {
       const [lockedBucket] = await tx
         .select()
@@ -932,10 +1020,16 @@ export async function reclaimAllExpiredAiReservations(now: Date = new Date()): P
 
 /**
  * Centralized execution wrapper for ALL Gemini-powered endpoints.
- * 1. Atomically reserves quota before calling Gemini (or replays idempotent result without charging).
- * 2. Executes Gemini inside an explicit timeout guard.
- * 3. On success, atomically commits reservation into CONSUMED usage.
- * 4. On any Gemini error, timeout, or post-call failure, atomically releases the reservation.
+ * 1. Rejects immediately if caller signal is already aborted (never reserves quota for disconnected clients).
+ * 2. Atomically reserves quota before calling Gemini (or replays idempotent result without charging).
+ * 3. Propagates an explicit AbortSignal to both the Gemini SDK call and persistence callbacks.
+ * 4. On timeout or client disconnect:
+ *    - Immediately aborts the AbortController so the underlying Gemini fetch and signal-aware DB tx abort.
+ *    - Prevents any late persistence from starting after cancellation.
+ *    - If persistence had already entered flight, waits asynchronously for the transaction outcome before
+ *      releasing (if rolled back/failed) or committing (if a non-cancellable write committed anyway), so
+ *      quota accounting and persisted student data never diverge.
+ * 5. Never releases an already-CONSUMED reservation and never leaks unhandled promise rejections.
  */
 export async function executeWithAiQuota<T>(params: {
   uid: string;
@@ -946,8 +1040,9 @@ export async function executeWithAiQuota<T>(params: {
   modelName?: string;
   timeoutMs?: number;
   leaseMs?: number;
+  signal?: AbortSignal;
   metadata?: Record<string, unknown>;
-  run: () => Promise<{ data: T; tokenEstimate?: number }>;
+  run: (ctx: AiExecutionContext) => Promise<{ data: T; tokenEstimate?: number }>;
   internalOptions?: {
     beforeCommitHook?: () => Promise<void>;
   };
@@ -957,7 +1052,11 @@ export async function executeWithAiQuota<T>(params: {
   reservationToken: string;
   idempotentReplay: boolean;
 }> {
-  const timeoutMs = Math.max(1_000, Math.min(180_000, params.timeoutMs ?? DEFAULT_AI_REQUEST_TIMEOUT_MS));
+  if (params.signal?.aborted) {
+    throw toCancellationError(params.signal.reason);
+  }
+
+  const timeoutMs = Math.max(20, Math.min(180_000, params.timeoutMs ?? DEFAULT_AI_REQUEST_TIMEOUT_MS));
   const leaseMs = Math.max(timeoutMs + 15_000, params.leaseMs ?? DEFAULT_AI_RESERVATION_LEASE_MS);
   const requestHash = params.idempotencyKey
     ? hashRequestFingerprint(params.requestPayloadForHash ?? {})
@@ -992,17 +1091,116 @@ export async function executeWithAiQuota<T>(params: {
     );
   }
 
-  let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const runPromise = params.run();
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timeoutHandle = setTimeout(() => {
-        reject(new AiRequestTimeoutError(timeoutMs));
-      }, timeoutMs);
+  type ExecutionPhase = 'RUNNING' | 'PERSISTING' | 'COMMITTING' | 'COMMITTED' | 'CANCELLED';
+  let phase: ExecutionPhase = 'RUNNING';
+  const controller = new AbortController();
+  let cancellationError: Error | null = null;
+  let persistStarted = false;
+  let persistSucceeded = false;
+  let inFlightPersistPromise: Promise<unknown> | null = null;
+  let lastOutcomeForLateCommit: { data: T; tokenEstimate?: number } | null = null;
+  let releaseScheduledOrDone = false;
+
+  const safeReleaseReservation = async (reason: string): Promise<void> => {
+    if (releaseScheduledOrDone || phase === 'COMMITTED') {
+      return;
+    }
+    releaseScheduledOrDone = true;
+    await releaseAiQuotaReservation({
+      uid: params.uid,
+      reservationToken: reservation.reservationToken,
+      failureReason: reason,
+    }).catch((releaseErr) => {
+      console.error('Failed to release AI quota reservation after error:', releaseErr);
     });
+  };
 
-    const outcome = await Promise.race([runPromise, timeoutPromise]);
+  let rejectOnCancel: ((err: Error) => void) | null = null;
+  const cancelPromise = new Promise<never>((_, reject) => {
+    rejectOnCancel = reject;
+  });
 
+  const triggerCancellation = (err: Error) => {
+    if (phase === 'COMMITTED' || phase === 'COMMITTING' || phase === 'CANCELLED') {
+      return;
+    }
+    phase = 'CANCELLED';
+    cancellationError = err;
+    if (!controller.signal.aborted) {
+      controller.abort(err);
+    }
+    rejectOnCancel?.(err);
+  };
+
+  const onExternalAbort = () => {
+    triggerCancellation(toCancellationError(params.signal?.reason));
+  };
+
+  if (params.signal) {
+    if (params.signal.aborted) {
+      await safeReleaseReservation(toCancellationError(params.signal.reason).message);
+      throw toCancellationError(params.signal.reason);
+    }
+    params.signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  const timeoutHandle = setTimeout(() => {
+    triggerCancellation(new AiRequestTimeoutError(timeoutMs));
+  }, timeoutMs);
+  if (typeof timeoutHandle.unref === 'function') {
+    timeoutHandle.unref();
+  }
+
+  const assertNotCancelled = () => {
+    if (phase === 'CANCELLED' || controller.signal.aborted) {
+      throw cancellationError ?? toCancellationError(controller.signal.reason);
+    }
+  };
+
+  const ctx: AiExecutionContext = {
+    signal: controller.signal,
+    reservationToken: reservation.reservationToken,
+    isCancelled: () => phase === 'CANCELLED' || controller.signal.aborted,
+    assertNotCancelled,
+    runPersist: async <R>(fn: (signal: AbortSignal) => Promise<R>): Promise<R> => {
+      assertNotCancelled();
+      phase = 'PERSISTING';
+      persistStarted = true;
+      const persistTask = (async () => {
+        const res = await fn(controller.signal);
+        persistSucceeded = true;
+        return res;
+      })();
+      inFlightPersistPromise = persistTask;
+      // Prevent unhandled rejections if the outer call already timed out before persistTask fails
+      persistTask.catch(() => {});
+      try {
+        return await persistTask;
+      } finally {
+        if (inFlightPersistPromise === persistTask) {
+          inFlightPersistPromise = null;
+        }
+      }
+    },
+  };
+
+  let runPromise: Promise<{ data: T; tokenEstimate?: number }> | null = null;
+  try {
+    runPromise = Promise.resolve().then(() => params.run(ctx));
+    // Attach a noop rejection handler so if timeout/cancel wins before runPromise rejects,
+    // Node.js will never emit an unhandledRejection event.
+    runPromise.catch(() => {});
+
+    const outcome = await Promise.race([runPromise, cancelPromise]);
+    lastOutcomeForLateCommit = outcome;
+
+    // Even if runPromise resolved on the same tick as timeout/abort, respect cancellation
+    // unless persistence already committed irreversible side effects.
+    if ((phase as ExecutionPhase) === 'CANCELLED' || controller.signal.aborted) {
+      throw cancellationError ?? toCancellationError(controller.signal.reason);
+    }
+
+    phase = 'COMMITTING';
     const committedUsage = await commitAiQuotaReservation(
       {
         uid: params.uid,
@@ -1012,6 +1210,7 @@ export async function executeWithAiQuota<T>(params: {
       },
       params.internalOptions
     );
+    phase = 'COMMITTED';
 
     return {
       data: outcome.data,
@@ -1020,18 +1219,85 @@ export async function executeWithAiQuota<T>(params: {
       idempotentReplay: false,
     };
   } catch (error) {
-    const reason = error instanceof Error ? error.message : 'AI invocation failed';
-    await releaseAiQuotaReservation({
-      uid: params.uid,
-      reservationToken: reservation.reservationToken,
-      failureReason: reason,
-    }).catch((releaseErr) => {
-      console.error('Failed to release AI quota reservation after error:', releaseErr);
-    });
-    throw error;
+    const effectiveError = error instanceof Error ? error : new Error(String(error ?? 'AI invocation failed'));
+
+    if ((phase as ExecutionPhase) === 'COMMITTED') {
+      // Never release an already-CONSUMED reservation
+      throw effectiveError;
+    }
+
+    // Abort in-flight work if the error came from runPromise or commit failure
+    if ((phase as ExecutionPhase) !== 'CANCELLED') {
+      phase = 'CANCELLED';
+      cancellationError = effectiveError;
+      if (!controller.signal.aborted) {
+        controller.abort(effectiveError);
+      }
+    }
+
+    if (persistStarted && inFlightPersistPromise) {
+      // Persistence was already in flight when timeout/cancel occurred.
+      // Do NOT prematurely release the reservation while the DB transaction could still commit.
+      // Finalize asynchronously as soon as the in-flight persistence transaction settles.
+      const pendingPersist = inFlightPersistPromise;
+      const settledRun = runPromise;
+      const finalizer = (async () => {
+        try {
+          await pendingPersist;
+          // Persistence succeeded despite timeout (e.g., non-abort-aware write already committed).
+          // Commit the reservation so quota accounting matches persisted side effects.
+          let outcomeData: T | undefined = lastOutcomeForLateCommit?.data;
+          let tokenEst = lastOutcomeForLateCommit?.tokenEstimate ?? 0;
+          if (settledRun) {
+            try {
+              const lateOutcome = await settledRun;
+              outcomeData = lateOutcome.data;
+              tokenEst = lateOutcome.tokenEstimate ?? 0;
+            } catch {
+              // Keep best-effort tokenEstimate = 0 if post-persist wrapper threw
+            }
+          }
+          await commitAiQuotaReservation({
+            uid: params.uid,
+            reservationToken: reservation.reservationToken,
+            tokenEstimate: tokenEst,
+            cachedResponse: params.idempotencyKey && outcomeData !== undefined ? outcomeData : undefined,
+          });
+        } catch {
+          // Persistence rolled back or failed -> safe to release reservation now
+          await safeReleaseReservation(effectiveError.message);
+        }
+      })().catch((finalizeErr) => {
+        console.error('Failed to finalize AI quota reservation after late persistence:', finalizeErr);
+      });
+      trackPendingFinalization(finalizer);
+    } else if (persistStarted && persistSucceeded) {
+      // Persistence already committed before cancellation/error fired:
+      // charge quota instead of releasing so student cannot persist writes for free.
+      const commitFinalizer = commitAiQuotaReservation({
+        uid: params.uid,
+        reservationToken: reservation.reservationToken,
+        tokenEstimate: lastOutcomeForLateCommit?.tokenEstimate ?? 0,
+        cachedResponse:
+          params.idempotencyKey && lastOutcomeForLateCommit !== undefined && lastOutcomeForLateCommit !== null
+            ? lastOutcomeForLateCommit.data
+            : undefined,
+      })
+        .then(() => undefined)
+        .catch((commitErr) => {
+          console.error('Failed to commit AI quota after completed persistence:', commitErr);
+        });
+      trackPendingFinalization(commitFinalizer);
+    } else {
+      // No persistence started (or persistence failed/rolled back synchronously) -> safe to release now
+      await safeReleaseReservation(effectiveError.message);
+    }
+
+    throw effectiveError;
   } finally {
-    if (timeoutHandle !== undefined) {
-      clearTimeout(timeoutHandle);
+    clearTimeout(timeoutHandle);
+    if (params.signal) {
+      params.signal.removeEventListener('abort', onExternalAbort);
     }
   }
 }

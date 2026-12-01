@@ -66,6 +66,7 @@ import {
   toggleDailyStudyTask,
 } from '../services/studyGoalService.ts';
 import {
+  createRequestAbortSignal,
   extractAiIdempotencyKey,
   handleAiRouteError,
   type RouteDependencies,
@@ -196,6 +197,7 @@ export function registerStudentDashboardAndExamRoutes(
       return res.status(400).json({ error: validatedQuery.message, code: 'AI_INVALID_REQUEST' });
     }
 
+    const reqAbort = createRequestAbortSignal(req, res);
     try {
       const rl = await enforceAiRateLimits({
         uid: req.account!.uid,
@@ -210,6 +212,7 @@ export function registerStudentDashboardAndExamRoutes(
         uid: req.account!.uid,
         forceRefresh,
         idempotencyKey: extractAiIdempotencyKey(req),
+        signal: reqAbort.signal,
         aiClient: aiClientOption,
       });
       return res.json(payload);
@@ -223,6 +226,8 @@ export function registerStudentDashboardAndExamRoutes(
         'Unable to generate Study Companion focus topic.',
         { req, endpoint: '/api/dashboard/study-companion' }
       );
+    } finally {
+      reqAbort.cleanup();
     }
   });
 

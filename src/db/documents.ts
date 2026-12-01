@@ -50,6 +50,18 @@ export class DocumentStorageError extends Error {
   }
 }
 
+const inFlightStorageKeys = new Set<string>();
+
+function trackInFlightUploadKeys(storageKey: string): () => void {
+  const stagingKey = `${storageKey}.tmp`;
+  inFlightStorageKeys.add(storageKey);
+  inFlightStorageKeys.add(stagingKey);
+  return () => {
+    inFlightStorageKeys.delete(storageKey);
+    inFlightStorageKeys.delete(stagingKey);
+  };
+}
+
 function ensureStorageDir(): string {
   if (!fs.existsSync(CONFIGURED_STORAGE_ROOT)) {
     fs.mkdirSync(CONFIGURED_STORAGE_ROOT, { recursive: true, mode: 0o750 });
@@ -59,6 +71,38 @@ function ensureStorageDir(): string {
 
 export function getDocumentStorageRoot(): string {
   return ensureStorageDir();
+}
+
+/**
+ * Verifies at server startup that the configured document storage directory exists,
+ * is not a symlink itself (or resolves to a valid writable directory), and supports
+ * atomic file create/unlink operations.
+ */
+export async function verifyDocumentStorageWritable(): Promise<{ rootPath: string }> {
+  const realRoot = ensureStorageDir();
+  const stat = await fs.promises.stat(realRoot);
+  if (!stat.isDirectory()) {
+    throw new DocumentStorageError(
+      500,
+      'STORAGE_ROOT_INVALID',
+      'Configured DOCUMENT_STORAGE_ROOT is not a directory.'
+    );
+  }
+  const probePath = path.join(realRoot, `.startup-probe-${crypto.randomUUID()}.tmp`);
+  try {
+    const fh = await fs.promises.open(probePath, 'wx', 0o600);
+    await fh.close();
+  } catch (err) {
+    throw new DocumentStorageError(
+      500,
+      'STORAGE_ROOT_NOT_WRITABLE',
+      'Configured DOCUMENT_STORAGE_ROOT is not writable.',
+      { cause: err }
+    );
+  } finally {
+    await safeUnlinkFile(probePath);
+  }
+  return { rootPath: realRoot };
 }
 
 export function resolveConfinedPath(storageKey: string): string {
@@ -172,6 +216,16 @@ async function assertConfinedExistingFile(
   }
 
   return { realPath, sizeBytes: lstat.size };
+}
+
+async function computeFileSha256Streaming(realPath: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const stream = fs.createReadStream(realPath, { highWaterMark: 64 * 1024 });
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('error', reject);
+    stream.on('end', () => resolve(hash.digest('hex')));
+  });
 }
 
 async function safeUnlinkFile(filePath: string): Promise<void> {
@@ -450,6 +504,7 @@ export async function saveValidatedPdfDocument(
   ensureStorageDir();
   const stagingPath = resolveConfinedStagingPath(`${storageKey}.tmp`);
   const finalPath = resolveConfinedPath(storageKey);
+  const releaseInFlightKeys = trackInFlightUploadKeys(storageKey);
 
   let promoted = false;
   try {
@@ -539,6 +594,8 @@ export async function saveValidatedPdfDocument(
     throw new DocumentStorageError(500, 'STORAGE_PERSIST_FAILED', 'Failed to store PDF document.', {
       cause: error,
     });
+  } finally {
+    releaseInFlightKeys();
   }
 }
 
@@ -572,6 +629,7 @@ export async function uploadAndLinkExamPdf(
   ensureStorageDir();
   const stagingPath = resolveConfinedStagingPath(`${storageKey}.tmp`);
   const finalPath = resolveConfinedPath(storageKey);
+  const releaseInFlightKeys = trackInFlightUploadKeys(storageKey);
 
   let promoted = false;
   try {
@@ -740,6 +798,8 @@ export async function uploadAndLinkExamPdf(
       'Failed to upload and link PDF document to exam.',
       { cause: error }
     );
+  } finally {
+    releaseInFlightKeys();
   }
 }
 
@@ -991,6 +1051,16 @@ export async function getDocumentStreamForUser(
   try {
     const located = await authorizeAndLocateDocument(docId, account);
     if (!located) return null;
+
+    // Verify full cryptographic SHA-256 integrity before streaming headers or bytes to the client
+    const actualSha256 = await computeFileSha256Streaming(located.realPath);
+    if (actualSha256 !== located.doc.sha256Checksum) {
+      throw new DocumentStorageError(
+        500,
+        'DOCUMENT_CHECKSUM_MISMATCH',
+        'Stored PDF failed cryptographic checksum verification.'
+      );
+    }
 
     return {
       doc: located.doc,
@@ -1286,12 +1356,19 @@ export async function deleteDocumentForAdmin(
 export async function reconcileOrphanedDocumentFiles(options?: {
   gracePeriodMs?: number;
   actorUid?: string;
+  signal?: AbortSignal;
+  beforeEntryStep?: () => Promise<void> | void;
 }): Promise<{
   removedTempFiles: string[];
   removedOrphanPdfFiles: string[];
   removedSymlinks: string[];
   missingDiskFiles: string[];
 }> {
+  if (options?.signal?.aborted) {
+    throw options.signal.reason instanceof Error
+      ? options.signal.reason
+      : new Error('Document orphan reconciliation aborted.');
+  }
   const realRoot = ensureStorageDir();
   const gracePeriodMs = Math.max(0, options?.gracePeriodMs ?? 5 * 60 * 1000);
   const cutoffMs = Date.now() - gracePeriodMs;
@@ -1306,6 +1383,14 @@ export async function reconcileOrphanedDocumentFiles(options?: {
   const removedSymlinks: string[] = [];
 
   for (const name of entries) {
+    if (options?.signal?.aborted) {
+      throw options.signal.reason instanceof Error
+        ? options.signal.reason
+        : new Error('Document orphan reconciliation aborted.');
+    }
+    if (options?.beforeEntryStep) {
+      await options.beforeEntryStep();
+    }
     if (!name || name === '.' || name === '..' || name.includes('/') || name.includes('\\')) {
       continue;
     }
@@ -1333,6 +1418,14 @@ export async function reconcileOrphanedDocumentFiles(options?: {
       continue;
     }
 
+    // Never touch files actively being staged or committed by an in-flight upload
+    if (inFlightStorageKeys.has(name)) {
+      if (SAFE_STORAGE_KEY_RE.test(name)) {
+        diskPdfKeys.add(name);
+      }
+      continue;
+    }
+
     const isTmp = SAFE_STAGING_KEY_RE.test(name);
     const isPdf = SAFE_STORAGE_KEY_RE.test(name);
     const pastGracePeriod = gracePeriodMs === 0 || lstat.mtimeMs <= cutoffMs;
@@ -1355,6 +1448,18 @@ export async function reconcileOrphanedDocumentFiles(options?: {
     }
 
     if (!knownKeys.has(name) && pastGracePeriod) {
+      // Re-verify against PostgreSQL right before unlink to protect concurrent uploads committed
+      // after the initial snapshot (including across replicas on a shared POSIX volume)
+      const [concurrentRow] = await db
+        .select({ id: documents.id })
+        .from(documents)
+        .where(eq(documents.storageKey, name))
+        .limit(1);
+      if (concurrentRow || inFlightStorageKeys.has(name)) {
+        knownKeys.add(name);
+        diskPdfKeys.add(name);
+        continue;
+      }
       await safeUnlinkFile(fullPath);
       removedOrphanPdfFiles.push(name);
       continue;

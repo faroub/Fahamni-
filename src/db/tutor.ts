@@ -748,8 +748,22 @@ export async function appendConversationExchange(
   internalOptions?: {
     beforeCommitHook?: () => Promise<void>;
     maxMessagesOverride?: number;
+    signal?: AbortSignal;
   }
 ) {
+  const throwIfAborted = () => {
+    if (internalOptions?.signal?.aborted) {
+      const reason = internalOptions.signal.reason;
+      throw reason instanceof Error
+        ? reason
+        : new TutorPersistenceError(
+            499,
+            'PERSISTENCE_CANCELLED',
+            'Conversation persistence was cancelled before completion.'
+          );
+    }
+  };
+  throwIfAborted();
   if (params.userText.length > MAX_USER_MESSAGE_CHARS) {
     throw new TutorPersistenceError(
       400,
@@ -791,12 +805,14 @@ export async function appendConversationExchange(
 
   try {
     return await db.transaction(async (tx) => {
+      throwIfAborted();
       // Lock the conversation row to serialize concurrent turns, limit checks, and auto-titling
       const [conv] = await tx
         .select()
         .from(aiConversations)
         .where(eq(aiConversations.id, params.conversationId))
         .for('update');
+      throwIfAborted();
 
       if (!conv) {
         return null;
@@ -920,6 +936,7 @@ export async function appendConversationExchange(
       if (internalOptions?.beforeCommitHook) {
         await internalOptions.beforeCommitHook();
       }
+      throwIfAborted();
 
       return {
         conversation: updatedConv,
@@ -930,6 +947,9 @@ export async function appendConversationExchange(
     });
   } catch (error) {
     if (error instanceof TutorPersistenceError) {
+      throw error;
+    }
+    if (internalOptions?.signal?.aborted && error === internalOptions.signal.reason) {
       throw error;
     }
     console.error('Database error in appendConversationExchange:', error);

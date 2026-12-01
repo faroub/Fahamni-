@@ -3,7 +3,10 @@ import express from 'express';
 import type { Server } from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { reconcileOrphanedDocumentFiles } from './src/db/documents.ts';
+import {
+  reconcileOrphanedDocumentFiles,
+  verifyDocumentStorageWritable,
+} from './src/db/documents.ts';
 import { closeDatabasePool } from './src/db/index.ts';
 import { expireStalePendingPayments } from './src/db/subscriptions.ts';
 import {
@@ -43,7 +46,10 @@ import {
   registerStudentDashboardAndExamRoutes,
 } from './src/routes/studentWorkspaceRoutes.ts';
 import { registerTutorAndPracticeRoutes } from './src/routes/tutorAndPracticeRoutes.ts';
-import { reclaimAllExpiredAiReservations } from './src/services/aiQuotaService.ts';
+import {
+  awaitPendingAiQuotaFinalizations,
+  reclaimAllExpiredAiReservations,
+} from './src/services/aiQuotaService.ts';
 import {
   cleanupExpiredRateLimitBuckets,
   DEFAULT_API_JSON_BODY_LIMIT,
@@ -52,6 +58,7 @@ import {
 } from './src/services/aiSecurityService.ts';
 import { runAutomatedPeakReminderSweep } from './src/services/peakStudyReminderService.ts';
 import {
+  abortAllActiveSchedulerJobs,
   getActiveSchedulerJobCount,
   runWithDistributedSchedulerLock,
   SCHEDULER_INSTANCE_ID,
@@ -243,6 +250,8 @@ async function startServer() {
     isShuttingDown: () => isShuttingDown,
   });
 
+  await verifyDocumentStorageWritable();
+
   logger.info('startup_config_validated', {
     nodeEnv: runtimeConfig.nodeEnv,
     port: runtimeConfig.port,
@@ -251,12 +260,33 @@ async function startServer() {
     sqlSslMode: runtimeConfig.sqlSslMode,
     sqlConfigured: runtimeConfig.sqlConfigured,
     geminiConfigured: runtimeConfig.geminiConfigured,
+    documentStorageMode: runtimeConfig.documentStorageMode,
+    deploymentReplicas: runtimeConfig.deploymentReplicas,
+    paymentProviderMode: runtimeConfig.paymentProviderMode,
     instanceId: SCHEDULER_INSTANCE_ID,
   });
 
   const scheduledTimers: NodeJS.Timeout[] = [];
-  let localDocReconcileInFlight = false;
+  const shutdownController = new AbortController();
 
+  /**
+   * Distributed Scheduled Job Registry (Cancellation & Idempotency Strategies):
+   * 1. `ai_quota_reclamation`:
+   *    - Cancellation: checks `ctx.signal` and `ctx.verifyOwnershipOrThrow()` before each user bucket transaction.
+   *    - Idempotency: per-bucket `FOR UPDATE` row lock + `status = 'RESERVED' AND expires_at <= now` predicate + exact SQL sum reconciliation.
+   * 2. `rate_limit_cleanup`:
+   *    - Cancellation: checks `ctx.signal` and `ctx.verifyOwnershipOrThrow()` immediately before DELETE.
+   *    - Idempotency: deletes strictly expired rows (`expires_at <= now`); re-running is a safe no-op.
+   * 3. `stale_pending_payment_expiration`:
+   *    - Cancellation: checks `ctx.signal` and `ctx.verifyOwnershipOrThrow()` before each payment transaction.
+   *    - Idempotency: global lock order (`student_profiles` -> `payments` -> `subscriptions`) + `WHERE status = 'PENDING' AND created_at <= cutoff`; never mutates `COMPLETED`/`ACTIVE` records.
+   * 4. `peak_study_reminder_sweep`:
+   *    - Cancellation: checks `ctx.signal` and `ctx.verifyOwnershipOrThrow()` before evaluating and before inserting each student notification; never swallows scheduler abort/lease errors.
+   *    - Idempotency: per-student PostgreSQL `pg_advisory_xact_lock` + same-day deduplication check guarantees <= 1 reminder/day even across concurrent triggers.
+   * 5. `document_orphan_reconciliation`:
+   *    - Cancellation: checks `ctx.signal` (and `ctx.verifyOwnershipOrThrow()` when coordinated under distributed lease) before each directory entry.
+   *    - Idempotency: respects grace period + active in-flight upload tracking; unlinking already-removed files ignores `ENOENT`.
+   */
   const runDistributedMaintenanceJobs = async () => {
     if (isShuttingDown || !runtimeConfig.schedulerEnabled) return;
 
@@ -265,30 +295,49 @@ async function startServer() {
         jobName: 'ai_quota_reclamation',
         leaseTtlMs: 90_000,
         cooldownMs: 110_000,
+        signal: shutdownController.signal,
       },
-      () => reclaimAllExpiredAiReservations()
+      (ctx) =>
+        reclaimAllExpiredAiReservations(new Date(), {
+          signal: ctx.signal,
+          beforeBucketStep: () => ctx.verifyOwnershipOrThrow(),
+        })
     ).catch((err) => {
       logger.error('scheduler_ai_quota_reclamation_failed', { error: err });
     });
+
+    if (isShuttingDown) return;
 
     await runWithDistributedSchedulerLock(
       {
         jobName: 'rate_limit_cleanup',
         leaseTtlMs: 90_000,
         cooldownMs: 110_000,
+        signal: shutdownController.signal,
       },
-      () => cleanupExpiredRateLimitBuckets()
+      (ctx) =>
+        cleanupExpiredRateLimitBuckets(new Date(), {
+          signal: ctx.signal,
+          beforeDelete: () => ctx.verifyOwnershipOrThrow(),
+        })
     ).catch((err) => {
       logger.error('scheduler_rate_limit_cleanup_failed', { error: err });
     });
+
+    if (isShuttingDown) return;
 
     await runWithDistributedSchedulerLock(
       {
         jobName: 'stale_pending_payment_expiration',
         leaseTtlMs: 90_000,
         cooldownMs: 5 * 60_000,
+        signal: shutdownController.signal,
       },
-      () => expireStalePendingPayments()
+      (ctx) =>
+        expireStalePendingPayments({
+          signal: ctx.signal,
+          beforeEachPayment: () => ctx.verifyOwnershipOrThrow(),
+        })
     ).catch((err) => {
       logger.error('scheduler_stale_pending_payment_expiration_failed', { error: err });
     });
@@ -302,23 +351,36 @@ async function startServer() {
         jobName: 'peak_study_reminder_sweep',
         leaseTtlMs: 5 * 60_000,
         cooldownMs: 9 * 60_000,
+        signal: shutdownController.signal,
       },
-      () => runAutomatedPeakReminderSweep()
+      (ctx) =>
+        runAutomatedPeakReminderSweep({
+          signal: ctx.signal,
+          beforeEachStudent: () => ctx.verifyOwnershipOrThrow(),
+        })
     ).catch((err) => {
       logger.error('scheduler_peak_reminder_sweep_failed', { error: err });
     });
   };
 
-  const runLocalDocumentReconciliation = async () => {
-    if (isShuttingDown || !runtimeConfig.schedulerEnabled || localDocReconcileInFlight) return;
-    localDocReconcileInFlight = true;
-    try {
-      await reconcileOrphanedDocumentFiles();
-    } catch (err) {
+  const runDocumentReconciliationJob = async () => {
+    if (isShuttingDown || !runtimeConfig.schedulerEnabled) return;
+
+    await runWithDistributedSchedulerLock(
+      {
+        jobName: 'document_orphan_reconciliation',
+        leaseTtlMs: 2 * 60_000,
+        cooldownMs: 9 * 60_000,
+        signal: shutdownController.signal,
+      },
+      (ctx) =>
+        reconcileOrphanedDocumentFiles({
+          signal: ctx.signal,
+          beforeEntryStep: () => ctx.verifyOwnershipOrThrow(),
+        })
+    ).catch((err) => {
       logger.error('document_storage_reconciliation_failed', { error: err });
-    } finally {
-      localDocReconcileInFlight = false;
-    }
+    });
   };
 
   const httpServer: Server = app.listen(runtimeConfig.port, '0.0.0.0', () => {
@@ -330,7 +392,7 @@ async function startServer() {
 
     if (runtimeConfig.schedulerEnabled && runtimeConfig.sqlConfigured) {
       void runDistributedMaintenanceJobs();
-      void runLocalDocumentReconciliation();
+      void runDocumentReconciliationJob();
 
       const quotaReclaimTimer = setInterval(() => {
         void runDistributedMaintenanceJobs();
@@ -346,7 +408,7 @@ async function startServer() {
 
       const recurringSweepTimer = setInterval(() => {
         void runDistributedPeakReminderJob();
-        void runLocalDocumentReconciliation();
+        void runDocumentReconciliationJob();
       }, 10 * 60 * 1000);
       recurringSweepTimer.unref();
       scheduledTimers.push(recurringSweepTimer);
@@ -374,6 +436,11 @@ async function startServer() {
         clearTimeout(timer);
       }
 
+      if (!shutdownController.signal.aborted) {
+        shutdownController.abort(`signal:${signal}`);
+      }
+      const abortedSchedulerJobs = abortAllActiveSchedulerJobs(`signal:${signal}`);
+
       const closedSseStreams = closeAllDailyGoalStreams();
 
       // Stop accepting new connections and wait for active in-flight HTTP/AI requests to drain
@@ -398,11 +465,13 @@ async function startServer() {
       ]);
 
       await httpClosePromise;
+      await awaitPendingAiQuotaFinalizations().catch(() => undefined);
       await closeDatabasePool(5_000);
 
       logger.info('graceful_shutdown_completed', {
         signal,
         closedSseStreams,
+        abortedSchedulerJobs,
         requestsDrained,
         schedulerDrained,
       });

@@ -39,9 +39,17 @@ import {
   studentProfiles,
 } from '../src/db/schema.ts';
 import {
+  abortAllActiveSchedulerJobs,
+  finalizeDistributedLease,
+  isSchedulerJobInProcessBusy,
+  renewDistributedLease,
   runWithDistributedSchedulerLock,
   SchedulerJobTimeoutError,
   SchedulerLeaseLostError,
+  SchedulerLeaseUncertainError,
+  SchedulerShutdownError,
+  tryAcquireDistributedLease,
+  verifyDistributedLeaseOwnership,
   waitForActiveSchedulerJobs,
 } from '../src/services/schedulerService.ts';
 import { evaluateAndTriggerPeakStudyReminder } from '../src/services/peakStudyReminderService.ts';
@@ -819,6 +827,433 @@ async function main() {
           .where(eq(schedulerLeases.jobName, stolenJobName));
       }
     });
+
+    await runTest(
+      '11. Scheduler lease state machine: heartbeat false, DB errors (OWNERSHIP_UNCERTAIN), short outage recovery & outage > TTL (LOST)',
+      async () => {
+        const prefix = `test_sched_p2_${Date.now()}`;
+
+        // 11a. Heartbeat returns false -> immediate LOST, signal aborted, irreversible step blocked
+        {
+          let observedStates: string[] = [];
+          let irreversibleRan = false;
+          let finalizeCalls = 0;
+
+          await assert.rejects(
+            () =>
+              runWithDistributedSchedulerLock(
+                {
+                  jobName: `${prefix}_hb_false`,
+                  leaseTtlMs: 300,
+                  heartbeatIntervalMs: 30,
+                  cooldownMs: 1_000,
+                  maxExecutionMs: 2_000,
+                  instanceId: 'replica-a',
+                  internalHooks: {
+                    acquireLease: async () => true,
+                    renewLease: async () => false,
+                    verifyLease: async () => false,
+                    finalizeLease: async () => {
+                      finalizeCalls += 1;
+                      return true;
+                    },
+                  },
+                },
+                async (ctx) => {
+                  observedStates.push(ctx.getOwnershipState());
+                  await new Promise((r) => setTimeout(r, 80));
+                  observedStates.push(ctx.getOwnershipState());
+                  await ctx.runIrreversibleStep(async () => {
+                    irreversibleRan = true;
+                  });
+                }
+              ),
+            (err: unknown) => err instanceof SchedulerLeaseLostError
+          );
+
+          assert.equal(observedStates[0], 'OWNED');
+          assert.equal(irreversibleRan, false, 'Irreversible step must not run after heartbeat returns false');
+          assert.equal(
+            finalizeCalls,
+            0,
+            'Worker that lost ownership must not attempt to finalize/overwrite lease row'
+          );
+        }
+
+        // 11b. Heartbeat throws DB error -> immediate OWNERSHIP_UNCERTAIN blocks irreversible write;
+        //      short outage (< TTL) recovers to OWNED when DB comes back and reaches COMPLETED.
+        {
+          let dbDown = true;
+          let uncertainObserved = false;
+          let uncertainBlockedWrite = false;
+          let writeRanAfterRecovery = false;
+          let hbAttempts = 0;
+
+          let heartbeatFailedOnce!: () => void;
+          const waitForFailedHeartbeat = new Promise<void>((r) => {
+            heartbeatFailedOnce = r;
+          });
+          let heartbeatRecovered!: () => void;
+          const waitForRecoveredHeartbeat = new Promise<void>((r) => {
+            heartbeatRecovered = r;
+          });
+
+          const outcome = await runWithDistributedSchedulerLock(
+            {
+              jobName: `${prefix}_short_outage`,
+              leaseTtlMs: 600,
+              heartbeatIntervalMs: 30,
+              cooldownMs: 1_000,
+              maxExecutionMs: 3_000,
+              instanceId: 'replica-recover',
+              internalHooks: {
+                acquireLease: async () => true,
+                renewLease: async () => {
+                  hbAttempts += 1;
+                  if (dbDown) {
+                    if (hbAttempts === 1) heartbeatFailedOnce();
+                    throw Object.assign(new Error('ECONNREFUSED: PostgreSQL temporarily unreachable'), {
+                      code: 'ECONNREFUSED',
+                    });
+                  }
+                  heartbeatRecovered();
+                  return true;
+                },
+                verifyLease: async () => !dbDown,
+                finalizeLease: async () => true,
+              },
+            },
+            async (ctx) => {
+              await waitForFailedHeartbeat;
+              await new Promise((r) => setTimeout(r, 10));
+              assert.equal(ctx.getOwnershipState(), 'OWNERSHIP_UNCERTAIN');
+              uncertainObserved = true;
+
+              // Attempting an irreversible write during OWNERSHIP_UNCERTAIN must fail closed
+              await assert.rejects(
+                () =>
+                  ctx.runIrreversibleStep(async () => {
+                    writeRanAfterRecovery = true;
+                  }),
+                (err: unknown) => err instanceof SchedulerLeaseUncertainError
+              );
+              uncertainBlockedWrite = true;
+
+              // DB recovers before TTL expires -> next heartbeat restores OWNED
+              dbDown = false;
+              await waitForRecoveredHeartbeat;
+              await new Promise((r) => setTimeout(r, 10));
+              assert.equal(ctx.getOwnershipState(), 'OWNED');
+
+              await ctx.runIrreversibleStep(async () => {
+                writeRanAfterRecovery = true;
+              });
+              return 'recovered-ok';
+            }
+          );
+
+          assert.equal(uncertainObserved, true);
+          assert.equal(uncertainBlockedWrite, true);
+          assert.equal(writeRanAfterRecovery, true);
+          assert.equal(outcome.executed, true);
+          assert.equal(outcome.ownershipState, 'COMPLETED');
+          assert.equal(outcome.result, 'recovered-ok');
+        }
+
+        // 11c. PostgreSQL unavailable longer than lease TTL -> deterministic LOST + signal abort
+        {
+          let observedAbortSignal: AbortSignal | null = null;
+          let irreversibleBlockedAfterExpiry = false;
+
+          await assert.rejects(
+            () =>
+              runWithDistributedSchedulerLock(
+                {
+                  jobName: `${prefix}_long_outage`,
+                  leaseTtlMs: 120,
+                  heartbeatIntervalMs: 25,
+                  cooldownMs: 1_000,
+                  maxExecutionMs: 2_000,
+                  instanceId: 'replica-outage',
+                  internalHooks: {
+                    acquireLease: async () => true,
+                    renewLease: async () => {
+                      throw new Error('PostgreSQL connection timed out');
+                    },
+                    verifyLease: async () => {
+                      throw new Error('PostgreSQL connection timed out');
+                    },
+                    finalizeLease: async () => true,
+                  },
+                },
+                async (ctx) => {
+                  observedAbortSignal = ctx.signal;
+                  await new Promise<void>((resolve) => {
+                    ctx.signal.addEventListener('abort', () => resolve(), { once: true });
+                  });
+                  assert.equal(ctx.getOwnershipState(), 'LOST');
+                  await assert.rejects(
+                    () => ctx.runIrreversibleStep(async () => undefined),
+                    (err: unknown) => err instanceof SchedulerLeaseLostError
+                  );
+                  irreversibleBlockedAfterExpiry = true;
+                  ctx.assertLeaseOwned();
+                }
+              ),
+            (err: unknown) => err instanceof SchedulerLeaseLostError
+          );
+
+          assert.ok(observedAbortSignal && (observedAbortSignal as AbortSignal).aborted);
+          assert.equal(irreversibleBlockedAfterExpiry, true);
+        }
+      }
+    );
+
+    await runTest(
+      '12. Real PostgreSQL lease expiry: second replica acquires expired lease & recovered original replica cannot renew or overwrite it',
+      async () => {
+        const jobName = `test_sched_pg_takeover_${Date.now()}`;
+        const t0 = new Date('2026-12-01T12:00:00.000Z');
+        const tAfterTtl = new Date(t0.getTime() + 10_000); // > 2000ms TTL
+
+        try {
+          // Replica A acquires at t0 with 2s TTL
+          const acquiredA = await tryAcquireDistributedLease({
+            jobName,
+            leaseTtlMs: 2_000,
+            instanceId: 'replica-original',
+            now: t0,
+          });
+          assert.equal(acquiredA, true);
+
+          // Simulate DB outage > TTL: at tAfterTtl, Replica A tries to renew BEFORE Replica B even arrives
+          // SQL `lease_expires_at > now` MUST reject the expired renewal!
+          const lateRenewA = await renewDistributedLease({
+            jobName,
+            leaseTtlMs: 2_000,
+            instanceId: 'replica-original',
+            now: tAfterTtl,
+          });
+          assert.equal(
+            lateRenewA,
+            false,
+            'Recovered replica must NOT be able to renew an already-expired lease'
+          );
+
+          const lateVerifyA = await verifyDistributedLeaseOwnership({
+            jobName,
+            instanceId: 'replica-original',
+            now: tAfterTtl,
+          });
+          assert.equal(lateVerifyA, false);
+
+          // Replica B acquires the expired lease cleanly at tAfterTtl
+          const acquiredB = await tryAcquireDistributedLease({
+            jobName,
+            leaseTtlMs: 5_000,
+            instanceId: 'replica-takeover',
+            now: tAfterTtl,
+          });
+          assert.equal(acquiredB, true);
+
+          // Replica A tries to finalize after Replica B took over -> MUST return false & NOT touch Replica B's row!
+          const rogueFinalizeA = await finalizeDistributedLease({
+            jobName,
+            instanceId: 'replica-original',
+            cooldownMs: 0,
+            status: 'FAILED',
+            errorMessage: 'stale worker failure',
+            now: tAfterTtl,
+          });
+          assert.equal(rogueFinalizeA, false);
+
+          const [row] = await db
+            .select()
+            .from(schedulerLeases)
+            .where(eq(schedulerLeases.jobName, jobName));
+          assert.equal(row?.lockedBy, 'replica-takeover');
+          assert.equal(row?.lastStatus, 'RUNNING');
+          assert.equal(row?.lastError, null);
+        } finally {
+          await db.delete(schedulerLeases).where(eq(schedulerLeases.jobName, jobName));
+        }
+      }
+    );
+
+    await runTest(
+      '13. Uncooperative job ignoring AbortSignal is fenced locally & across replicas and blocked from late DB writes',
+      async () => {
+        const jobName = `test_sched_zombie_${Date.now()}`;
+        const unhandledErrors: unknown[] = [];
+        const onUnhandled = (reason: unknown) => unhandledErrors.push(reason);
+        process.on('unhandledRejection', onUnhandled);
+
+        let releaseZombie!: () => void;
+        const zombieGate = new Promise<void>((r) => {
+          releaseZombie = r;
+        });
+        let lateDbWriteAttempted = false;
+        let lateDbWriteSucceeded = false;
+        let lateWriteBlockedByError = false;
+
+        try {
+          await assert.rejects(
+            () =>
+              runWithDistributedSchedulerLock(
+                {
+                  jobName,
+                  leaseTtlMs: 800,
+                  heartbeatIntervalMs: 150,
+                  cooldownMs: 3_000,
+                  maxExecutionMs: 800,
+                  instanceId: 'replica-zombie',
+                },
+                async (ctx) => {
+                  // Intentionally ignore ctx.signal and wait until released AFTER timeout
+                  await zombieGate;
+                  lateDbWriteAttempted = true;
+                  try {
+                    await ctx.runIrreversibleStep(async () => {
+                      lateDbWriteSucceeded = true;
+                    });
+                  } catch (err) {
+                    if (
+                      err instanceof SchedulerJobTimeoutError ||
+                      err instanceof SchedulerLeaseLostError
+                    ) {
+                      lateWriteBlockedByError = true;
+                    }
+                    throw err;
+                  }
+                  return 'zombie-done';
+                }
+              ),
+            (err: unknown) => err instanceof SchedulerJobTimeoutError && err.jobName === jobName
+          );
+
+          // Immediately after timeout while zombie is STILL running:
+          // 1. Local job slot MUST stay fenced (IN_PROCESS_BUSY)
+          assert.equal(
+            isSchedulerJobInProcessBusy(jobName),
+            true,
+            'Local job slot must stay fenced while uncooperative zombie task is still running'
+          );
+          const localOverlap = await runWithDistributedSchedulerLock(
+            {
+              jobName,
+              leaseTtlMs: 800,
+              cooldownMs: 3_000,
+              instanceId: 'replica-zombie',
+            },
+            async () => 'should-not-overlap-locally'
+          );
+          assert.equal(localOverlap.executed, false);
+          assert.equal(localOverlap.skippedReason, 'IN_PROCESS_BUSY');
+
+          // 2. A second replica MUST NOT acquire the lease while the failure fence cooldown holds
+          const remoteOverlap = await runWithDistributedSchedulerLock(
+            {
+              jobName: `${jobName}_check_remote`,
+              leaseTtlMs: 800,
+              cooldownMs: 3_000,
+              instanceId: 'replica-second',
+              internalHooks: {
+                acquireLease: (p) =>
+                  tryAcquireDistributedLease({
+                    ...p,
+                    jobName,
+                  }),
+              },
+            },
+            async () => 'should-not-overlap-remotely'
+          );
+          assert.equal(remoteOverlap.executed, false);
+          assert.equal(remoteOverlap.skippedReason, 'LEASE_HELD_BY_OTHER_REPLICA');
+
+          // 3. Now release the zombie and verify its late irreversible write is blocked and produces zero unhandled rejections
+          releaseZombie();
+          await new Promise((r) => setTimeout(r, 60));
+
+          assert.equal(lateDbWriteAttempted, true);
+          assert.equal(lateDbWriteSucceeded, false, 'Timed-out zombie must NOT commit late DB writes');
+          assert.equal(lateWriteBlockedByError, true);
+          assert.equal(
+            isSchedulerJobInProcessBusy(jobName),
+            false,
+            'Local job slot should release once zombie task actually settles'
+          );
+          assert.equal(unhandledErrors.length, 0, 'Timed-out zombie must not emit unhandledRejection');
+        } finally {
+          process.off('unhandledRejection', onUnhandled);
+          await db.delete(schedulerLeases).where(eq(schedulerLeases.jobName, jobName));
+        }
+      }
+    );
+
+    await runTest(
+      '14. Graceful shutdown cancels active scheduled jobs via AbortSignal & abortAllActiveSchedulerJobs and prevents new starts',
+      async () => {
+        const jobNameA = `test_sched_shutdown_sig_${Date.now()}`;
+        const jobNameB = `test_sched_shutdown_global_${Date.now()}`;
+
+        try {
+          // 14a. Already-aborted shutdown signal skips lease acquisition immediately
+          const preAborted = new AbortController();
+          preAborted.abort('SIGTERM');
+          const skipped = await runWithDistributedSchedulerLock(
+            {
+              jobName: jobNameA,
+              leaseTtlMs: 1_000,
+              cooldownMs: 1_000,
+              signal: preAborted.signal,
+            },
+            async () => 'never-runs'
+          );
+          assert.equal(skipped.executed, false);
+          assert.equal(skipped.skippedReason, 'SHUTDOWN_IN_PROGRESS');
+
+          // 14b. Mid-execution graceful shutdown via abortAllActiveSchedulerJobs aborts active task cleanly
+          let taskEntered!: () => void;
+          const waitEntered = new Promise<void>((r) => {
+            taskEntered = r;
+          });
+          let postAbortStepExecuted = false;
+
+          const activeRun = runWithDistributedSchedulerLock(
+            {
+              jobName: jobNameB,
+              leaseTtlMs: 2_000,
+              cooldownMs: 1_000,
+              maxExecutionMs: 5_000,
+              instanceId: 'replica-shutdown',
+            },
+            async (ctx) => {
+              taskEntered();
+              await new Promise<void>((resolve) => {
+                ctx.signal.addEventListener('abort', () => resolve(), { once: true });
+              });
+              await ctx.runIrreversibleStep(async () => {
+                postAbortStepExecuted = true;
+              });
+            }
+          );
+
+          await waitEntered;
+          const abortedCount = abortAllActiveSchedulerJobs('signal:SIGTERM');
+          assert(abortedCount >= 1, 'abortAllActiveSchedulerJobs must signal active jobs');
+
+          await assert.rejects(
+            () => activeRun,
+            (err: unknown) => err instanceof SchedulerShutdownError && err.jobName === jobNameB
+          );
+          assert.equal(postAbortStepExecuted, false, 'Post-shutdown irreversible step must be blocked');
+          assert.equal(await waitForActiveSchedulerJobs(1_000), true);
+        } finally {
+          await db.delete(schedulerLeases).where(eq(schedulerLeases.jobName, jobNameA));
+          await db.delete(schedulerLeases).where(eq(schedulerLeases.jobName, jobNameB));
+        }
+      }
+    );
 
     console.log(`\nAll ${passed} TASK 10 infrastructure & production security tests passed.\n`);
   } finally {

@@ -1724,11 +1724,19 @@ export async function expireStalePendingPayments(options?: {
   maxAgeMs?: number;
   now?: Date;
   batchLimit?: number;
+  signal?: AbortSignal;
+  beforeEachPayment?: () => Promise<void> | void;
 }): Promise<{
   expiredPaymentCount: number;
   expiredSubscriptionCount: number;
   referenceCodes: string[];
 }> {
+  if (options?.signal?.aborted) {
+    throw options.signal.reason instanceof Error
+      ? options.signal.reason
+      : new Error('Stale pending payment expiration aborted.');
+  }
+
   const now = options?.now ?? new Date();
   const maxAgeMs = Math.max(60_000, options?.maxAgeMs ?? DEFAULT_STALE_PENDING_PAYMENT_MAX_AGE_MS);
   const cutoff = new Date(now.getTime() - maxAgeMs);
@@ -1749,6 +1757,15 @@ export async function expireStalePendingPayments(options?: {
   const referenceCodes: string[] = [];
 
   for (const candidate of staleCandidates) {
+    if (options?.signal?.aborted) {
+      throw options.signal.reason instanceof Error
+        ? options.signal.reason
+        : new Error('Stale pending payment expiration aborted.');
+    }
+    if (options?.beforeEachPayment) {
+      await options.beforeEachPayment();
+    }
+
     const expired = await db.transaction(async (tx) => {
       // Global lock order: student_profiles -> payments -> subscriptions
       await tx

@@ -1,6 +1,9 @@
 import fs from 'fs';
 import path from 'path';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { validatePaymentGatewayConfig } from '../services/paymentGateway.ts';
+
+export type DocumentStorageMode = 'single_replica_local' | 'shared_posix';
 
 export class StartupConfigError extends Error {
   missingOrInvalid: string[];
@@ -30,6 +33,10 @@ export interface AppRuntimeConfig {
   sqlIdleTimeoutMs: number;
   sqlStatementTimeoutMs: number;
   sqlSslMode: 'disable' | 'require';
+  documentStorageMode: DocumentStorageMode;
+  documentStorageRoot: string;
+  deploymentReplicas: number;
+  paymentProviderMode: 'live' | 'test' | 'unconfigured';
 }
 
 const PLACEHOLDER_SECRETS = new Set([
@@ -186,11 +193,39 @@ export function validateStartupEnvironment(
     }
   }
 
-  // Payment gateway configuration pairing check
-  const chargilyKey = (env.CHARGILY_API_KEY ?? '').trim();
-  const chargilyWebhookSecret = (env.CHARGILY_WEBHOOK_SECRET ?? '').trim();
-  if ((chargilyKey && !chargilyWebhookSecret) || (!chargilyKey && chargilyWebhookSecret)) {
-    errors.push('CHARGILY_API_KEY and CHARGILY_WEBHOOK_SECRET must both be configured together');
+  // Payment gateway configuration validation (fail closed on missing/invalid CHARGILY_MODE or partial credentials)
+  const paymentValidation = validatePaymentGatewayConfig(env);
+  if (!paymentValidation.valid) {
+    errors.push(...paymentValidation.errors);
+  }
+
+  // Document storage topology & multi-replica deployment guard (fail closed)
+  const rawStorageMode = (env.DOCUMENT_STORAGE_MODE || 'single_replica_local').trim().toLowerCase();
+  if (rawStorageMode !== 'single_replica_local' && rawStorageMode !== 'shared_posix') {
+    errors.push(
+      'DOCUMENT_STORAGE_MODE must be either "single_replica_local" or "shared_posix"'
+    );
+  }
+  const documentStorageMode: DocumentStorageMode =
+    rawStorageMode === 'shared_posix' ? 'shared_posix' : 'single_replica_local';
+
+  const deploymentReplicas = parseBoundedInt(env, 'DEPLOYMENT_REPLICAS', 1, 1, 100, errors);
+  const explicitStorageRoot = (env.DOCUMENT_STORAGE_ROOT ?? '').trim();
+  const documentStorageRoot = path.resolve(
+    process.cwd(),
+    explicitStorageRoot || path.join('storage', 'documents')
+  );
+
+  if (documentStorageMode === 'shared_posix' && isPlaceholderOrEmpty(explicitStorageRoot)) {
+    errors.push(
+      'DOCUMENT_STORAGE_ROOT must be explicitly configured to the shared persistent mount path when DOCUMENT_STORAGE_MODE=shared_posix'
+    );
+  }
+
+  if (isProduction && deploymentReplicas > 1 && documentStorageMode !== 'shared_posix') {
+    errors.push(
+      'Multi-replica production deployments (DEPLOYMENT_REPLICAS > 1) cannot use DOCUMENT_STORAGE_MODE=single_replica_local; configure a shared persistent POSIX mount (DOCUMENT_STORAGE_MODE=shared_posix + DOCUMENT_STORAGE_ROOT) or restrict DEPLOYMENT_REPLICAS=1'
+    );
   }
 
   // Origin / CORS validation
@@ -307,5 +342,9 @@ export function validateStartupEnvironment(
     sqlIdleTimeoutMs,
     sqlStatementTimeoutMs,
     sqlSslMode,
+    documentStorageMode,
+    documentStorageRoot,
+    deploymentReplicas,
+    paymentProviderMode: paymentValidation.status.mode,
   };
 }

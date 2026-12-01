@@ -485,8 +485,18 @@ export async function getUserPeakStudyWindowInsight(
 
 export async function evaluateAndTriggerPeakStudyReminder(
   uid: string,
-  options?: { tzOffsetMinutes?: number; now?: Date }
+  options?: {
+    tzOffsetMinutes?: number;
+    now?: Date;
+    signal?: AbortSignal;
+    beforeWrite?: () => Promise<void> | void;
+  }
 ): Promise<SmartReminderEvaluationResult> {
+  if (options?.signal?.aborted) {
+    throw options.signal.reason instanceof Error
+      ? options.signal.reason
+      : new Error('Peak study reminder evaluation aborted.');
+  }
   const now = options?.now ?? new Date();
   const tzOffsetMinutes = sanitizeTzOffsetMinutes(options?.tzOffsetMinutes);
 
@@ -592,6 +602,15 @@ export async function evaluateAndTriggerPeakStudyReminder(
     };
   }
 
+  if (options?.signal?.aborted) {
+    throw options.signal.reason instanceof Error
+      ? options.signal.reason
+      : new Error('Peak study reminder aborted before notification write.');
+  }
+  if (options?.beforeWrite) {
+    await options.beforeWrite();
+  }
+
   const prioritySubject = await getNextPrioritySubject(uid);
   const copy = buildPeakReminderCopy({
     lang,
@@ -606,6 +625,12 @@ export async function evaluateAndTriggerPeakStudyReminder(
   // or parallel triggers can never emit duplicate daily peak study reminders.
   const txOutcome = await db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`peak_reminder:${uid}`}))`);
+
+    if (options?.signal?.aborted) {
+      throw options.signal.reason instanceof Error
+        ? options.signal.reason
+        : new Error('Peak study reminder aborted inside transaction.');
+    }
 
     const sentInsideLock = await hasSentPeakReminderToday(uid, now, tx);
     if (sentInsideLock) {
@@ -650,10 +675,19 @@ export async function evaluateAndTriggerPeakStudyReminder(
   };
 }
 
-export async function runAutomatedPeakReminderSweep(): Promise<{
+export async function runAutomatedPeakReminderSweep(options?: {
+  signal?: AbortSignal;
+  beforeEachStudent?: () => Promise<void> | void;
+}): Promise<{
   evaluated: number;
   triggered: number;
 }> {
+  if (options?.signal?.aborted) {
+    throw options.signal.reason instanceof Error
+      ? options.signal.reason
+      : new Error('Peak study reminder sweep aborted.');
+  }
+
   const activeStudents = await db
     .select({ uid: profiles.uid })
     .from(profiles)
@@ -664,13 +698,36 @@ export async function runAutomatedPeakReminderSweep(): Promise<{
   let triggered = 0;
 
   for (const student of activeStudents) {
+    if (options?.signal?.aborted) {
+      throw options.signal.reason instanceof Error
+        ? options.signal.reason
+        : new Error('Peak study reminder sweep aborted.');
+    }
+    if (options?.beforeEachStudent) {
+      await options.beforeEachStudent();
+    }
+
     try {
       evaluated += 1;
-      const result = await evaluateAndTriggerPeakStudyReminder(student.uid);
+      const result = await evaluateAndTriggerPeakStudyReminder(student.uid, {
+        signal: options?.signal,
+        beforeWrite: options?.beforeEachStudent,
+      });
       if (result.notificationCreated) {
         triggered += 1;
       }
     } catch (error) {
+      // Never swallow lease-loss, timeout, or shutdown cancellation errors
+      if (
+        options?.signal?.aborted ||
+        (error instanceof Error &&
+          (error.name === 'SchedulerLeaseLostError' ||
+            error.name === 'SchedulerLeaseUncertainError' ||
+            error.name === 'SchedulerJobTimeoutError' ||
+            error.name === 'SchedulerShutdownError'))
+      ) {
+        throw error;
+      }
       console.error(`Peak study reminder sweep failed for ${student.uid}:`, error);
     }
   }

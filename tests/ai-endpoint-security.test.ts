@@ -1,17 +1,27 @@
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import http from 'node:http';
 import { and, desc, eq, inArray, like } from 'drizzle-orm';
+import { createApp } from '../server.ts';
 import { db } from '../src/db/index.ts';
 import {
+  aiConversations,
   aiDailyQuotaBuckets,
+  aiMessages,
   aiUsageLedger,
   apiRateLimitBuckets,
   auditLogs,
   profiles,
   studentProfiles,
 } from '../src/db/schema.ts';
-import { AiRequestTimeoutError, executeWithAiQuota, getCentralizedDailyAiUsage } from '../src/services/aiQuotaService.ts';
+import { createConversation } from '../src/db/tutor.ts';
+import {
+  AiRequestCancelledError,
+  AiRequestTimeoutError,
+  executeWithAiQuota,
+  getCentralizedDailyAiUsage,
+} from '../src/services/aiQuotaService.ts';
 import {
   ALLOWED_IMAGE_MIMES,
   ALLOWED_TUTOR_ATTACHMENT_MIMES,
@@ -80,6 +90,7 @@ async function cleanupTestArtifacts() {
     await db.delete(auditLogs).where(inArray(auditLogs.actorUid, createdUids));
     await db.delete(aiUsageLedger).where(inArray(aiUsageLedger.profileUid, createdUids));
     await db.delete(aiDailyQuotaBuckets).where(inArray(aiDailyQuotaBuckets.profileUid, createdUids));
+    await db.delete(aiConversations).where(inArray(aiConversations.profileUid, createdUids));
     for (const uid of createdUids) {
       await db.delete(apiRateLimitBuckets).where(eq(apiRateLimitBuckets.bucketKey, `ai:user:${uid}`));
     }
@@ -746,7 +757,151 @@ async function main() {
       assert.equal(retryRes.usage.reservedInFlight, 0);
     });
 
-    console.log('\nALL 8 GEMINI ENDPOINT SECURITY HARDENING TESTS PASSED');
+    // TEST 9: HTTP client disconnect propagates AbortSignal to Gemini config.abortSignal and prevents late DB writes
+    await runTest(
+      '9. HTTP client disconnect on /api/tutor/solve aborts Gemini abortSignal, releases quota, and blocks late persistence',
+      async () => {
+        const uid = await createTestUser();
+        const { conversation: conv } = await createConversation(uid, {
+          title: 'HTTP Disconnect Guard',
+          subjectName: 'Mathématiques',
+        });
+
+        // Verify safe error mapping for AiRequestCancelledError
+        const safeCancel = toSafeAiErrorResponse(new AiRequestCancelledError());
+        assert.equal(safeCancel.statusCode, 499);
+        assert.equal(safeCancel.body.code, 'AI_REQUEST_CANCELLED');
+
+        let observedAbortSignal: AbortSignal | null = null;
+        let geminiCalledResolve!: () => void;
+        const geminiCalled = new Promise<void>((r) => {
+          geminiCalledResolve = r;
+        });
+        let resolveLateGemini!: (resp: { text: string }) => void;
+
+        const fakeAiClient = {
+          models: {
+            generateContent: async (args: any) => {
+              observedAbortSignal = args?.config?.abortSignal ?? null;
+              geminiCalledResolve();
+              return new Promise<{ text: string }>((resolve) => {
+                resolveLateGemini = resolve;
+              });
+            },
+          },
+        };
+
+        const nowSec = Math.floor(Date.now() / 1000);
+        const { app } = await createApp({
+          verifyIdToken: async () => ({
+            aud: 'fahamni-test',
+            auth_time: nowSec - 10,
+            exp: nowSec + 3600,
+            iat: nowSec - 5,
+            iss: 'https://securetoken.google.com/fahamni-test',
+            sub: uid,
+            firebase: { identities: {}, sign_in_provider: 'google.com' },
+            uid,
+            email: `${uid}@test.fahamni.dz`,
+            email_verified: true,
+            name: 'Disconnect Student',
+          }),
+          aiClient: fakeAiClient,
+          mountFrontend: false,
+        });
+
+        const server = await new Promise<http.Server>((resolve) => {
+          const srv = app.listen(0, '127.0.0.1', () => resolve(srv));
+        });
+
+        try {
+          const addr = server.address();
+          assert.ok(addr && typeof addr === 'object');
+
+          const payload = JSON.stringify({
+            conversationId: conv.id,
+            message: 'Calculer la limite de sin(x)/x en 0',
+            subject: 'Mathématiques',
+            dialect: 'fr',
+            tone: 'direct',
+          });
+
+          const clientReq = http.request(
+            {
+              host: '127.0.0.1',
+              port: addr.port,
+              path: '/api/tutor/solve',
+              method: 'POST',
+              headers: {
+                Authorization: 'Bearer test-disconnect-token',
+                'Content-Type': 'application/json',
+                'Content-Length': Buffer.byteLength(payload),
+              },
+            },
+            () => {}
+          );
+          clientReq.on('error', () => {
+            // Expected ECONNRESET when client destroys socket intentionally
+          });
+          clientReq.write(payload);
+          clientReq.end();
+
+          // Wait until Gemini mock has been entered
+          await geminiCalled;
+          assert.ok(observedAbortSignal, 'Route must pass AbortSignal in Gemini config.abortSignal');
+          assert.equal((observedAbortSignal as AbortSignal).aborted, false);
+
+          // Disconnect the HTTP client mid-flight
+          clientReq.destroy();
+
+          // Wait briefly for Express res.close -> AbortController.abort()
+          for (let i = 0; i < 30 && !(observedAbortSignal as AbortSignal).aborted; i += 1) {
+            await new Promise((r) => setTimeout(r, 15));
+          }
+          assert.equal(
+            (observedAbortSignal as AbortSignal).aborted,
+            true,
+            'Disconnecting HTTP client must abort Gemini config.abortSignal'
+          );
+
+          // Now deliberately resolve Gemini with valid tutor JSON AFTER client disconnected
+          resolveLateGemini({
+            text: JSON.stringify({
+              intro: 'La limite est 1.',
+              expressionLatex: '\\lim_{x \\to 0} \\frac{\\sin x}{x} = 1',
+              steps: [
+                {
+                  title: 'Limite usuelle',
+                  badge: '1 pt',
+                  explanation: 'Résultat classique du programme 3AS.',
+                  formulaLatex: '\\lim_{x \\to 0} \\frac{\\sin x}{x} = 1',
+                },
+              ],
+              geometricNote: 'Tangente de pente 1 à l’origine.',
+              trapWarning: 'Valable uniquement en radians.',
+              followUpPrompt: 'Essayez sin(3x)/x.',
+            }),
+          });
+          await new Promise((r) => setTimeout(r, 80));
+
+          // Verify zero late messages were persisted (only the initial 1 welcome message remains) and zero quota was consumed
+          const msgs = await db
+            .select()
+            .from(aiMessages)
+            .where(eq(aiMessages.conversationId, conv.id));
+          assert.equal(msgs.length, 1, 'Disconnected client must not persist late tutor messages');
+
+          const usage = await getCentralizedDailyAiUsage(uid);
+          assert.equal(usage.consumedToday, 0, 'Disconnected client must not consume AI quota');
+          assert.equal(usage.reservedInFlight, 0, 'Disconnected client must release AI quota reservation');
+        } finally {
+          server.closeAllConnections?.();
+          await new Promise<void>((resolve) => server.close(() => resolve()));
+        }
+      }
+    );
+
+    console.log('\nALL 9 GEMINI ENDPOINT SECURITY HARDENING TESTS PASSED');
   } finally {
     await cleanupTestArtifacts();
   }

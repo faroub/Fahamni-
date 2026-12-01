@@ -40,7 +40,9 @@ import {
   sanitizePdfFilename,
   saveValidatedPdfDocument,
   uploadAndLinkExamPdf,
+  verifyDocumentStorageWritable,
 } from '../src/db/documents.ts';
+import { validateStartupEnvironment } from '../src/lib/envConfig.ts';
 import { createConversation, getConversationForPdfExport } from '../src/db/tutor.ts';
 import { generateTutorConversationPdfBuffer } from '../src/services/tutorPdfExportService.ts';
 import {
@@ -1092,17 +1094,231 @@ async function main() {
       }
     });
 
+    // 8. Concurrent upload vs orphan reconciliation, streaming SHA-256 tamper detection & concurrent upload/delete
+    await runTest('8. Concurrent upload vs orphan reconcile (gracePeriodMs=0), streaming SHA-256 tamper detection & concurrent delete', async () => {
+      const storageRoot = getDocumentStorageRoot();
+
+      // 8a. Startup storage writability probe succeeds
+      const probe = await verifyDocumentStorageWritable();
+      assert.equal(probe.rootPath, storageRoot);
+
+      // 8b. Concurrent upload must NOT have its staging or promoted file deleted by reconcileOrphanedDocumentFiles({ gracePeriodMs: 0 })
+      const pdfBuf = makeValidPdfBuffer('Concurrent Reconcile Protection PDF');
+      const base64 = pdfBuf.toString('base64');
+      let reconcileCalledMidUpload = false;
+      let midUploadRemovedOrphans: string[] = [];
+      let midUploadRemovedTemps: string[] = [];
+
+      const docProtected = await saveValidatedPdfDocument(
+        {
+          fileBase64: base64,
+          originalFilename: 'concurrent-upload-reconcile.pdf',
+          uploadedByUid: admin.account.uid,
+          visibility: 'AUTHENTICATED',
+        },
+        {
+          beforeCommitHook: async () => {
+            reconcileCalledMidUpload = true;
+            // At this instant the final .pdf is promoted on disk, while the DB row is uncommitted!
+            const rec = await reconcileOrphanedDocumentFiles({ gracePeriodMs: 0 });
+            midUploadRemovedOrphans = rec.removedOrphanPdfFiles;
+            midUploadRemovedTemps = rec.removedTempFiles;
+          },
+        }
+      );
+      createdDocumentIds.push(docProtected.id);
+      createdDiskPaths.push(path.join(storageRoot, docProtected.storageKey));
+
+      assert.equal(reconcileCalledMidUpload, true, 'beforeCommitHook must execute during upload');
+      assert.ok(
+        !midUploadRemovedOrphans.includes(docProtected.storageKey),
+        'Reconciliation must NEVER delete an in-flight upload file before DB commit'
+      );
+      assert.ok(
+        !midUploadRemovedTemps.includes(`${docProtected.storageKey}.tmp`),
+        'Reconciliation must NEVER delete an in-flight staging temp file'
+      );
+      assert.equal(
+        fs.existsSync(path.join(storageRoot, docProtected.storageKey)),
+        true,
+        'Committed upload file must survive concurrent reconciliation'
+      );
+
+      // Verify clean streaming read succeeds on untampered file
+      const validStreamResult = await getDocumentStreamForUser(docProtected.id, studentA.account);
+      assert.ok(validStreamResult, 'Expected valid stream descriptor');
+      assert.equal(validStreamResult.doc.id, docProtected.id);
+      validStreamResult.createReadStream().destroy();
+
+      // 8c. Streaming SHA-256 verification detects disk tampering even when sizeBytes & %PDF- header are preserved
+      const diskPath = path.join(storageRoot, docProtected.storageKey);
+      const originalBytes = fs.readFileSync(diskPath);
+      const tamperedBytes = Buffer.from(originalBytes);
+      // Mutate 1 byte inside the PDF text payload while preserving exact file size & %PDF- header
+      const markerIdx = tamperedBytes.indexOf('Concurrent Reconcile');
+      assert.ok(markerIdx > 16, 'Expected payload marker inside minimal PDF');
+      tamperedBytes[markerIdx] = tamperedBytes[markerIdx] === 0x43 ? 0x58 : 0x43;
+      assert.equal(tamperedBytes.length, originalBytes.length);
+      fs.writeFileSync(diskPath, tamperedBytes);
+
+      await assert.rejects(
+        getDocumentStreamForUser(docProtected.id, studentA.account),
+        (err: unknown) => err instanceof DocumentStorageError && err.code === 'DOCUMENT_CHECKSUM_MISMATCH',
+        'getDocumentStreamForUser must reject tampered disk file with DOCUMENT_CHECKSUM_MISMATCH'
+      );
+
+      // Restore valid bytes so cleanup/delete verifies normally
+      fs.writeFileSync(diskPath, originalBytes);
+
+      // 8d. Concurrent uploads & deletions stay isolated and never corrupt surviving files
+      const concurrentUploads = await Promise.all([
+        saveValidatedPdfDocument({
+          fileBase64: makeValidPdfBuffer('Concurrent Doc A').toString('base64'),
+          originalFilename: 'concurrent-a.pdf',
+          uploadedByUid: admin.account.uid,
+          visibility: 'AUTHENTICATED',
+        }),
+        saveValidatedPdfDocument({
+          fileBase64: makeValidPdfBuffer('Concurrent Doc B').toString('base64'),
+          originalFilename: 'concurrent-b.pdf',
+          uploadedByUid: admin.account.uid,
+          visibility: 'AUTHENTICATED',
+        }),
+      ]);
+      for (const d of concurrentUploads) {
+        createdDocumentIds.push(d.id);
+        createdDiskPaths.push(path.join(storageRoot, d.storageKey));
+      }
+
+      // Delete docProtected and concurrentUploads[0] concurrently while uploading a 3rd doc
+      const [, , docC] = await Promise.all([
+        deleteDocumentForAdmin(docProtected.id, admin.account.uid),
+        deleteDocumentForAdmin(concurrentUploads[0].id, admin.account.uid),
+        saveValidatedPdfDocument({
+          fileBase64: makeValidPdfBuffer('Concurrent Doc C').toString('base64'),
+          originalFilename: 'concurrent-c.pdf',
+          uploadedByUid: admin.account.uid,
+          visibility: 'AUTHENTICATED',
+        }),
+      ]);
+      createdDocumentIds.push(docC.id);
+      createdDiskPaths.push(path.join(storageRoot, docC.storageKey));
+
+      assert.equal(fs.existsSync(path.join(storageRoot, docProtected.storageKey)), false);
+      assert.equal(fs.existsSync(path.join(storageRoot, concurrentUploads[0].storageKey)), false);
+      assert.equal(fs.existsSync(path.join(storageRoot, concurrentUploads[1].storageKey)), true);
+      assert.equal(fs.existsSync(path.join(storageRoot, docC.storageKey)), true);
+
+      const streamB = await getDocumentStreamForUser(concurrentUploads[1].id, studentA.account);
+      assert.ok(streamB);
+      streamB.createReadStream().destroy();
+      const streamC = await getDocumentStreamForUser(docC.id, studentA.account);
+      assert.ok(streamC);
+      streamC.createReadStream().destroy();
+
+      return 'Concurrent upload survived gracePeriodMs=0 reconcile, streaming SHA-256 caught same-size disk tamper, concurrent upload/delete verified';
+    });
+
+    // 9. Production storage topology & multi-replica restriction fail-closed validation
+    await runTest('9. Startup config enforces explicit storage topology & blocks unsafe multi-replica local disk in production', async () => {
+      const baseProdEnv: NodeJS.ProcessEnv = {
+        NODE_ENV: 'production',
+        PORT: '3000',
+        APP_URL: 'https://fahamni.example.dz',
+        SQL_HOST: '10.0.0.5',
+        SQL_USER: 'fahamni_app',
+        SQL_PASSWORD: 'strong_production_password_1234',
+        SQL_DB_NAME: 'fahamni_prod',
+        SQL_SSL: 'require',
+        GEMINI_API_KEY: 'AIzaSyProdDummyKeyForValidationOnly123456',
+      };
+
+      // 9a. Single-replica local storage in production succeeds explicitly
+      const singleOk = validateStartupEnvironment(
+        {
+          ...baseProdEnv,
+          DOCUMENT_STORAGE_MODE: 'single_replica_local',
+          DEPLOYMENT_REPLICAS: '1',
+        },
+        { requireDistIndex: false }
+      );
+      assert.equal(singleOk.documentStorageMode, 'single_replica_local');
+      assert.equal(singleOk.deploymentReplicas, 1);
+
+      // 9b. Multi-replica in production with single_replica_local MUST FAIL CLOSED
+      assert.throws(
+        () =>
+          validateStartupEnvironment(
+            {
+              ...baseProdEnv,
+              DOCUMENT_STORAGE_MODE: 'single_replica_local',
+              DEPLOYMENT_REPLICAS: '3',
+            },
+            { requireDistIndex: false }
+          ),
+        (err: unknown) =>
+          err instanceof Error &&
+          err.message.includes('DEPLOYMENT_REPLICAS > 1') &&
+          err.message.includes('DOCUMENT_STORAGE_MODE=single_replica_local')
+      );
+
+      // 9c. shared_posix without explicit DOCUMENT_STORAGE_ROOT MUST FAIL CLOSED
+      assert.throws(
+        () =>
+          validateStartupEnvironment(
+            {
+              ...baseProdEnv,
+              DOCUMENT_STORAGE_MODE: 'shared_posix',
+              DEPLOYMENT_REPLICAS: '2',
+            },
+            { requireDistIndex: false }
+          ),
+        (err: unknown) =>
+          err instanceof Error && err.message.includes('DOCUMENT_STORAGE_ROOT must be explicitly configured')
+      );
+
+      // 9d. shared_posix with explicit DOCUMENT_STORAGE_ROOT and multiple replicas succeeds
+      const multiOk = validateStartupEnvironment(
+        {
+          ...baseProdEnv,
+          DOCUMENT_STORAGE_MODE: 'shared_posix',
+          DOCUMENT_STORAGE_ROOT: '/mnt/fahamni-shared/documents',
+          DEPLOYMENT_REPLICAS: '3',
+        },
+        { requireDistIndex: false }
+      );
+      assert.equal(multiOk.documentStorageMode, 'shared_posix');
+      assert.equal(multiOk.deploymentReplicas, 3);
+
+      // 9e. Invalid DOCUMENT_STORAGE_MODE fails closed
+      assert.throws(
+        () =>
+          validateStartupEnvironment(
+            {
+              ...baseProdEnv,
+              DOCUMENT_STORAGE_MODE: 'ephemeral_yolo',
+            },
+            { requireDistIndex: false }
+          ),
+        (err: unknown) =>
+          err instanceof Error && err.message.includes('DOCUMENT_STORAGE_MODE must be either')
+      );
+
+      return 'Single-replica restriction, multi-replica local-disk block, shared_posix root check & invalid mode rejection verified';
+    });
+
     console.log(`\nALL ${results.length}/${results.length} DOCUMENT STORAGE SECURITY TESTS PASSED.`);
   } finally {
     if (harness) {
       await harness.close();
     }
     await cleanup();
-    process.exit(0);
   }
 }
 
-main().catch((err) => {
-  console.error('\nTEST SUITE FAILED:', err);
-  void cleanup().finally(() => process.exit(1));
-});
+main()
+  .then(() => process.exit(0))
+  .catch((err) => {
+    console.error('\nTEST SUITE FAILED:', err);
+    process.exit(1);
+  });

@@ -8,6 +8,7 @@ import { getExerciseById } from '../db/practice.ts';
 import {
   AiQuotaError,
   AiQuotaExceededError,
+  AiRequestCancelledError,
   AiRequestTimeoutError,
 } from './aiQuotaService.ts';
 import {
@@ -1380,7 +1381,21 @@ export async function enforceAdminBootstrapRateLimits(params: {
   return { user: userCheck, ip: ipCheck };
 }
 
-export async function cleanupExpiredRateLimitBuckets(now: Date = new Date()): Promise<number> {
+export async function cleanupExpiredRateLimitBuckets(
+  now: Date = new Date(),
+  options?: {
+    signal?: AbortSignal;
+    beforeDelete?: () => Promise<void> | void;
+  }
+): Promise<number> {
+  if (options?.signal?.aborted) {
+    throw options.signal.reason instanceof Error
+      ? options.signal.reason
+      : new Error('Rate limit bucket cleanup aborted.');
+  }
+  if (options?.beforeDelete) {
+    await options.beforeDelete();
+  }
   const deleted = await db
     .delete(apiRateLimitBuckets)
     .where(lte(apiRateLimitBuckets.expiresAt, now))
@@ -1403,7 +1418,12 @@ export class GeminiConcurrencyLimiter {
     this.maxPerUser = Math.max(1, options?.maxPerUser ?? GEMINI_MAX_USER_CONCURRENCY);
   }
 
-  async run<T>(uid: string, fn: () => Promise<T>): Promise<T> {
+  async run<T>(uid: string, fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    if (signal?.aborted) {
+      const reason = signal.reason;
+      throw reason instanceof Error ? reason : new AiRequestCancelledError();
+    }
+
     const userCount = this.activeByUser.get(uid) ?? 0;
     if (userCount >= this.maxPerUser) {
       throw new AiConcurrencyError('USER', 5);
@@ -1414,9 +1434,11 @@ export class GeminiConcurrencyLimiter {
 
     this.activeGlobal += 1;
     this.activeByUser.set(uid, userCount + 1);
-    try {
-      return await fn();
-    } finally {
+
+    let released = false;
+    const releaseSlot = () => {
+      if (released) return;
+      released = true;
       this.activeGlobal = Math.max(0, this.activeGlobal - 1);
       const nextUser = (this.activeByUser.get(uid) ?? 1) - 1;
       if (nextUser <= 0) {
@@ -1424,6 +1446,22 @@ export class GeminiConcurrencyLimiter {
       } else {
         this.activeByUser.set(uid, nextUser);
       }
+    };
+
+    const onAbort = () => {
+      releaseSlot();
+    };
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    try {
+      return await fn();
+    } finally {
+      if (signal) {
+        signal.removeEventListener('abort', onAbort);
+      }
+      releaseSlot();
     }
   }
 
@@ -1615,6 +1653,17 @@ export function toSafeAiErrorResponse(err: unknown): SafeErrorResponse {
     return {
       statusCode: 504,
       headers: { 'Retry-After': '5' },
+      body: {
+        error: err.message,
+        code: err.code,
+      },
+    };
+  }
+
+  if (err instanceof AiRequestCancelledError) {
+    return {
+      statusCode: 499,
+      headers: {},
       body: {
         error: err.message,
         code: err.code,

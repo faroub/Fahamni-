@@ -8,6 +8,15 @@ on:
 
 # Principle of least privilege: read-only repository contents for all jobs by default.
 # No write tokens, deployment credentials, or production secrets are exposed to CI or pull requests.
+#
+# Pipeline Responsibility Boundary:
+#   1. Static Analysis            -> `build-verify-and-audit` (`npm run lint`)
+#   2. Build Verification         -> `build-verify-and-audit` (`npm run build`)
+#   3. Security Checks            -> `build-verify-and-audit` (`npm run verify:secrets`, `npm run audit:deps`)
+#   4. Automated QA               -> `qa-suite-and-coverage` (`scripts/qa-db-setup.ts`, `npm run test:coverage`)
+#   5. CI Release Authorization   -> `ci-release-authorization` (certifies CI gates passed; performs NO deployment)
+#   6. Actual Deployment          -> External CD platform (Cloud Run / container rollout + `npm run db:migrate`)
+#   7. Post-Deployment Health     -> External CD platform verification of `GET /api/health` and `GET /api/ready`
 permissions:
   contents: read
 
@@ -17,7 +26,7 @@ concurrency:
 
 jobs:
   build-verify-and-audit:
-    name: Typecheck, Build, Bundle Secret Scan & Supply-Chain Audit
+    name: Static Analysis, Build Verification & Security Checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -41,20 +50,20 @@ jobs:
       - name: Install dependencies deterministically from bun.lock
         run: bun install --frozen-lockfile
 
-      - name: TypeScript typecheck
+      - name: "[Static Analysis] TypeScript typecheck"
         run: npm run lint
 
-      - name: Build production frontend bundle
+      - name: "[Build Verification] Build production frontend bundle"
         run: npm run build
 
-      - name: Verify no server secrets exposed in dist bundle
+      - name: "[Security Check] Verify no server secrets exposed in dist bundle"
         run: npm run verify:secrets
 
-      - name: Audit dependencies (fail on unapproved high/critical advisories or expired exceptions)
+      - name: "[Security Check] Audit dependencies (fail on unapproved high/critical advisories or expired exceptions)"
         run: npm run audit:deps
 
   qa-suite-and-coverage:
-    name: Unit, Integration, E2E & Frontend QA Suite
+    name: Automated QA Suite & Coverage (Isolated PostgreSQL)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -85,6 +94,8 @@ jobs:
       SQL_DB_NAME: fahamni_test
       SQL_SSL: disable
       SCHEDULER_ENABLED: "false"
+      DOCUMENT_STORAGE_MODE: single_replica_local
+      DEPLOYMENT_REPLICAS: "1"
       GEMINI_API_KEY: test-gemini-key-placeholder-ci-only
     steps:
       - name: Checkout repository
@@ -105,13 +116,13 @@ jobs:
       - name: Install dependencies deterministically from bun.lock
         run: bun install --frozen-lockfile
 
-      - name: Initialize isolated QA PostgreSQL schema, migrations & taxonomy
+      - name: "[Automated QA] Initialize isolated QA PostgreSQL schema, migrations & taxonomy"
         run: npx tsx scripts/qa-db-setup.ts
 
-      - name: Build production frontend bundle for static/SPA tests
+      - name: "[Build Verification] Build production frontend bundle for static/SPA tests"
         run: npm run build
 
-      - name: Run full QA suite with c8 V8 coverage
+      - name: "[Automated QA] Run full QA suite with c8 V8 coverage"
         run: npm run test:coverage -- --skip-db-setup
 
       - name: Upload QA & Coverage Artifacts
@@ -122,13 +133,15 @@ jobs:
           path: coverage/
           retention-days: 14
 
-  deploy-gate:
-    name: Production Deployment Gate
+  ci-release-authorization:
+    name: CI Release Authorization Gate (No Deployment Executed)
     needs: [build-verify-and-audit, qa-suite-and-coverage]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
     steps:
-      - name: Confirm all QA and security gates passed
-        run: echo "All typecheck, secret-scan, supply-chain audit, unit, integration, E2E, and frontend QA gates passed."
+      - name: "[Release Authorization] Certify all CI static, build, security, and QA gates passed"
+        run: |
+          echo "CI release authorization passed (static analysis, build verification, secret scan, supply-chain audit, and automated QA)."
+          echo "NOTE: Actual production deployment, database migration execution (npm run db:migrate), and post-deployment /api/health & /api/ready verification are performed outside this CI workflow by the target CD platform."

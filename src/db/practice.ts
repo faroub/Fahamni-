@@ -290,8 +290,22 @@ export async function gradeAndPersistExerciseAnswer(
     aiFeedback?: string;
     idempotencyKey?: string | null;
   },
-  internalOptions?: { beforeCommitHook?: () => Promise<void> }
+  internalOptions?: { beforeCommitHook?: () => Promise<void>; signal?: AbortSignal }
 ): Promise<PracticeSubmissionOutcome | null> {
+  const throwIfAborted = () => {
+    if (internalOptions?.signal?.aborted) {
+      const reason = internalOptions.signal.reason;
+      throw reason instanceof Error
+        ? reason
+        : new AssessmentError(
+            499,
+            'PERSISTENCE_CANCELLED',
+            'Practice grading persistence was cancelled before completion.'
+          );
+    }
+  };
+  throwIfAborted();
+
   const cleanIdempotencyKey = params.idempotencyKey?.trim().slice(0, 128) || null;
   const trimmedAnswer = String(params.submittedAnswer ?? '').trim();
   if (!trimmedAnswer) {
@@ -302,11 +316,13 @@ export async function gradeAndPersistExerciseAnswer(
 
   try {
     return await db.transaction(async (tx) => {
+      throwIfAborted();
       // Serialize concurrent submissions sharing the same (uid, idempotencyKey)
       if (cleanIdempotencyKey) {
         await tx.execute(
           sql`SELECT pg_advisory_xact_lock(hashtext(${`${params.uid}:practice:${cleanIdempotencyKey}`}))`
         );
+        throwIfAborted();
       }
 
       const exerciseRows = await tx
@@ -493,6 +509,7 @@ export async function gradeAndPersistExerciseAnswer(
       if (internalOptions?.beforeCommitHook) {
         await internalOptions.beforeCommitHook();
       }
+      throwIfAborted();
 
       return {
         attemptId: attempt.id,
@@ -511,6 +528,9 @@ export async function gradeAndPersistExerciseAnswer(
     });
   } catch (error) {
     if (error instanceof AssessmentError) {
+      throw error;
+    }
+    if (internalOptions?.signal?.aborted && error === internalOptions.signal.reason) {
       throw error;
     }
     console.error('Database error in gradeAndPersistExerciseAnswer:', error);
@@ -692,22 +712,41 @@ export async function verifyMockExamSessionForGrading(params: {
  * Upserts on (session_id, exercise_id) so re-grading an exercise updates its verified score
  * instead of double-counting points.
  */
-export async function upsertMockExamSessionGrade(params: {
-  uid: string;
-  sessionId: number;
-  exerciseId: string;
-  score: number;
-  maxScore: number;
-  criteria: Array<{ label: string; awarded: number; max: number; comment: string }>;
-  feedback: string;
-}) {
+export async function upsertMockExamSessionGrade(
+  params: {
+    uid: string;
+    sessionId: number;
+    exerciseId: string;
+    score: number;
+    maxScore: number;
+    criteria: Array<{ label: string; awarded: number; max: number; comment: string }>;
+    feedback: string;
+  },
+  internalOptions?: { beforeCommitHook?: () => Promise<void>; signal?: AbortSignal }
+) {
+  const throwIfAborted = () => {
+    if (internalOptions?.signal?.aborted) {
+      const reason = internalOptions.signal.reason;
+      throw reason instanceof Error
+        ? reason
+        : new AssessmentError(
+            499,
+            'PERSISTENCE_CANCELLED',
+            'Mock exam grade persistence was cancelled before completion.'
+          );
+    }
+  };
+  throwIfAborted();
+
   try {
     return await db.transaction(async (tx) => {
+      throwIfAborted();
       const [session] = await tx
         .select()
         .from(mockExamSessions)
         .where(eq(mockExamSessions.id, params.sessionId))
         .for('update');
+      throwIfAborted();
 
       if (!session) {
         throw new AssessmentError(404, 'MOCK_SESSION_NOT_FOUND', 'Mock examination session not found.');
@@ -776,10 +815,18 @@ export async function upsertMockExamSessionGrade(params: {
         })
         .returning();
 
+      if (internalOptions?.beforeCommitHook) {
+        await internalOptions.beforeCommitHook();
+      }
+      throwIfAborted();
+
       return gradeRow;
     });
   } catch (error) {
     if (error instanceof AssessmentError) {
+      throw error;
+    }
+    if (internalOptions?.signal?.aborted && error === internalOptions.signal.reason) {
       throw error;
     }
     console.error('Database error in upsertMockExamSessionGrade:', error);

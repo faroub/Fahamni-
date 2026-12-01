@@ -7,6 +7,7 @@ import type { AuthRequest } from '../middleware/auth.ts';
 import {
   AiQuotaError,
   AiQuotaExceededError,
+  AiRequestCancelledError,
   AiRequestTimeoutError,
 } from '../services/aiQuotaService.ts';
 import {
@@ -71,6 +72,50 @@ export function setAiRateLimitHeaders(
   res.setHeader('X-RateLimit-Limit', String(rl.user.limit));
   res.setHeader('X-RateLimit-Remaining', String(rl.user.remaining));
   res.setHeader('X-RateLimit-Reset', rl.user.resetsAtIso);
+}
+
+/**
+ * Propagates HTTP client disconnects into an AbortSignal for in-flight AI operations.
+ * Listens on `res.close` (only when `!res.writableEnded`) and `req.aborted` so normal
+ * request body completion never triggers a false cancellation.
+ */
+export function createRequestAbortSignal(
+  req: express.Request,
+  res: express.Response
+): { signal: AbortSignal; cleanup: () => void } {
+  const controller = new AbortController();
+
+  const onClientDisconnect = () => {
+    if (!res.writableEnded && !controller.signal.aborted) {
+      controller.abort(
+        new AiRequestCancelledError('Client disconnected before the AI operation completed.')
+      );
+    }
+  };
+
+  const onReqAborted = () => {
+    if (!res.writableEnded && !controller.signal.aborted) {
+      controller.abort(
+        new AiRequestCancelledError('Client aborted the HTTP request before completion.')
+      );
+    }
+  };
+
+  const cleanup = () => {
+    res.off('close', onClientDisconnect);
+    res.off('finish', cleanup);
+    req.off('aborted', onReqAborted);
+  };
+
+  res.on('close', onClientDisconnect);
+  res.on('finish', cleanup);
+  req.on('aborted', onReqAborted);
+
+  if ((res.destroyed || req.aborted || Boolean(req.socket?.destroyed)) && !res.writableEnded) {
+    onClientDisconnect();
+  }
+
+  return { signal: controller.signal, cleanup };
 }
 
 export function handleAiRouteError(
@@ -159,6 +204,11 @@ export function handleAiRouteError(
       ip,
       reason: 'Gemini call exceeded server timeout',
     });
+  } else if (err instanceof AiRequestCancelledError) {
+    // Client disconnected or request was cancelled before completion; do not log as provider failure
+    if (res.writableEnded || res.destroyed) {
+      return res;
+    }
   } else if (
     !(err instanceof AiQuotaExceededError) &&
     !(err instanceof AiQuotaError) &&
@@ -175,6 +225,10 @@ export function handleAiRouteError(
       ip,
       reason: safeInternalLog.slice(0, 200),
     });
+  }
+
+  if (res.headersSent || res.writableEnded || res.destroyed) {
+    return res;
   }
 
   const safeResponse = toSafeAiErrorResponse(err);

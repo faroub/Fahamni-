@@ -142,7 +142,7 @@ async function main() {
 
       const durationMs = Date.now() - started;
       const counts = countOutputCases(res.stdout || '', res.stderr || '');
-      const ok = res.status === 0;
+      const ok = res.status === 0 && counts.failed === 0;
       if (!ok) hasFailures = true;
 
       reports.push({
