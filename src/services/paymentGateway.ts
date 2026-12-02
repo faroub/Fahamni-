@@ -15,12 +15,14 @@ export interface PaymentProviderStatus {
   mode: 'live' | 'test' | 'unconfigured';
 }
 
+export type SupportedExternalPaymentMethod = 'EDAHABIA' | 'CIB';
+
 export interface ExternalCheckoutInput {
   referenceCode: string;
   profileUid: string;
   paymentPurpose: 'SUBSCRIPTION' | 'WALLET_TOPUP';
   amountDzd: number;
-  paymentMethod: 'EDAHABIA' | 'CIB' | 'BARIDIMOB';
+  paymentMethod: SupportedExternalPaymentMethod;
   intendedPlanTier?: 'STUDENT_PRO' | 'PREMIUM' | null;
   intendedBillingCycle?: 'MONTHLY' | 'YEARLY' | null;
   description: string;
@@ -56,10 +58,196 @@ export type WebhookVerificationResult =
   | { ok: true; event: VerifiedWebhookPaymentEvent }
   | { ok: false; statusCode: number; error: string; code: string };
 
+const CHARGILY_TRUSTED_HOSTNAME = 'pay.chargily.net';
+
 const CHARGILY_ENDPOINTS = {
   live: 'https://pay.chargily.net/api/v2/checkouts',
   test: 'https://pay.chargily.net/test/api/v2/checkouts',
 } as const;
+
+export const CHARGILY_PAYMENT_METHOD_MAP: Readonly<
+  Record<SupportedExternalPaymentMethod, 'edahabia' | 'cib'>
+> = Object.freeze({
+  EDAHABIA: 'edahabia',
+  CIB: 'cib',
+});
+
+/**
+ * Explicitly maps each supported FAHAMNI external payment method to its exact
+ * Chargily Pay V2 `payment_method` identifier. Never silently substitutes an
+ * unsupported payment method (such as BARIDIMOB) for another method.
+ */
+export function mapPaymentMethodToChargily(paymentMethod: string): 'edahabia' | 'cib' {
+  if (paymentMethod === 'EDAHABIA') return CHARGILY_PAYMENT_METHOD_MAP.EDAHABIA;
+  if (paymentMethod === 'CIB') return CHARGILY_PAYMENT_METHOD_MAP.CIB;
+  throw new Error(
+    `Unsupported payment method "${String(paymentMethod)}". Chargily Pay V2 supports only EDAHABIA and CIB.`
+  );
+}
+
+export interface UrlValidationResult {
+  ok: boolean;
+  url?: string;
+  reason?: string;
+}
+
+const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
+const FORBIDDEN_ENCODED_PATH_RE = /%(?:2f|5c|2e)/i;
+const SAFE_CHECKOUT_ID_SEGMENT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/;
+
+function validateChargilyHttpsAuthorityAndPath(rawUrl: unknown):
+  | { ok: true; parsed: URL; rawPath: string }
+  | { ok: false; reason: string } {
+  if (typeof rawUrl !== 'string') {
+    return { ok: false, reason: 'Payment URL must be a string.' };
+  }
+  if (!rawUrl || rawUrl !== rawUrl.trim() || CONTROL_CHAR_RE.test(rawUrl)) {
+    return { ok: false, reason: 'Payment URL is empty or contains invalid whitespace/control characters.' };
+  }
+  if (rawUrl.includes('\\')) {
+    return { ok: false, reason: 'Payment URL must not contain backslashes.' };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return { ok: false, reason: 'Payment URL is malformed.' };
+  }
+
+  if (parsed.protocol !== 'https:') {
+    return { ok: false, reason: 'Payment URL must use HTTPS.' };
+  }
+  if (parsed.username !== '' || parsed.password !== '') {
+    return { ok: false, reason: 'Payment URL must not embed credentials.' };
+  }
+  if (parsed.port !== '') {
+    return { ok: false, reason: 'Payment URL must not specify a non-default port.' };
+  }
+  if (parsed.hostname.toLowerCase() !== CHARGILY_TRUSTED_HOSTNAME) {
+    return { ok: false, reason: `Payment URL host "${parsed.hostname}" is not trusted.` };
+  }
+
+  // Reject explicit port syntax (including :443 which URL normalizes to '') or embedded credentials in raw authority
+  const afterScheme = rawUrl.slice('https://'.length);
+  const slashIdx = afterScheme.search(/[/?#]/);
+  const rawAuthority = slashIdx === -1 ? afterScheme : afterScheme.slice(0, slashIdx);
+  if (rawAuthority.toLowerCase() !== CHARGILY_TRUSTED_HOSTNAME) {
+    return {
+      ok: false,
+      reason: 'Payment URL authority must match pay.chargily.net exactly with no explicit port or credentials.',
+    };
+  }
+
+  const afterAuthority = slashIdx === -1 ? '' : afterScheme.slice(slashIdx);
+  const rawPath = afterAuthority.split(/[?#]/, 1)[0] || '';
+  if (
+    rawPath.includes('//') ||
+    rawPath.includes('/./') ||
+    rawPath.includes('/../') ||
+    rawPath.endsWith('/.') ||
+    rawPath.endsWith('/..') ||
+    FORBIDDEN_ENCODED_PATH_RE.test(rawPath)
+  ) {
+    return { ok: false, reason: 'Payment URL contains an unsafe or ambiguous path variant.' };
+  }
+
+  return { ok: true, parsed, rawPath };
+}
+
+/**
+ * Validates a Chargily hosted checkout URL strictly using the WHATWG URL parser
+ * and enforces environment isolation between `test` and `live` modes.
+ */
+export function validateChargilyCheckoutUrl(
+  rawUrl: unknown,
+  mode: ChargilyMode
+): UrlValidationResult {
+  const base = validateChargilyHttpsAuthorityAndPath(rawUrl);
+  if (!base.ok) {
+    return { ok: false, reason: base.reason };
+  }
+
+  const { parsed, rawPath } = base;
+  const pathname = parsed.pathname;
+
+  // Ensure parsed pathname matches raw path without normalization surprises
+  if (rawPath !== pathname) {
+    return { ok: false, reason: 'Payment URL path failed canonical normalization check.' };
+  }
+
+  const lowerPath = pathname.toLowerCase();
+
+  if (mode === 'test') {
+    if (!lowerPath.startsWith('/test/')) {
+      return {
+        ok: false,
+        reason: 'Test mode rejected a non-test checkout URL returned by the payment gateway.',
+      };
+    }
+    const segments = pathname.split('/').filter(Boolean);
+    if (
+      segments.length !== 3 ||
+      segments[0] !== 'test' ||
+      segments[1] !== 'checkouts' ||
+      !SAFE_CHECKOUT_ID_SEGMENT_RE.test(segments[2])
+    ) {
+      return {
+        ok: false,
+        reason: `Test mode checkout URL path "${pathname}" is not a valid /test/checkouts/<id> path.`,
+      };
+    }
+    return { ok: true, url: parsed.toString() };
+  }
+
+  // Live mode: explicitly reject any /test or /test/* path variant
+  if (lowerPath === '/test' || lowerPath.startsWith('/test/')) {
+    return {
+      ok: false,
+      reason: 'Live mode rejected a test checkout URL path.',
+    };
+  }
+
+  const segments = pathname.split('/').filter(Boolean);
+  if (
+    segments.length !== 2 ||
+    segments[0] !== 'checkouts' ||
+    !SAFE_CHECKOUT_ID_SEGMENT_RE.test(segments[1])
+  ) {
+    return {
+      ok: false,
+      reason: `Live mode checkout URL path "${pathname}" is not a valid /checkouts/<id> path.`,
+    };
+  }
+
+  return { ok: true, url: parsed.toString() };
+}
+
+/**
+ * Validates the outbound Chargily Pay V2 API checkout endpoint URL strictly for the active mode.
+ */
+export function validateChargilyApiEndpoint(
+  rawUrl: unknown,
+  mode: ChargilyMode
+): UrlValidationResult {
+  const base = validateChargilyHttpsAuthorityAndPath(rawUrl);
+  if (!base.ok) {
+    return { ok: false, reason: base.reason };
+  }
+
+  const expectedPath = mode === 'test' ? '/test/api/v2/checkouts' : '/api/v2/checkouts';
+  if (base.rawPath !== base.parsed.pathname || base.parsed.pathname !== expectedPath) {
+    return {
+      ok: false,
+      reason: `API endpoint path "${base.parsed.pathname}" does not match expected ${mode} endpoint "${expectedPath}".`,
+    };
+  }
+  if (base.parsed.search || base.parsed.hash) {
+    return { ok: false, reason: 'API endpoint URL must not include query parameters or fragments.' };
+  }
+
+  return { ok: true, url: base.parsed.toString() };
+}
 
 function getHeaderValue(
   headers: Record<string, string | string[] | undefined>,
@@ -284,14 +472,28 @@ export async function createExternalCheckoutSession(
     };
   }
 
-  // Defense-in-depth endpoint isolation check
-  if (status.mode === 'test' && endpoint !== CHARGILY_ENDPOINTS.test) {
+  // Defense-in-depth URL-parsed endpoint isolation check
+  const endpointCheck = validateChargilyApiEndpoint(endpoint, status.mode);
+  if (!endpointCheck.ok || !endpointCheck.url) {
     return {
       configured: false,
       externalProvider: 'UNCONFIGURED_GATEWAY',
       checkoutId: null,
       checkoutUrl: null,
-      error: 'Test mode refused to use non-test checkout endpoint.',
+      error: endpointCheck.reason ?? 'Refused to call untrusted or mismatched checkout endpoint.',
+    };
+  }
+
+  let chargilyMethod: 'edahabia' | 'cib';
+  try {
+    chargilyMethod = mapPaymentMethodToChargily(input.paymentMethod);
+  } catch (err) {
+    return {
+      configured: true,
+      externalProvider: 'CHARGILY_PAY',
+      checkoutId: null,
+      checkoutUrl: null,
+      error: err instanceof Error ? err.message : 'Unsupported payment method.',
     };
   }
 
@@ -300,7 +502,6 @@ export async function createExternalCheckoutSession(
   const timeoutMs = Math.max(50, Math.min(30_000, options?.timeoutMs ?? EXTERNAL_CHECKOUT_TIMEOUT_MS));
   const fetchFn = options?.fetchImpl ?? fetch;
 
-  const chargilyMethod = input.paymentMethod === 'CIB' ? 'cib' : 'edahabia';
   const abortController = new AbortController();
   const timeoutTimer = setTimeout(() => {
     abortController.abort(new Error(`EXTERNAL_CHECKOUT_TIMEOUT_${timeoutMs}MS`));
@@ -308,7 +509,7 @@ export async function createExternalCheckoutSession(
   timeoutTimer.unref?.();
 
   try {
-    const response = await fetchFn(endpoint, {
+    const response = await fetchFn(endpointCheck.url, {
       method: 'POST',
       signal: abortController.signal,
       headers: {
@@ -345,33 +546,32 @@ export async function createExternalCheckoutSession(
     }
 
     const body = (await response.json()) as { id?: string; checkout_url?: string };
-    const allowedCheckoutPrefix =
-      status.mode === 'test' ? /^https:\/\/pay\.chargily\.net\/test\//i : /^https:\/\/pay\.chargily\.net\//i;
-    const isForbiddenTestProdUrl =
-      status.mode === 'test' &&
-      typeof body.checkout_url === 'string' &&
-      /^https:\/\/pay\.chargily\.net\//i.test(body.checkout_url) &&
-      !/^https:\/\/pay\.chargily\.net\/test\//i.test(body.checkout_url);
-    if (isForbiddenTestProdUrl) {
+    const checkoutId = typeof body.id === 'string' && body.id.trim() ? body.id.trim() : null;
+
+    if (body.checkout_url !== undefined && body.checkout_url !== null) {
+      const urlCheck = validateChargilyCheckoutUrl(body.checkout_url, status.mode);
+      if (!urlCheck.ok || !urlCheck.url) {
+        return {
+          configured: true,
+          externalProvider: 'CHARGILY_PAY',
+          checkoutId: null,
+          checkoutUrl: null,
+          error: urlCheck.reason ?? 'Payment gateway returned an invalid checkout URL.',
+        };
+      }
       return {
         configured: true,
         externalProvider: 'CHARGILY_PAY',
-        checkoutId: null,
-        checkoutUrl: null,
-        error: 'Test mode rejected a non-test checkout URL returned by the payment gateway.',
+        checkoutId,
+        checkoutUrl: urlCheck.url,
       };
     }
-
-    const checkoutUrl =
-      typeof body.checkout_url === 'string' && allowedCheckoutPrefix.test(body.checkout_url)
-        ? body.checkout_url
-        : null;
 
     return {
       configured: true,
       externalProvider: 'CHARGILY_PAY',
-      checkoutId: typeof body.id === 'string' && body.id.trim() ? body.id.trim() : null,
-      checkoutUrl,
+      checkoutId,
+      checkoutUrl: null,
     };
   } catch (err) {
     const isAbortOrTimeout =

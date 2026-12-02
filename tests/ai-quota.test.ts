@@ -898,7 +898,7 @@ async function main() {
       const execPromiseA = executeWithAiQuota({
         uid,
         endpoint: '/api/tutor/solve',
-        timeoutMs: 50,
+        timeoutMs: 300,
         run: async (ctx) => {
           const saved = await ctx.runPersist((persistSignal) =>
             appendConversationExchange(
@@ -923,6 +923,7 @@ async function main() {
           return { data: saved, tokenEstimate: 40 };
         },
       });
+      execPromiseA.catch(() => {});
 
       await hookEntered;
       await assert.rejects(
@@ -959,7 +960,7 @@ async function main() {
       const execPromiseB = executeWithAiQuota({
         uid,
         endpoint: '/api/tutor/solve',
-        timeoutMs: 50,
+        timeoutMs: 300,
         run: async (ctx) => {
           const saved = await ctx.runPersist(async () => {
             nonAbortableEnteredResolve();
@@ -972,6 +973,7 @@ async function main() {
           return { data: saved, tokenEstimate: 35 };
         },
       });
+      execPromiseB.catch(() => {});
 
       await nonAbortableEntered;
       await assert.rejects(

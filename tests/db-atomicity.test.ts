@@ -263,7 +263,17 @@ async function main() {
         .where(eq(payments.id, topUpRes.payment.id));
       assert.equal(stillPending.status, 'PENDING', 'Payment must remain PENDING after cancel rollback');
 
-      // 1d. Inject failure during settlement -> balance, ledger, and payment status all roll back cleanly
+      // 1d. Bind payment to CHARGILY_PAY + checkout ID and inject failure during settlement ->
+      //     balance, ledger, and payment status all roll back cleanly
+      const boundCheckoutId = `chk-${crypto.randomUUID()}`;
+      await db
+        .update(payments)
+        .set({
+          externalProvider: 'CHARGILY_PAY',
+          providerCheckoutId: boundCheckoutId,
+        })
+        .where(eq(payments.id, topUpRes.payment.id));
+
       await assert.rejects(
         settleVerifiedPaymentEvent(
           {
@@ -272,7 +282,7 @@ async function main() {
             eventType: 'checkout.paid',
             verifiedStatus: 'COMPLETED',
             referenceCode: topUpRes.payment.referenceCode,
-            providerCheckoutId: `chk-${crypto.randomUUID()}`,
+            providerCheckoutId: boundCheckoutId,
             providerTransactionId: `txn-${crypto.randomUUID()}`,
             amountDzd: 2000,
             currency: 'DZD',

@@ -114,7 +114,15 @@ function isSafeExternalCheckoutUrl(url?: string | null): url is string {
   if (!url) return false;
   try {
     const parsed = new URL(url);
-    return parsed.protocol === 'https:';
+    return (
+      parsed.protocol === 'https:' &&
+      parsed.hostname.toLowerCase() === 'pay.chargily.net' &&
+      !parsed.username &&
+      !parsed.password &&
+      !parsed.port &&
+      (/^\/checkouts\/[A-Za-z0-9._-]+$/.test(parsed.pathname) ||
+        /^\/test\/checkouts\/[A-Za-z0-9._-]+$/.test(parsed.pathname))
+    );
   } catch {
     return false;
   }
@@ -167,10 +175,8 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 }) => {
   const [mode, setMode] = useState<'plans' | 'topup' | 'history'>('plans');
   const [billingCycle, setBillingCycle] = useState<'MONTHLY' | 'YEARLY'>('MONTHLY');
-  const [paymentMethod, setPaymentMethod] = useState<
-    'EDAHABIA' | 'CIB' | 'BARIDIMOB' | 'WALLET_DZD'
-  >('EDAHABIA');
-  const [topUpMethod, setTopUpMethod] = useState<'EDAHABIA' | 'CIB' | 'BARIDIMOB'>('EDAHABIA');
+  const [paymentMethod, setPaymentMethod] = useState<'EDAHABIA' | 'CIB' | 'WALLET_DZD'>('EDAHABIA');
+  const [topUpMethod, setTopUpMethod] = useState<'EDAHABIA' | 'CIB'>('EDAHABIA');
   const [selectedTopUp, setSelectedTopUp] = useState<number>(1000);
 
   const [overview, setOverview] = useState<SubscriptionOverviewResponse | null>(null);
@@ -421,9 +427,9 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
               </h2>
               <p className="text-xs text-on-surface-variant">
                 {tr(
-                  'تسعير بالدينار الجزائري (DZD) • دفع موثق عبر الذهبية، CIB، بريدي موب أو المحفظة',
-                  'Tarification algérienne (DZD) • Règlement sécurisé et vérifié (Edahabia, CIB, BaridiMob ou Portefeuille)',
-                  'Algerian DZD pricing • Verified settlement (Edahabia, CIB, BaridiMob, or Wallet)'
+                  'تسعير بالدينار الجزائري (DZD) • دفع موثق عبر الذهبية، CIB أو المحفظة',
+                  'Tarification algérienne (DZD) • Règlement sécurisé et vérifié (Edahabia, CIB ou Portefeuille)',
+                  'Algerian DZD pricing • Verified settlement (Edahabia, CIB, or Wallet)'
                 )}
               </p>
             </div>
@@ -493,9 +499,9 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
               </span>
               <span className="text-amber-900/90 leading-relaxed">
                 {tr(
-                  'طلبات الدفع الخارجي (الذهبية، CIB، بريدي موب) تُسجل بحالة PENDING دون تفعيل المزايا المدفوعة حتى تأكيد المزود الموثق. يمكنك استخدام رصيد المحفظة المتاح مباشرة.',
-                  'Les paiements externes (Edahabia, CIB, BaridiMob) sont enregistrés en statut PENDING sans activer d’avantages payants tant qu’un prestataire vérifié ne confirme pas le règlement. Votre solde portefeuille déjà réglé reste utilisable immédiatement.',
-                  'External payments (Edahabia, CIB, BaridiMob) are logged as PENDING until verified by the provider. Existing settled DZD wallet balance remains usable immediately.'
+                  'طلبات الدفع الخارجي (الذهبية أو CIB) تُسجل بحالة PENDING دون تفعيل المزايا المدفوعة حتى تأكيد المزود الموثق. يمكنك استخدام رصيد المحفظة المتاح مباشرة.',
+                  'Les paiements externes (Edahabia ou CIB) sont enregistrés en statut PENDING sans activer d’avantages payants tant qu’un prestataire vérifié ne confirme pas le règlement. Votre solde portefeuille déjà réglé reste utilisable immédiatement.',
+                  'External payments (Edahabia or CIB) are logged as PENDING until verified by the provider. Existing settled DZD wallet balance remains usable immediately.'
                 )}
               </span>
             </div>
@@ -594,7 +600,6 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                   [
                     { id: 'EDAHABIA', label: tr('الذهبية', 'Edahabia', 'Edahabia') },
                     { id: 'CIB', label: 'CIB' },
-                    { id: 'BARIDIMOB', label: 'BaridiMob' },
                     { id: 'WALLET_DZD', label: tr('المحفظة DZD', 'Portefeuille DZD', 'DZD Wallet') },
                   ] as const
                 ).map((pm) => (
@@ -758,7 +763,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
               <div className="flex items-center gap-2 flex-wrap">
-                {(['EDAHABIA', 'CIB', 'BARIDIMOB'] as const).map((m) => (
+                {(['EDAHABIA', 'CIB'] as const).map((m) => (
                   <button
                     key={m}
                     type="button"

@@ -17,18 +17,23 @@ import {
 import { HydratedUserAccount } from './users.ts';
 import {
   DAILY_GOAL_CONFIG_TAG,
+  DailyGoalScheduleEntry,
+  DailyGoalTargetDefinition,
   MANUAL_EXERCISE_TAG_PREFIX,
   STUDY_SESSION_TAG_PREFIX,
   VERIFIED_GRADED_ATTEMPT_TYPES,
   addUtcDays,
   aggregateActivitiesByUtcDate,
   computeSubjectMasteryAndGrade,
+  findPendingDailyGoalChange,
   getAccurateStreaksForUser,
   getInclusiveUtcWindowStart,
   getUtcDateKey,
   getUtcDayStart,
+  loadDailyGoalSchedulesForUser,
   loadUnifiedStudyActivitiesForUser,
   recordLearningActivityEventInTx,
+  resolveEffectiveDailyGoalForDate,
 } from '../services/learningAnalyticsService.ts';
 
 export type DailyStudyTaskCategory = 'EXERCISE' | 'LESSON' | 'STUDY_SESSION' | 'EXAM_REVIEW';
@@ -41,6 +46,7 @@ export interface DailyStudyTaskItem {
   title: string;
   category: DailyStudyTaskCategory;
   estimatedMinutes: number;
+  creditedMinutes: number;
   isCompleted: boolean;
   completedAt: string | null;
 }
@@ -57,6 +63,7 @@ export interface DailyStudyGoalSnapshot {
   goalType: DailyStudyGoalType;
   dailyGoalMinutes: number;
   dailyGoalExercises: number;
+  pendingGoalChange?: DailyGoalScheduleEntry | null;
   loggedMinutesToday: number;
   remainingMinutes: number;
   completedExercisesToday: number;
@@ -173,40 +180,44 @@ export async function getDailyStudyGoalSnapshot(
     const endOfToday = new Date(addUtcDays(startOfToday, 1).getTime() - 1);
     const todayDateKey = getUtcDateKey(now);
 
-    const [profileRows, goalConfigRows, todayUnifiedActivities, existingTasks] = await Promise.all([
-      db
-        .select({
-          dailyGoalMinutes: studentProfiles.dailyGoalMinutes,
-          educationLevel: studentProfiles.educationLevel,
-          branch: studentProfiles.branch,
-        })
-        .from(studentProfiles)
-        .where(eq(studentProfiles.profileUid, uid))
-        .limit(1),
-      db
-        .select({
-          dailyGoalType: studentProgress.dailyGoalType,
-          dailyGoalTargetMinutes: studentProgress.dailyGoalTargetMinutes,
-          dailyGoalTargetExercises: studentProgress.dailyGoalTargetExercises,
-        })
-        .from(studentProgress)
-        .where(
-          and(
-            eq(studentProgress.profileUid, uid),
-            eq(studentProgress.weakTopicTag, DAILY_GOAL_CONFIG_TAG)
+    const [profileRows, goalConfigRows, goalSchedules, todayUnifiedActivities, existingTasks] =
+      await Promise.all([
+        db
+          .select({
+            dailyGoalMinutes: studentProfiles.dailyGoalMinutes,
+            educationLevel: studentProfiles.educationLevel,
+            branch: studentProfiles.branch,
+          })
+          .from(studentProfiles)
+          .where(eq(studentProfiles.profileUid, uid))
+          .limit(1),
+        db
+          .select({
+            dailyGoalType: studentProgress.dailyGoalType,
+            dailyGoalTargetMinutes: studentProgress.dailyGoalTargetMinutes,
+            dailyGoalTargetExercises: studentProgress.dailyGoalTargetExercises,
+          })
+          .from(studentProgress)
+          .where(
+            and(
+              eq(studentProgress.profileUid, uid),
+              eq(studentProgress.weakTopicTag, DAILY_GOAL_CONFIG_TAG)
+            )
           )
-        )
-        .limit(1),
-      loadUnifiedStudyActivitiesForUser(uid, {
-        sinceDate: startOfToday,
-        untilDate: endOfToday,
-      }),
-      db
-        .select()
-        .from(dailyStudyTasks)
-        .where(and(eq(dailyStudyTasks.profileUid, uid), eq(dailyStudyTasks.taskDate, todayDateKey)))
-        .orderBy(asc(dailyStudyTasks.sortOrder), asc(dailyStudyTasks.id)),
-    ]);
+          .limit(1),
+        loadDailyGoalSchedulesForUser(uid),
+        loadUnifiedStudyActivitiesForUser(uid, {
+          sinceDate: startOfToday,
+          untilDate: endOfToday,
+        }),
+        db
+          .select()
+          .from(dailyStudyTasks)
+          .where(
+            and(eq(dailyStudyTasks.profileUid, uid), eq(dailyStudyTasks.taskDate, todayDateKey))
+          )
+          .orderBy(asc(dailyStudyTasks.sortOrder), asc(dailyStudyTasks.id)),
+      ]);
 
     let taskRows = existingTasks;
     if (taskRows.length === 0) {
@@ -223,6 +234,8 @@ export async function getDailyStudyGoalSnapshot(
             title: item.title,
             category: item.category,
             estimatedMinutes: item.estimatedMinutes,
+            creditedMinutes: 0,
+            creditedExerciseDelta: 0,
             isCompleted: false,
             sortOrder: idx,
           }))
@@ -237,16 +250,30 @@ export async function getDailyStudyGoalSnapshot(
     }
 
     const goalConfig = goalConfigRows[0];
-    const goalType: DailyStudyGoalType =
-      goalConfig?.dailyGoalType === 'EXERCISES' ? 'EXERCISES' : 'TIME';
-    const dailyGoalMinutes = Math.max(
-      15,
-      goalConfig?.dailyGoalTargetMinutes ??
-        dailyGoalMinutesOverride ??
-        profileRows[0]?.dailyGoalMinutes ??
-        90
+    const fallbackGoal: DailyGoalTargetDefinition = {
+      goalType: goalConfig?.dailyGoalType === 'EXERCISES' ? 'EXERCISES' : 'TIME',
+      targetMinutes: Math.max(
+        15,
+        goalConfig?.dailyGoalTargetMinutes ??
+          dailyGoalMinutesOverride ??
+          profileRows[0]?.dailyGoalMinutes ??
+          90
+      ),
+      targetExercises: Math.max(1, goalConfig?.dailyGoalTargetExercises ?? 5),
+    };
+    const effectiveToday = resolveEffectiveDailyGoalForDate(
+      goalSchedules,
+      todayDateKey,
+      fallbackGoal
     );
-    const dailyGoalExercises = Math.max(1, goalConfig?.dailyGoalTargetExercises ?? 5);
+    const pendingGoalChange = findPendingDailyGoalChange(
+      goalSchedules,
+      todayDateKey,
+      effectiveToday
+    );
+    const goalType: DailyStudyGoalType = effectiveToday.goalType;
+    const dailyGoalMinutes = effectiveToday.targetMinutes;
+    const dailyGoalExercises = effectiveToday.targetExercises;
 
     const taskCategoryById = new Map<string, DailyStudyTaskCategory>();
     const tasksToday: DailyStudyTaskItem[] = taskRows.map((t) => {
@@ -263,6 +290,7 @@ export async function getDailyStudyGoalSnapshot(
         title: t.title,
         category,
         estimatedMinutes: t.estimatedMinutes,
+        creditedMinutes: t.creditedMinutes ?? 0,
         isCompleted: t.isCompleted,
         completedAt: t.completedAt ? t.completedAt.toISOString() : null,
       };
@@ -373,6 +401,7 @@ export async function getDailyStudyGoalSnapshot(
       goalType,
       dailyGoalMinutes,
       dailyGoalExercises,
+      pendingGoalChange,
       loggedMinutesToday,
       remainingMinutes,
       completedExercisesToday,
@@ -449,48 +478,60 @@ export async function getDailyStudyGoalTrends(
     const windowStart = getInclusiveUtcWindowStart(safeDays, now);
     const endOfToday = new Date(addUtcDays(getUtcDayStart(now), 1).getTime() - 1);
 
-    const [profileRows, goalConfigRows, unifiedActivities, milestones] = await Promise.all([
-      db
-        .select({
-          dailyGoalMinutes: studentProfiles.dailyGoalMinutes,
-        })
-        .from(studentProfiles)
-        .where(eq(studentProfiles.profileUid, uid))
-        .limit(1),
-      db
-        .select({
-          dailyGoalType: studentProgress.dailyGoalType,
-          dailyGoalTargetMinutes: studentProgress.dailyGoalTargetMinutes,
-          dailyGoalTargetExercises: studentProgress.dailyGoalTargetExercises,
-        })
-        .from(studentProgress)
-        .where(
-          and(
-            eq(studentProgress.profileUid, uid),
-            eq(studentProgress.weakTopicTag, DAILY_GOAL_CONFIG_TAG)
+    const [profileRows, goalConfigRows, goalSchedules, unifiedActivities, milestones] =
+      await Promise.all([
+        db
+          .select({
+            dailyGoalMinutes: studentProfiles.dailyGoalMinutes,
+          })
+          .from(studentProfiles)
+          .where(eq(studentProfiles.profileUid, uid))
+          .limit(1),
+        db
+          .select({
+            dailyGoalType: studentProgress.dailyGoalType,
+            dailyGoalTargetMinutes: studentProgress.dailyGoalTargetMinutes,
+            dailyGoalTargetExercises: studentProgress.dailyGoalTargetExercises,
+          })
+          .from(studentProgress)
+          .where(
+            and(
+              eq(studentProgress.profileUid, uid),
+              eq(studentProgress.weakTopicTag, DAILY_GOAL_CONFIG_TAG)
+            )
           )
-        )
-        .limit(1),
-      loadUnifiedStudyActivitiesForUser(uid, {
-        sinceDate: windowStart,
-        untilDate: endOfToday,
-      }),
-      db
-        .select({
-          milestoneDateUtc: dailyGoalMilestones.milestoneDateUtc,
-        })
-        .from(dailyGoalMilestones)
-        .where(eq(dailyGoalMilestones.profileUid, uid)),
-    ]);
+          .limit(1),
+        loadDailyGoalSchedulesForUser(uid),
+        loadUnifiedStudyActivitiesForUser(uid, {
+          sinceDate: windowStart,
+          untilDate: endOfToday,
+        }),
+        db
+          .select({
+            milestoneDateUtc: dailyGoalMilestones.milestoneDateUtc,
+          })
+          .from(dailyGoalMilestones)
+          .where(eq(dailyGoalMilestones.profileUid, uid)),
+      ]);
 
+    const todayDateKey = getUtcDateKey(now);
     const goalConfig = goalConfigRows[0];
-    const goalType: DailyStudyGoalType =
-      goalConfig?.dailyGoalType === 'EXERCISES' ? 'EXERCISES' : 'TIME';
-    const dailyGoalMinutes = Math.max(
-      15,
-      goalConfig?.dailyGoalTargetMinutes ?? profileRows[0]?.dailyGoalMinutes ?? 90
+    const fallbackGoal: DailyGoalTargetDefinition = {
+      goalType: goalConfig?.dailyGoalType === 'EXERCISES' ? 'EXERCISES' : 'TIME',
+      targetMinutes: Math.max(
+        15,
+        goalConfig?.dailyGoalTargetMinutes ?? profileRows[0]?.dailyGoalMinutes ?? 90
+      ),
+      targetExercises: Math.max(1, goalConfig?.dailyGoalTargetExercises ?? 5),
+    };
+    const effectiveToday = resolveEffectiveDailyGoalForDate(
+      goalSchedules,
+      todayDateKey,
+      fallbackGoal
     );
-    const dailyGoalExercises = Math.max(1, goalConfig?.dailyGoalTargetExercises ?? 5);
+    const goalType: DailyStudyGoalType = effectiveToday.goalType;
+    const dailyGoalMinutes = effectiveToday.targetMinutes;
+    const dailyGoalExercises = effectiveToday.targetExercises;
 
     const milestoneDateSet = new Set(milestones.map((m) => m.milestoneDateUtc));
     const dailyBuckets = aggregateActivitiesByUtcDate(unifiedActivities);
@@ -513,17 +554,18 @@ export async function getDailyStudyGoalTrends(
       const bucket = dailyBuckets.get(dateKey);
       const minutes = bucket?.actualMinutes ?? 0;
       const exercises = bucket?.exercisesCompleted ?? 0;
+      const dayGoal = resolveEffectiveDailyGoalForDate(goalSchedules, dateKey, fallbackGoal);
 
       const rawCompletionRate =
-        goalType === 'EXERCISES'
-          ? Math.round((exercises / dailyGoalExercises) * 100)
-          : Math.round((minutes / dailyGoalMinutes) * 100);
+        dayGoal.goalType === 'EXERCISES'
+          ? Math.round((exercises / Math.max(1, dayGoal.targetExercises)) * 100)
+          : Math.round((minutes / Math.max(1, dayGoal.targetMinutes)) * 100);
       const completionRate = Math.min(100, rawCompletionRate);
       const goalReached =
         milestoneDateSet.has(dateKey) ||
-        (goalType === 'EXERCISES'
-          ? exercises >= dailyGoalExercises
-          : minutes >= dailyGoalMinutes);
+        (dayGoal.goalType === 'EXERCISES'
+          ? exercises >= dayGoal.targetExercises
+          : minutes >= dayGoal.targetMinutes);
 
       totalCompletionRate += completionRate;
       totalMinutesLogged += minutes;

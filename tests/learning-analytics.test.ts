@@ -8,11 +8,13 @@ import {
   aiMessages,
   courses,
   dailyGoalMilestones,
+  dailyGoalSchedules,
   dailyStudyTasks,
   exams,
   exercises,
   learningActivityEvents,
   lessons,
+  notifications,
   profiles,
   quizAnswers,
   quizAttempts,
@@ -20,14 +22,17 @@ import {
   studentProgress,
   subjects,
 } from '../src/db/schema.ts';
-import type { HydratedUserAccount } from '../src/db/users.ts';
+import {
+  type HydratedUserAccount,
+  updateStudentProfileData,
+} from '../src/db/users.ts';
 import {
   createMockExamSession,
   gradeAndPersistExerciseAnswer,
   recordMockExamAttempt,
   upsertMockExamSessionGrade,
 } from '../src/db/practice.ts';
-import { updateLessonProgress } from '../src/db/learning.ts';
+import { updateLearningGoals, updateLessonProgress } from '../src/db/learning.ts';
 import { getExamDetailAndTrackView, toggleExamMastered } from '../src/db/exams.ts';
 import { getStudentProgressAnalytics } from '../src/db/progress.ts';
 import {
@@ -42,10 +47,15 @@ import {
 } from '../src/db/leaderboard.ts';
 import {
   createDailyStudyTask,
+  MAX_DAILY_TASKS_PER_USER_PER_DAY,
+  MAX_MANUAL_STUDY_MINUTES_PER_DAY,
+  MAX_TASK_CREDITED_MINUTES,
   persistStudyGoalProgress,
   saveDailyStudyGoalConfig,
   toggleDailyStudyTask,
+  updateDailyStudyTask,
 } from '../src/services/studyGoalService.ts';
+import { AssessmentError } from '../src/services/gradingValidation.ts';
 import {
   ANALYTICS_METRIC_FORMULAS,
   addUtcDays,
@@ -999,6 +1009,550 @@ async function main() {
         void quizAnswers;
 
         return 'Legacy records reconciled accurately (12 + 20 = 32m, subject cache ignored, 0 rows mutated) + DB idempotency verified';
+      }
+    );
+
+    // ------------------------------------------------------------------------
+    // TEST 8 (Prompt 3): Daily-Task Limits, Capped/Idempotent Credits & Anti-Inflation
+    // ------------------------------------------------------------------------
+    await runTest(
+      '8. Prompt 3: Daily task limit, concurrent create cap, per-task & daily credit caps, idempotent completion, uncheck reversal & completed-task edit lock',
+      async () => {
+        const todayFixed = new Date('2026-06-15T10:00:00.000Z');
+        const todayKey = getUtcDateKey(todayFixed);
+
+        // 8a. Concurrent task-creation burst cannot exceed MAX_DAILY_TASKS_PER_USER_PER_DAY
+        const burstStudent = await createEphemeralStudent('task-burst', { dailyGoalMinutes: 120 });
+        const burstResults = await Promise.allSettled(
+          Array.from({ length: MAX_DAILY_TASKS_PER_USER_PER_DAY + 8 }, (_, idx) =>
+            createDailyStudyTask(
+              {
+                uid: burstStudent.uid,
+                title: `Concurrent Task #${idx + 1}`,
+                category: 'STUDY_SESSION',
+                estimatedMinutes: 30,
+              },
+              { nowOverride: todayFixed }
+            )
+          )
+        );
+        const burstFulfilled = burstResults.filter((r) => r.status === 'fulfilled');
+        const burstRejected = burstResults.filter((r) => r.status === 'rejected');
+        assert.equal(
+          burstFulfilled.length,
+          MAX_DAILY_TASKS_PER_USER_PER_DAY,
+          `Exactly ${MAX_DAILY_TASKS_PER_USER_PER_DAY} concurrent task creates should succeed`
+        );
+        assert.equal(burstRejected.length, 8, 'Excess concurrent task creates must be rejected');
+        for (const rej of burstRejected) {
+          assert.ok(rej.reason instanceof AssessmentError);
+          assert.equal(rej.reason.code, 'DAILY_TASK_LIMIT_EXCEEDED');
+        }
+        const persistedBurstTasks = await db
+          .select()
+          .from(dailyStudyTasks)
+          .where(
+            and(
+              eq(dailyStudyTasks.profileUid, burstStudent.uid),
+              eq(dailyStudyTasks.taskDate, todayKey)
+            )
+          );
+        assert.equal(persistedBurstTasks.length, MAX_DAILY_TASKS_PER_USER_PER_DAY);
+
+        // 8b. Sequential task limit + per-task credit cap + repeated/concurrent completion idempotency
+        const student = await createEphemeralStudent('task-credit', { dailyGoalMinutes: 120 });
+        const longTaskRes = await createDailyStudyTask(
+          {
+            uid: student.uid,
+            title: '3-hour Physics revision block',
+            category: 'STUDY_SESSION',
+            estimatedMinutes: 180,
+          },
+          { nowOverride: todayFixed }
+        );
+        const exerciseTaskRes = await createDailyStudyTask(
+          {
+            uid: student.uid,
+            title: 'BAC Algebra problem set',
+            category: 'EXERCISE',
+            estimatedMinutes: 30,
+          },
+          { nowOverride: todayFixed }
+        );
+
+        // Concurrent completion of the same 180m task -> credits AT MOST MAX_TASK_CREDITED_MINUTES (60m), ONCE
+        const concurrentToggles = await Promise.all(
+          Array.from({ length: 6 }, () =>
+            toggleDailyStudyTask(
+              { uid: student.uid, taskId: longTaskRes.task.id, isCompleted: true },
+              { nowOverride: todayFixed }
+            )
+          )
+        );
+        assert.equal(
+          concurrentToggles.filter((r) => r && !r.idempotentReplay).length,
+          1,
+          'Only one concurrent completion should transition false -> true'
+        );
+        assert.equal(
+          concurrentToggles.filter((r) => r && r.idempotentReplay).length,
+          5,
+          'All duplicate concurrent completions must be idempotent no-ops'
+        );
+
+        // Repeated sequential completion must also be an idempotent no-op
+        const repeatToggle = await toggleDailyStudyTask(
+          { uid: student.uid, taskId: longTaskRes.task.id, isCompleted: true },
+          { nowOverride: todayFixed }
+        );
+        assert.equal(repeatToggle?.idempotentReplay, true);
+        assert.equal(repeatToggle?.task.estimatedMinutes, 180, 'Planning estimate preserved');
+        assert.equal(
+          repeatToggle?.task.creditedMinutes,
+          MAX_TASK_CREDITED_MINUTES,
+          `Credited minutes must be capped at ${MAX_TASK_CREDITED_MINUTES}`
+        );
+
+        const ledgerAfterLongTask = await db
+          .select()
+          .from(learningActivityEvents)
+          .where(
+            and(
+              eq(learningActivityEvents.profileUid, student.uid),
+              eq(learningActivityEvents.idempotencyKey, `task:${longTaskRes.task.id}`)
+            )
+          );
+        assert.equal(ledgerAfterLongTask.length, 1, 'Exactly one ledger event for completed task');
+        assert.equal(ledgerAfterLongTask[0].durationMinutes, MAX_TASK_CREDITED_MINUTES);
+
+        // 8c. Editing a completed task cannot retroactively inflate credited activity
+        await assert.rejects(
+          () =>
+            updateDailyStudyTask(
+              {
+                uid: student.uid,
+                taskId: longTaskRes.task.id,
+                estimatedMinutes: 120,
+              },
+              { nowOverride: todayFixed }
+            ),
+          (err: unknown) =>
+            err instanceof AssessmentError &&
+            err.statusCode === 409 &&
+            err.code === 'COMPLETED_TASK_ESTIMATE_LOCKED'
+        );
+        await assert.rejects(
+          () =>
+            updateDailyStudyTask(
+              {
+                uid: student.uid,
+                taskId: longTaskRes.task.id,
+                category: 'EXERCISE',
+              },
+              { nowOverride: todayFixed }
+            ),
+          (err: unknown) =>
+            err instanceof AssessmentError &&
+            err.statusCode === 409 &&
+            err.code === 'COMPLETED_TASK_ESTIMATE_LOCKED'
+        );
+        // Title-only edit on a completed task is allowed and does not change credited minutes
+        const titleEdit = await updateDailyStudyTask(
+          {
+            uid: student.uid,
+            taskId: longTaskRes.task.id,
+            title: '3-hour Physics revision block (annotated)',
+          },
+          { nowOverride: todayFixed }
+        );
+        assert.equal(titleEdit?.task.creditedMinutes, MAX_TASK_CREDITED_MINUTES);
+        assert.equal(titleEdit?.dailyGoalProgress.loggedMinutesToday, MAX_TASK_CREDITED_MINUTES);
+
+        // 8d. Complete second task + manual session, then uncheck ONLY the first task
+        await toggleDailyStudyTask(
+          { uid: student.uid, taskId: exerciseTaskRes.task.id, isCompleted: true },
+          { nowOverride: todayFixed }
+        );
+        await persistStudyGoalProgress(
+          {
+            uid: student.uid,
+            activityType: 'STUDY_SESSION',
+            durationMinutes: 25,
+            label: 'Focused review session',
+          },
+          { nowOverride: todayFixed }
+        );
+        const snapBeforeUncheck = await getDailyStudyGoalSnapshot(
+          student.uid,
+          undefined,
+          todayFixed
+        );
+        assert.equal(snapBeforeUncheck.loggedMinutesToday, 60 + 30 + 25);
+        assert.equal(snapBeforeUncheck.completedExercisesToday, 1);
+
+        // Unchecking longTaskRes removes ONLY its 60m activity, leaving 30m exercise task + 25m session intact
+        const uncheckRes = await toggleDailyStudyTask(
+          { uid: student.uid, taskId: longTaskRes.task.id, isCompleted: false },
+          { nowOverride: todayFixed }
+        );
+        assert.equal(uncheckRes?.task.isCompleted, false);
+        assert.equal(uncheckRes?.task.creditedMinutes, 0);
+        assert.equal(uncheckRes?.dailyGoalProgress.loggedMinutesToday, 30 + 25);
+        assert.equal(uncheckRes?.dailyGoalProgress.completedExercisesToday, 1);
+
+        // Re-completing legitimate task works cleanly again
+        const recompleted = await toggleDailyStudyTask(
+          { uid: student.uid, taskId: longTaskRes.task.id, isCompleted: true },
+          { nowOverride: todayFixed }
+        );
+        assert.equal(recompleted?.dailyGoalProgress.loggedMinutesToday, 60 + 30 + 25);
+
+        // 8e. Unified daily self-reported credit cap (720m) across BOTH manual logs AND daily tasks
+        const capStudent = await createEphemeralStudent('task-daily-cap', {
+          dailyGoalMinutes: 120,
+        });
+        // Log 680 minutes of manual study sessions (5 x 120m + 80m)
+        for (let i = 0; i < 5; i += 1) {
+          await persistStudyGoalProgress(
+            {
+              uid: capStudent.uid,
+              activityType: 'STUDY_SESSION',
+              durationMinutes: 120,
+              label: `Manual block ${i + 1}`,
+            },
+            { nowOverride: todayFixed }
+          );
+        }
+        await persistStudyGoalProgress(
+          {
+            uid: capStudent.uid,
+            activityType: 'STUDY_SESSION',
+            durationMinutes: 80,
+            label: 'Manual block 6',
+          },
+          { nowOverride: todayFixed }
+        );
+
+        const task60 = await createDailyStudyTask(
+          {
+            uid: capStudent.uid,
+            title: 'Overflow 60m task',
+            category: 'STUDY_SESSION',
+            estimatedMinutes: 60,
+          },
+          { nowOverride: todayFixed }
+        );
+        const task40 = await createDailyStudyTask(
+          {
+            uid: capStudent.uid,
+            title: 'Exact-fit 40m task',
+            category: 'STUDY_SESSION',
+            estimatedMinutes: 40,
+          },
+          { nowOverride: todayFixed }
+        );
+
+        // 680 + 60 = 740 > 720 -> MUST BE REJECTED
+        await assert.rejects(
+          () =>
+            toggleDailyStudyTask(
+              { uid: capStudent.uid, taskId: task60.task.id, isCompleted: true },
+              { nowOverride: todayFixed }
+            ),
+          (err: unknown) =>
+            err instanceof AssessmentError &&
+            err.statusCode === 400 &&
+            err.code === 'DAILY_MANUAL_STUDY_LIMIT_EXCEEDED'
+        );
+
+        // 680 + 40 = 720 <= 720 -> ALLOWED (exact cap boundary)
+        const exactFitRes = await toggleDailyStudyTask(
+          { uid: capStudent.uid, taskId: task40.task.id, isCompleted: true },
+          { nowOverride: todayFixed }
+        );
+        assert.equal(exactFitRes?.dailyGoalProgress.loggedMinutesToday, MAX_MANUAL_STUDY_MINUTES_PER_DAY);
+
+        // Any further manual log after task brought total to 720m must also be rejected
+        await assert.rejects(
+          () =>
+            persistStudyGoalProgress(
+              {
+                uid: capStudent.uid,
+                activityType: 'STUDY_SESSION',
+                durationMinutes: 5,
+                label: 'Post-cap manual session',
+              },
+              { nowOverride: todayFixed }
+            ),
+          (err: unknown) =>
+            err instanceof AssessmentError &&
+            err.statusCode === 400 &&
+            err.code === 'DAILY_MANUAL_STUDY_LIMIT_EXCEEDED'
+        );
+
+        return `Daily task cap (${MAX_DAILY_TASKS_PER_USER_PER_DAY}/day under concurrency), per-task credit cap (${MAX_TASK_CREDITED_MINUTES}m), shared ${MAX_MANUAL_STUDY_MINUTES_PER_DAY}m cap, idempotent completion, exact uncheck reversal, and completed-task edit lock verified`;
+      }
+    );
+
+    // ------------------------------------------------------------------------
+    // TEST 9 (Prompt 4): Effective-Dated Daily Goals & Anti-Retroactive Streak Manipulation
+    // ------------------------------------------------------------------------
+    await runTest(
+      '9. Prompt 4: Lowering goal never grants today milestone retroactively, raising never invalidates history, next-UTC-day activation & idempotent updates',
+      async () => {
+        const dayToday = new Date('2026-07-10T14:00:00.000Z');
+        const dayTomorrow = addUtcDays(dayToday, 1);
+        const todayKey = getUtcDateKey(dayToday);
+        const tomorrowKey = getUtcDateKey(dayTomorrow);
+
+        // 9a. Lowering goal via saveDailyStudyGoalConfig after logging 25m/90m MUST NOT grant today's milestone
+        const lowerStudent = await createEphemeralStudent('goal-lower', {
+          dailyGoalMinutes: 90,
+          studyStreakDays: 0,
+        });
+        const partialLog = await persistStudyGoalProgress(
+          {
+            uid: lowerStudent.uid,
+            activityType: 'STUDY_SESSION',
+            durationMinutes: 25,
+            label: 'Partial study session before lowering goal',
+          },
+          { nowOverride: dayToday }
+        );
+        assert.equal(partialLog.newlyReachedGoal, false);
+        assert.equal(partialLog.dailyGoalProgress.dailyGoalMinutes, 90);
+        assert.equal(partialLog.dailyGoalProgress.goalReached, false);
+
+        const lowered = await saveDailyStudyGoalConfig(
+          {
+            uid: lowerStudent.uid,
+            goalType: 'TIME',
+            targetMinutes: 15,
+            targetExercises: 1,
+          },
+          { nowOverride: dayToday }
+        );
+        assert.equal(lowered.newlyReachedGoal, false, 'Lowering goal must never grant today milestone');
+        assert.equal(lowered.streakDays, 0, 'Streak must remain 0 after lowering goal');
+        assert.equal(lowered.effectiveFromDateUtc, tomorrowKey);
+        assert.equal(
+          lowered.dailyGoalProgress.dailyGoalMinutes,
+          90,
+          'Today effective target must stay frozen at 90m'
+        );
+        assert.equal(lowered.dailyGoalProgress.goalReached, false);
+        assert.equal(lowered.dailyGoalProgress.pendingGoalChange?.effectiveFromDateUtc, tomorrowKey);
+        assert.equal(lowered.dailyGoalProgress.pendingGoalChange?.targetMinutes, 15);
+
+        // Verify zero milestones and zero goal-reached notifications were created today
+        const milestonesToday = await db
+          .select()
+          .from(dailyGoalMilestones)
+          .where(eq(dailyGoalMilestones.profileUid, lowerStudent.uid));
+        assert.equal(milestonesToday.length, 0);
+
+        const notifToday = await db
+          .select()
+          .from(notifications)
+          .where(eq(notifications.profileUid, lowerStudent.uid));
+        assert.equal(notifToday.length, 0);
+
+        // Verify analytics, trends, and achievements ALSO evaluate today against frozen 90m (not 15m!)
+        const [analyticsToday, trendsToday, achToday] = await Promise.all([
+          getStudentProgressAnalytics(lowerStudent, 'month', dayToday),
+          getDailyStudyGoalTrends(lowerStudent.uid, 14, dayToday),
+          getStudentAchievements(lowerStudent.uid, 60, dayToday),
+        ]);
+        assert.equal(analyticsToday.summary.studyStreakDays, 0);
+        assert.equal(trendsToday.dailyGoalMinutes, 90);
+        const todayTrendPoint = trendsToday.points.find((p) => p.dateKey === todayKey);
+        assert.equal(todayTrendPoint?.goalReached, false);
+        assert.equal(achToday.summary.currentStreakDays, 0);
+
+        // Logging another 10m today (total 35m < 90m) STILL must not grant today's milestone!
+        const secondLogToday = await persistStudyGoalProgress(
+          {
+            uid: lowerStudent.uid,
+            activityType: 'STUDY_SESSION',
+            durationMinutes: 10,
+            label: 'Second session still below frozen 90m target',
+          },
+          { nowOverride: dayToday }
+        );
+        assert.equal(secondLogToday.newlyReachedGoal, false);
+        assert.equal(secondLogToday.streakDays, 0);
+
+        // 9b. Repeated updates on the same UTC day are idempotent (only 2 schedule rows: 1970-01-01 + tomorrow)
+        await saveDailyStudyGoalConfig(
+          {
+            uid: lowerStudent.uid,
+            goalType: 'TIME',
+            targetMinutes: 20,
+            targetExercises: 2,
+          },
+          { nowOverride: dayToday }
+        );
+        await saveDailyStudyGoalConfig(
+          {
+            uid: lowerStudent.uid,
+            goalType: 'TIME',
+            targetMinutes: 15,
+            targetExercises: 1,
+          },
+          { nowOverride: dayToday }
+        );
+        const schedulesForLower = await db
+          .select()
+          .from(dailyGoalSchedules)
+          .where(eq(dailyGoalSchedules.profileUid, lowerStudent.uid));
+        assert.equal(
+          schedulesForLower.length,
+          2,
+          'Repeated same-day config updates must never create duplicate schedule rows'
+        );
+
+        // 9c. Next UTC day (tomorrowKey) activates the new 15m target deterministically!
+        const snapTomorrowBefore = await getDailyStudyGoalSnapshot(
+          lowerStudent.uid,
+          undefined,
+          dayTomorrow
+        );
+        assert.equal(
+          snapTomorrowBefore.dailyGoalMinutes,
+          15,
+          'New 15m target must activate automatically on next UTC day'
+        );
+        assert.equal(snapTomorrowBefore.pendingGoalChange, null);
+
+        const tomorrowLog = await persistStudyGoalProgress(
+          {
+            uid: lowerStudent.uid,
+            activityType: 'STUDY_SESSION',
+            durationMinutes: 15,
+            label: 'Next-day 15m session',
+          },
+          { nowOverride: dayTomorrow }
+        );
+        assert.equal(tomorrowLog.newlyReachedGoal, true);
+        assert.equal(tomorrowLog.streakDays, 1);
+        assert.equal(tomorrowLog.dailyGoalProgress.goalReached, true);
+
+        // Trends on tomorrow must STILL show todayKey as NOT met (35m/90m) and tomorrowKey as MET (15m/15m)
+        const trendsOnTomorrow = await getDailyStudyGoalTrends(lowerStudent.uid, 14, dayTomorrow);
+        assert.equal(
+          trendsOnTomorrow.points.find((p) => p.dateKey === todayKey)?.goalReached,
+          false,
+          'Previous day (35m vs 90m) must remain unmet after next-day 15m target activates'
+        );
+        assert.equal(
+          trendsOnTomorrow.points.find((p) => p.dateKey === tomorrowKey)?.goalReached,
+          true,
+          'Next UTC day (15m vs 15m) must be met under new target'
+        );
+
+        // 9d. Lowering via updateLearningGoals & updateStudentProfileData also respects next-UTC-day freeze
+        const bypassStudent = await createEphemeralStudent('goal-bypass-routes', {
+          dailyGoalMinutes: 120,
+          studyStreakDays: 0,
+        });
+        await persistStudyGoalProgress(
+          {
+            uid: bypassStudent.uid,
+            activityType: 'STUDY_SESSION',
+            durationMinutes: 30,
+            label: 'Partial progress before alternate-endpoint goal lowering',
+          },
+          { nowOverride: dayToday }
+        );
+        await updateLearningGoals(
+          { uid: bypassStudent.uid, dailyGoalMinutes: 15, targetGrade: 17 },
+          { nowOverride: dayToday }
+        );
+        await updateStudentProfileData(
+          bypassStudent.uid,
+          { dailyGoalMinutes: 15 },
+          { nowOverride: dayToday }
+        );
+        const bypassSnap = await getDailyStudyGoalSnapshot(bypassStudent.uid, undefined, dayToday);
+        assert.equal(
+          bypassSnap.dailyGoalMinutes,
+          120,
+          'updateLearningGoals and updateStudentProfileData must NOT bypass today target freeze'
+        );
+        assert.equal(bypassSnap.goalReached, false);
+
+        // 9e. Raising a goal after earning historical milestones NEVER invalidates historical milestones or streaks
+        const raiseStudent = await createEphemeralStudent('goal-raise', {
+          dailyGoalMinutes: 30,
+          studyStreakDays: 3,
+        });
+        const dMinus3 = addUtcDays(dayToday, -3);
+        const dMinus2 = addUtcDays(dayToday, -2);
+        const dMinus1 = addUtcDays(dayToday, -1);
+
+        await db.transaction(async (tx) => {
+          for (const [idx, dt] of [dMinus3, dMinus2, dMinus1].entries()) {
+            const dk = getUtcDateKey(dt);
+            await recordLearningActivityEventInTx(tx, {
+              profileUid: raiseStudent.uid,
+              activityType: 'STUDY_SESSION',
+              sourceTable: 'student_progress',
+              sourceId: `raise-hist-${idx}`,
+              durationMinutes: 35,
+              label: `Historical day ${dk}`,
+              idempotencyKey: `raise-hist:${dk}`,
+              occurredAt: dt,
+            });
+            await tx.insert(dailyGoalMilestones).values({
+              profileUid: raiseStudent.uid,
+              milestoneDateUtc: dk,
+              goalType: 'TIME',
+              targetValue: 30,
+              achievedValue: 35,
+              streakAfter: idx + 1,
+            });
+          }
+        });
+
+        // Raise goal drastically from 30m to 240m
+        const raised = await saveDailyStudyGoalConfig(
+          {
+            uid: raiseStudent.uid,
+            goalType: 'TIME',
+            targetMinutes: 240,
+            targetExercises: 15,
+          },
+          { nowOverride: dayToday }
+        );
+        assert.equal(raised.streakDays, 3, 'Existing 3-day streak ending yesterday stays intact');
+        assert.equal(raised.dailyGoalProgress.dailyGoalMinutes, 30, 'Today stays at 30m until tomorrow');
+
+        // Verify all 3 historical milestones remain intact in DB, analytics, trends, and achievements
+        const [milestonesAfterRaise, analyticsAfterRaise, trendsAfterRaise, achAfterRaise] =
+          await Promise.all([
+            db
+              .select()
+              .from(dailyGoalMilestones)
+              .where(eq(dailyGoalMilestones.profileUid, raiseStudent.uid)),
+            getStudentProgressAnalytics(raiseStudent, 'month', dayToday),
+            getDailyStudyGoalTrends(raiseStudent.uid, 14, dayToday),
+            getStudentAchievements(raiseStudent.uid, 60, dayToday),
+          ]);
+        assert.equal(milestonesAfterRaise.length, 3, 'Historical milestones must never be deleted');
+        assert.equal(analyticsAfterRaise.summary.studyStreakDays, 3);
+        assert.equal(analyticsAfterRaise.summary.longestStreakDays, 3);
+        assert.equal(achAfterRaise.summary.currentStreakDays, 3);
+        assert.equal(achAfterRaise.summary.bestStreakInPeriod, 3);
+        for (const dt of [dMinus3, dMinus2, dMinus1]) {
+          const dk = getUtcDateKey(dt);
+          assert.equal(
+            trendsAfterRaise.points.find((p) => p.dateKey === dk)?.goalReached,
+            true,
+            `Historical date ${dk} must remain goalReached=true after raising future goal`
+          );
+        }
+
+        return 'Next-UTC-day goal activation, frozen today/historical targets across all endpoints, idempotent schedule updates, and historical milestone preservation verified';
       }
     );
 

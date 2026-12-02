@@ -195,7 +195,7 @@ export const changeSubscriptionSchema = z
   .object({
     planTier: z.enum(['FREE', 'STUDENT_PRO', 'PREMIUM']),
     billingCycle: z.enum(['MONTHLY', 'YEARLY']),
-    paymentMethod: z.enum(['EDAHABIA', 'CIB', 'BARIDIMOB', 'WALLET_DZD', 'FREE_TIER']),
+    paymentMethod: z.enum(['EDAHABIA', 'CIB', 'WALLET_DZD', 'FREE_TIER']),
     idempotencyKey: idempotencyKeySchema.optional(),
   })
   .superRefine((data, ctx) => {
@@ -217,7 +217,7 @@ export const changeSubscriptionSchema = z
 
 export const topUpWalletSchema = z.object({
   amountDzd: z.union([z.literal(500), z.literal(1000), z.literal(2000), z.literal(5000)]),
-  paymentMethod: z.enum(['EDAHABIA', 'CIB', 'BARIDIMOB']),
+  paymentMethod: z.enum(['EDAHABIA', 'CIB']),
   idempotencyKey: idempotencyKeySchema.optional(),
 });
 

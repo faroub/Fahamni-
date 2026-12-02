@@ -433,7 +433,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                     <CreditCard className="w-5 h-5 text-primary" />
                     <div>
                       <span className="text-xs font-bold text-on-surface block">
-                        Portefeuille DZD • Paiement Modulaire (Edahabia / CIB / BaridiMob)
+                        Portefeuille DZD • Paiement Modulaire (Edahabia / CIB)
                       </span>
                       <span className="text-[11px] text-on-surface-variant">
                         Solde disponible :{' '}

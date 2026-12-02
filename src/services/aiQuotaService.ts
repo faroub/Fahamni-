@@ -1119,6 +1119,7 @@ export async function executeWithAiQuota<T>(params: {
   const cancelPromise = new Promise<never>((_, reject) => {
     rejectOnCancel = reject;
   });
+  cancelPromise.catch(() => {});
 
   const triggerCancellation = (err: Error) => {
     if (phase === 'COMMITTED' || phase === 'COMMITTING' || phase === 'CANCELLED') {

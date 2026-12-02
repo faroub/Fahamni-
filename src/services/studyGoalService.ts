@@ -1,5 +1,5 @@
 import type { Response } from 'express';
-import { and, eq, gte, inArray, sql } from 'drizzle-orm';
+import { and, count, eq, gte, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   dailyGoalMilestones,
@@ -16,7 +16,6 @@ import {
   DailyStudyGoalType,
   DailyStudyTaskCategory,
   getDailyStudyGoalSnapshot,
-  getTodayUtcDateKey,
   MANUAL_EXERCISE_PREFIX,
 } from '../db/dashboard.ts';
 import type { DbTransaction } from '../db/users.ts';
@@ -26,13 +25,21 @@ import {
 } from './gradingValidation.ts';
 import {
   addUtcDays,
+  DailyGoalScheduleEntry,
+  DailyGoalTargetDefinition,
   deleteLearningActivityEventInTx,
   durationSecondsToRecordedMinutes,
   getUtcDateKey,
   getUtcDayStart,
+  loadDailyGoalSchedulesForUser,
+  MAX_TASK_CREDITED_MINUTES,
   parseUtcDateKey,
   recordLearningActivityEventInTx,
+  resolveEffectiveDailyGoalForDate,
+  scheduleDailyGoalChangeInTx,
 } from './learningAnalyticsService.ts';
+
+export { MAX_TASK_CREDITED_MINUTES };
 
 export type StudyGoalActivityType = 'EXERCISE' | 'STUDY_SESSION' | 'MOCK_EXAM' | 'LESSON';
 
@@ -63,20 +70,147 @@ export interface PersistStudyGoalProgressResult {
 const STUDY_SESSION_PREFIX = 'STUDY_SESSION:';
 const DAILY_GOAL_NOTIFICATION_TITLE = 'Objectif d’étude quotidien atteint';
 const MAX_STREAMS_PER_USER = 10;
-export const MAX_MANUAL_STUDY_MINUTES_PER_DAY = 720; // 12h/day ceiling on self-logged entries
+export const MAX_MANUAL_STUDY_MINUTES_PER_DAY = 720; // 12h/day unified ceiling across manual logs & daily tasks
+export const MAX_DAILY_TASKS_PER_USER_PER_DAY = 12;
 
 const dailyGoalStreams = new Map<string, Set<Response>>();
-
-function getStartOfTodayUtc(): Date {
-  const now = new Date();
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0));
-}
 
 function normalizeGoalIdempotencyKey(raw?: string | null): string | null {
   if (!raw || typeof raw !== 'string') return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
   return trimmed.slice(0, 128);
+}
+
+/**
+ * Computes total self-reported study minutes credited on `dateKey` across BOTH manual
+ * dashboard study/exercise logs AND completed daily study tasks so users cannot bypass
+ * `MAX_MANUAL_STUDY_MINUTES_PER_DAY` by splitting credit between manual sessions and tasks.
+ */
+async function getSelfReportedMinutesOnDateInTx(
+  tx: DbTransaction,
+  uid: string,
+  dateKey: string,
+  dayStart: Date
+): Promise<number> {
+  const ledgerSelfRows = await tx
+    .select({
+      sourceTable: learningActivityEvents.sourceTable,
+      sourceId: learningActivityEvents.sourceId,
+      durationMinutes: learningActivityEvents.durationMinutes,
+    })
+    .from(learningActivityEvents)
+    .where(
+      and(
+        eq(learningActivityEvents.profileUid, uid),
+        eq(learningActivityEvents.activityDateUtc, dateKey),
+        inArray(learningActivityEvents.activityType, [
+          'STUDY_SESSION',
+          'MANUAL_EXERCISE',
+          'DAILY_TASK',
+        ])
+      )
+    );
+
+  const legacyProgressRows = await tx
+    .select({
+      id: studentProgress.id,
+      studyMinutes: studentProgress.studyMinutes,
+      weakTopicTag: studentProgress.weakTopicTag,
+      updatedAt: studentProgress.updatedAt,
+    })
+    .from(studentProgress)
+    .where(and(eq(studentProgress.profileUid, uid), gte(studentProgress.updatedAt, dayStart)));
+
+  const legacyTaskRows = await tx
+    .select({
+      id: dailyStudyTasks.id,
+      estimatedMinutes: dailyStudyTasks.estimatedMinutes,
+      creditedMinutes: dailyStudyTasks.creditedMinutes,
+    })
+    .from(dailyStudyTasks)
+    .where(
+      and(
+        eq(dailyStudyTasks.profileUid, uid),
+        eq(dailyStudyTasks.taskDate, dateKey),
+        eq(dailyStudyTasks.isCompleted, true)
+      )
+    );
+
+  const coveredSources = new Set(
+    ledgerSelfRows.map((row) => `${row.sourceTable}:${row.sourceId}`)
+  );
+
+  let totalMinutes = 0;
+  for (const row of ledgerSelfRows) {
+    totalMinutes += Math.max(0, row.durationMinutes || 0);
+  }
+
+  for (const row of legacyProgressRows) {
+    if (getUtcDateKey(new Date(row.updatedAt)) !== dateKey) continue;
+    if (coveredSources.has(`student_progress:${row.id}`)) continue;
+    if (
+      row.weakTopicTag.startsWith(STUDY_SESSION_PREFIX) ||
+      row.weakTopicTag.startsWith(MANUAL_EXERCISE_PREFIX)
+    ) {
+      totalMinutes += Math.max(0, row.studyMinutes || 0);
+    }
+  }
+
+  for (const task of legacyTaskRows) {
+    if (coveredSources.has(`daily_study_tasks:${task.id}`)) continue;
+    const credited =
+      task.creditedMinutes > 0
+        ? Math.min(MAX_TASK_CREDITED_MINUTES, task.creditedMinutes)
+        : Math.min(MAX_TASK_CREDITED_MINUTES, Math.max(0, task.estimatedMinutes || 0));
+    totalMinutes += credited;
+  }
+
+  return totalMinutes;
+}
+
+/**
+ * Computes the student's current streak strictly from persisted milestones without
+ * claiming any new milestone (used for read-only/idempotent paths and config updates).
+ */
+async function readCurrentMilestoneStreakInTx(
+  tx: DbTransaction,
+  uid: string,
+  now: Date
+): Promise<number> {
+  const todayDateKey = getUtcDateKey(now);
+  const yesterdayDateKey = getUtcDateKey(addUtcDays(now, -1));
+
+  const existingMilestones = await tx
+    .select({
+      milestoneDateUtc: dailyGoalMilestones.milestoneDateUtc,
+      streakAfter: dailyGoalMilestones.streakAfter,
+    })
+    .from(dailyGoalMilestones)
+    .where(eq(dailyGoalMilestones.profileUid, uid));
+
+  const milestoneDates = new Set(existingMilestones.map((m) => m.milestoneDateUtc));
+  let chainEndingYesterday = 0;
+  if (milestoneDates.has(yesterdayDateKey)) {
+    let cursor = parseUtcDateKey(yesterdayDateKey);
+    while (milestoneDates.has(getUtcDateKey(cursor))) {
+      chainEndingYesterday += 1;
+      cursor = addUtcDays(cursor, -1);
+    }
+    const yestMilestone = existingMilestones.find((m) => m.milestoneDateUtc === yesterdayDateKey);
+    const hasBeforeYesterday = existingMilestones.some((m) => m.milestoneDateUtc < yesterdayDateKey);
+    if (!hasBeforeYesterday && yestMilestone && yestMilestone.streakAfter > chainEndingYesterday) {
+      chainEndingYesterday = yestMilestone.streakAfter;
+    }
+  }
+
+  if (milestoneDates.has(todayDateKey)) {
+    return (
+      existingMilestones.find((m) => m.milestoneDateUtc === todayDateKey)?.streakAfter ??
+      chainEndingYesterday + 1
+    );
+  }
+  return chainEndingYesterday;
 }
 
 export function registerDailyGoalStream(uid: string, res: Response): () => void {
@@ -137,11 +271,11 @@ export async function broadcastDailyGoalUpdate(
 }
 
 export function getActiveDailyGoalStreamCount(): number {
-  let count = 0;
+  let countVal = 0;
   for (const listeners of dailyGoalStreams.values()) {
-    count += listeners.size;
+    countVal += listeners.size;
   }
-  return count;
+  return countVal;
 }
 
 export function closeAllDailyGoalStreams(): number {
@@ -167,8 +301,9 @@ export function closeAllDailyGoalStreams(): number {
  * Evaluates today's daily study goal progress inside an active PostgreSQL transaction
  * while holding a FOR UPDATE lock on the student's `student_profiles` row.
  *
- * Uses `daily_goal_milestones (profile_uid, milestone_date_utc)` UNIQUE constraint
- * with `ON CONFLICT DO NOTHING RETURNING id` so concurrent completions can NEVER
+ * Uses `daily_goal_schedules` to resolve today's frozen effective goal target and
+ * `daily_goal_milestones (profile_uid, milestone_date_utc)` UNIQUE constraint with
+ * `ON CONFLICT DO NOTHING RETURNING id` so concurrent completions can NEVER
  * double-increment `study_streak_days` or duplicate milestone notifications.
  */
 async function syncDailyGoalMilestoneInTx(
@@ -199,6 +334,8 @@ async function syncDailyGoalMilestoneInTx(
       )
     )
     .limit(1);
+
+  const goalSchedules = await loadDailyGoalSchedulesForUser(uid, tx);
 
   // Authoritative single-source-of-truth ledger events for today UTC
   const todayLedgerEvents = await tx
@@ -234,6 +371,7 @@ async function syncDailyGoalMilestoneInTx(
     .select({
       id: quizAttempts.id,
       durationSeconds: quizAttempts.durationSeconds,
+      completedAt: quizAttempts.completedAt,
     })
     .from(quizAttempts)
     .where(
@@ -252,6 +390,7 @@ async function syncDailyGoalMilestoneInTx(
       examId: studentProgress.examId,
       studyMinutes: studentProgress.studyMinutes,
       weakTopicTag: studentProgress.weakTopicTag,
+      updatedAt: studentProgress.updatedAt,
     })
     .from(studentProgress)
     .where(and(eq(studentProgress.profileUid, uid), gte(studentProgress.updatedAt, startOfToday)));
@@ -261,6 +400,8 @@ async function syncDailyGoalMilestoneInTx(
       id: dailyStudyTasks.id,
       category: dailyStudyTasks.category,
       estimatedMinutes: dailyStudyTasks.estimatedMinutes,
+      creditedMinutes: dailyStudyTasks.creditedMinutes,
+      creditedExerciseDelta: dailyStudyTasks.creditedExerciseDelta,
     })
     .from(dailyStudyTasks)
     .where(
@@ -271,13 +412,23 @@ async function syncDailyGoalMilestoneInTx(
       )
     );
 
-  const goalType: DailyStudyGoalType =
-    goalConfig?.dailyGoalType === 'EXERCISES' ? 'EXERCISES' : 'TIME';
-  const dailyGoalMinutes = Math.max(
-    15,
-    goalConfig?.dailyGoalTargetMinutes ?? lockedProfile?.dailyGoalMinutes ?? 90
+  const fallbackGoal: DailyGoalTargetDefinition = {
+    goalType: goalConfig?.dailyGoalType === 'EXERCISES' ? 'EXERCISES' : 'TIME',
+    targetMinutes: Math.max(
+      15,
+      goalConfig?.dailyGoalTargetMinutes ?? lockedProfile?.dailyGoalMinutes ?? 90
+    ),
+    targetExercises: Math.max(1, goalConfig?.dailyGoalTargetExercises ?? 5),
+  };
+
+  const effectiveGoal = resolveEffectiveDailyGoalForDate(
+    goalSchedules,
+    todayDateKey,
+    fallbackGoal
   );
-  const dailyGoalExercises = Math.max(1, goalConfig?.dailyGoalTargetExercises ?? 5);
+  const goalType: DailyStudyGoalType = effectiveGoal.goalType;
+  const dailyGoalMinutes = effectiveGoal.targetMinutes;
+  const dailyGoalExercises = effectiveGoal.targetExercises;
 
   let loggedMinutesToday = 0;
   let completedExercisesToday = 0;
@@ -288,12 +439,14 @@ async function syncDailyGoalMilestoneInTx(
   }
 
   for (const att of todayAttempts) {
+    if (getUtcDateKey(new Date(att.completedAt)) !== todayDateKey) continue;
     if (coveredSources.has(`quiz_attempts:${att.id}`)) continue;
     loggedMinutesToday += durationSecondsToRecordedMinutes(att.durationSeconds);
     completedExercisesToday += 1;
   }
 
   for (const row of todayProgress) {
+    if (getUtcDateKey(new Date(row.updatedAt)) !== todayDateKey) continue;
     if (row.weakTopicTag === DAILY_GOAL_CONFIG_TAG) continue;
     // Never count subject-level aggregate cache rows (prevents 2x counting of quiz_attempts)
     if (row.subjectId !== null && row.lessonId === null && row.examId === null) continue;
@@ -315,10 +468,16 @@ async function syncDailyGoalMilestoneInTx(
 
   for (const task of completedTasks) {
     if (coveredSources.has(`daily_study_tasks:${task.id}`)) continue;
-    loggedMinutesToday += Math.max(0, task.estimatedMinutes || 0);
-    if (task.category === 'EXERCISE') {
-      completedExercisesToday += 1;
-    }
+    const creditedMins =
+      task.creditedMinutes > 0
+        ? Math.min(MAX_TASK_CREDITED_MINUTES, task.creditedMinutes)
+        : Math.min(MAX_TASK_CREDITED_MINUTES, Math.max(0, task.estimatedMinutes || 0));
+    const creditedExDelta =
+      task.creditedExerciseDelta === 1 || (task.creditedMinutes === 0 && task.category === 'EXERCISE')
+        ? 1
+        : 0;
+    loggedMinutesToday += creditedMins;
+    completedExercisesToday += creditedExDelta;
   }
 
   const goalReached =
@@ -435,11 +594,14 @@ async function syncDailyGoalMilestoneInTx(
  */
 export async function persistStudyGoalProgress(
   input: PersistStudyGoalProgressInput,
-  internalOptions?: { beforeCommitHook?: () => Promise<void> }
+  internalOptions?: { beforeCommitHook?: () => Promise<void>; nowOverride?: Date }
 ): Promise<PersistStudyGoalProgressResult> {
   const safeMinutes = Math.max(1, Math.min(120, Math.round(input.durationMinutes)));
   const safeLabel = input.label.trim().slice(0, 120) || 'Focused Study Session';
   const idempotencyKey = normalizeGoalIdempotencyKey(input.idempotencyKey);
+  const now = internalOptions?.nowOverride ?? new Date();
+  const startOfToday = getUtcDayStart(now);
+  const todayDateKey = getUtcDateKey(now);
 
   try {
     const txOutcome = await db.transaction(async (tx) => {
@@ -473,37 +635,20 @@ export async function persistStudyGoalProgress(
         }
 
         if (!idempotentReplay) {
-          // Enforce a sane daily ceiling on manually logged study/exercise minutes
+          // Enforce a unified daily ceiling across BOTH manual study sessions AND daily tasks
           // so self-reported dashboard entries cannot fabricate extreme metrics.
-          const startOfToday = getStartOfTodayUtc();
-          const todayManualRows = await tx
-            .select({
-              studyMinutes: studentProgress.studyMinutes,
-              weakTopicTag: studentProgress.weakTopicTag,
-            })
-            .from(studentProgress)
-            .where(
-              and(
-                eq(studentProgress.profileUid, input.uid),
-                gte(studentProgress.updatedAt, startOfToday)
-              )
-            );
+          const selfReportedMinutesToday = await getSelfReportedMinutesOnDateInTx(
+            tx,
+            input.uid,
+            todayDateKey,
+            startOfToday
+          );
 
-          const manualMinutesToday = todayManualRows.reduce((sum, r) => {
-            if (
-              r.weakTopicTag.startsWith(STUDY_SESSION_PREFIX) ||
-              r.weakTopicTag.startsWith(MANUAL_EXERCISE_PREFIX)
-            ) {
-              return sum + Math.max(0, r.studyMinutes || 0);
-            }
-            return sum;
-          }, 0);
-
-          if (manualMinutesToday + safeMinutes > MAX_MANUAL_STUDY_MINUTES_PER_DAY) {
+          if (selfReportedMinutesToday + safeMinutes > MAX_MANUAL_STUDY_MINUTES_PER_DAY) {
             throw new AssessmentError(
               400,
               'DAILY_MANUAL_STUDY_LIMIT_EXCEEDED',
-              `Manual study logging is capped at ${MAX_MANUAL_STUDY_MINUTES_PER_DAY} minutes per day.`
+              `Self-reported study credit (manual logs and daily tasks) is capped at ${MAX_MANUAL_STUDY_MINUTES_PER_DAY} minutes per day.`
             );
           }
 
@@ -511,7 +656,6 @@ export async function persistStudyGoalProgress(
           // so ungraded self-reported logs can never fabricate accuracy or exam scores.
           const tagPrefix =
             input.activityType === 'EXERCISE' ? MANUAL_EXERCISE_PREFIX : STUDY_SESSION_PREFIX;
-          const now = new Date();
           const [inserted] = await tx
             .insert(studentProgress)
             .values({
@@ -548,7 +692,7 @@ export async function persistStudyGoalProgress(
         }
       }
 
-      const milestone = await syncDailyGoalMilestoneInTx(tx, input.uid, lockedProfile);
+      const milestone = await syncDailyGoalMilestoneInTx(tx, input.uid, lockedProfile, now);
 
       if (internalOptions?.beforeCommitHook) {
         await internalOptions.beforeCommitHook();
@@ -563,7 +707,10 @@ export async function persistStudyGoalProgress(
     });
 
     // Broadcast strictly AFTER PostgreSQL commit succeeds
-    const dailyGoalProgress = await broadcastDailyGoalUpdate(input.uid);
+    const snapshotOverride = internalOptions?.nowOverride
+      ? await getDailyStudyGoalSnapshot(input.uid, undefined, now)
+      : undefined;
+    const dailyGoalProgress = await broadcastDailyGoalUpdate(input.uid, snapshotOverride);
 
     return {
       dailyGoalProgress,
@@ -581,37 +728,79 @@ export async function persistStudyGoalProgress(
   }
 }
 
-export async function createDailyStudyTask(input: {
-  uid: string;
-  title: string;
-  category: DailyStudyTaskCategory;
-  estimatedMinutes: number;
-}) {
+export async function createDailyStudyTask(
+  input: {
+    uid: string;
+    title: string;
+    category: DailyStudyTaskCategory;
+    estimatedMinutes: number;
+  },
+  internalOptions?: { nowOverride?: Date }
+) {
   try {
-    const todayDateKey = getTodayUtcDateKey();
+    const now = internalOptions?.nowOverride ?? new Date();
+    const todayDateKey = getUtcDateKey(now);
     const safeTitle = input.title.trim().slice(0, 140);
     const safeMinutes = Math.max(5, Math.min(180, Math.round(input.estimatedMinutes)));
 
-    const [created] = await db
-      .insert(dailyStudyTasks)
-      .values({
-        profileUid: input.uid,
-        taskDate: todayDateKey,
-        title: safeTitle,
-        category: input.category,
-        estimatedMinutes: safeMinutes,
-        isCompleted: false,
-        sortOrder: 99,
-      })
-      .returning();
+    const created = await db.transaction(async (tx) => {
+      // Lock student_profiles FOR UPDATE to serialize concurrent task creation and prevent
+      // bursting past MAX_DAILY_TASKS_PER_USER_PER_DAY.
+      await tx
+        .select({ id: studentProfiles.id })
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, input.uid))
+        .for('update');
 
-    const dailyGoalProgress = await broadcastDailyGoalUpdate(input.uid);
+      const [taskCountRow] = await tx
+        .select({ total: count() })
+        .from(dailyStudyTasks)
+        .where(
+          and(eq(dailyStudyTasks.profileUid, input.uid), eq(dailyStudyTasks.taskDate, todayDateKey))
+        );
+
+      const currentCount = Number(taskCountRow?.total ?? 0);
+      if (currentCount >= MAX_DAILY_TASKS_PER_USER_PER_DAY) {
+        throw new AssessmentError(
+          400,
+          'DAILY_TASK_LIMIT_EXCEEDED',
+          `You can create at most ${MAX_DAILY_TASKS_PER_USER_PER_DAY} daily study tasks per UTC day.`
+        );
+      }
+
+      const [inserted] = await tx
+        .insert(dailyStudyTasks)
+        .values({
+          profileUid: input.uid,
+          taskDate: todayDateKey,
+          title: safeTitle,
+          category: input.category,
+          estimatedMinutes: safeMinutes,
+          creditedMinutes: 0,
+          creditedExerciseDelta: 0,
+          isCompleted: false,
+          sortOrder: 99,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning();
+
+      return inserted;
+    });
+
+    const snapshotOverride = internalOptions?.nowOverride
+      ? await getDailyStudyGoalSnapshot(input.uid, undefined, now)
+      : undefined;
+    const dailyGoalProgress = await broadcastDailyGoalUpdate(input.uid, snapshotOverride);
 
     return {
       task: created,
       dailyGoalProgress,
     };
   } catch (error) {
+    if (error instanceof AssessmentError) {
+      throw error;
+    }
     console.error('Database error in createDailyStudyTask:', error);
     throw new Error('Unable to create daily study task.', { cause: error });
   }
@@ -623,9 +812,12 @@ export async function toggleDailyStudyTask(
     taskId: number;
     isCompleted: boolean;
   },
-  internalOptions?: { beforeCommitHook?: () => Promise<void> }
+  internalOptions?: { beforeCommitHook?: () => Promise<void>; nowOverride?: Date }
 ) {
   try {
+    const now = internalOptions?.nowOverride ?? new Date();
+    const todayDateKey = getUtcDateKey(now);
+
     const txOutcome = await db.transaction(async (tx) => {
       const [lockedProfile] = await tx
         .select()
@@ -633,39 +825,114 @@ export async function toggleDailyStudyTask(
         .where(eq(studentProfiles.profileUid, input.uid))
         .for('update');
 
-      const now = new Date();
-      const [updated] = await tx
-        .update(dailyStudyTasks)
-        .set({
-          isCompleted: input.isCompleted,
-          completedAt: input.isCompleted ? now : null,
-          updatedAt: now,
-        })
+      const [existingTask] = await tx
+        .select()
+        .from(dailyStudyTasks)
         .where(and(eq(dailyStudyTasks.id, input.taskId), eq(dailyStudyTasks.profileUid, input.uid)))
-        .returning();
+        .for('update');
 
-      if (!updated) {
+      if (!existingTask) {
         return null;
       }
 
-      const taskEventKey = `task:${updated.id}`;
+      // Strict idempotency: repeated or concurrent identical completion toggles are no-ops
+      // and never duplicate activity ledger entries or study credits.
+      if (existingTask.isCompleted === input.isCompleted) {
+        const streakDays = await readCurrentMilestoneStreakInTx(tx, input.uid, now);
+        return {
+          task: existingTask,
+          newlyReachedGoal: false,
+          streakDays,
+          idempotentReplay: true,
+        };
+      }
+
+      const taskEventKey = `task:${existingTask.id}`;
+
       if (input.isCompleted) {
+        // Cap per-task credited minutes independently of the task's planning estimate
+        // and enforce the shared daily self-reported credit ceiling.
+        const creditMinutes = Math.min(
+          MAX_TASK_CREDITED_MINUTES,
+          Math.max(1, existingTask.estimatedMinutes || 15)
+        );
+        const creditExerciseDelta: 0 | 1 = existingTask.category === 'EXERCISE' ? 1 : 0;
+        const creditDateKey = todayDateKey;
+        const creditDayStart = getUtcDayStart(now);
+
+        const selfReportedMinutesToday = await getSelfReportedMinutesOnDateInTx(
+          tx,
+          input.uid,
+          creditDateKey,
+          creditDayStart
+        );
+
+        if (selfReportedMinutesToday + creditMinutes > MAX_MANUAL_STUDY_MINUTES_PER_DAY) {
+          throw new AssessmentError(
+            400,
+            'DAILY_MANUAL_STUDY_LIMIT_EXCEEDED',
+            `Self-reported study credit (manual logs and daily tasks) is capped at ${MAX_MANUAL_STUDY_MINUTES_PER_DAY} minutes per day.`
+          );
+        }
+
+        const [updated] = await tx
+          .update(dailyStudyTasks)
+          .set({
+            isCompleted: true,
+            completedAt: now,
+            creditedMinutes: creditMinutes,
+            creditedExerciseDelta: creditExerciseDelta,
+            updatedAt: now,
+          })
+          .where(
+            and(eq(dailyStudyTasks.id, existingTask.id), eq(dailyStudyTasks.profileUid, input.uid))
+          )
+          .returning();
+
         await recordLearningActivityEventInTx(tx, {
           profileUid: input.uid,
           activityType: 'DAILY_TASK',
           sourceTable: 'daily_study_tasks',
           sourceId: updated.id,
-          durationMinutes: Math.max(1, updated.estimatedMinutes || 15),
-          exerciseCountDelta: updated.category === 'EXERCISE' ? 1 : 0,
+          durationMinutes: creditMinutes,
+          exerciseCountDelta: creditExerciseDelta,
           label: updated.title,
           idempotencyKey: taskEventKey,
           occurredAt: now,
         });
-      } else {
-        await deleteLearningActivityEventInTx(tx, input.uid, taskEventKey);
+
+        const milestone = await syncDailyGoalMilestoneInTx(tx, input.uid, lockedProfile, now);
+
+        if (internalOptions?.beforeCommitHook) {
+          await internalOptions.beforeCommitHook();
+        }
+
+        return {
+          task: updated,
+          newlyReachedGoal: milestone.newlyReachedGoal,
+          streakDays: milestone.streakDays,
+          idempotentReplay: false,
+        };
       }
 
-      const milestone = await syncDailyGoalMilestoneInTx(tx, input.uid, lockedProfile, now);
+      // Unchecking reverses ONLY this task's exact activity event and resets its credited snapshot.
+      const [updated] = await tx
+        .update(dailyStudyTasks)
+        .set({
+          isCompleted: false,
+          completedAt: null,
+          creditedMinutes: 0,
+          creditedExerciseDelta: 0,
+          updatedAt: now,
+        })
+        .where(
+          and(eq(dailyStudyTasks.id, existingTask.id), eq(dailyStudyTasks.profileUid, input.uid))
+        )
+        .returning();
+
+      await deleteLearningActivityEventInTx(tx, input.uid, taskEventKey);
+
+      const streakDays = await readCurrentMilestoneStreakInTx(tx, input.uid, now);
 
       if (internalOptions?.beforeCommitHook) {
         await internalOptions.beforeCommitHook();
@@ -673,8 +940,9 @@ export async function toggleDailyStudyTask(
 
       return {
         task: updated,
-        newlyReachedGoal: milestone.newlyReachedGoal,
-        streakDays: milestone.streakDays,
+        newlyReachedGoal: false,
+        streakDays,
+        idempotentReplay: false,
       };
     });
 
@@ -682,16 +950,115 @@ export async function toggleDailyStudyTask(
       return null;
     }
 
-    const dailyGoalProgress = await broadcastDailyGoalUpdate(input.uid);
+    const snapshotOverride = internalOptions?.nowOverride
+      ? await getDailyStudyGoalSnapshot(input.uid, undefined, now)
+      : undefined;
+    const dailyGoalProgress = await broadcastDailyGoalUpdate(input.uid, snapshotOverride);
 
     return {
       task: txOutcome.task,
       dailyGoalProgress,
       newlyReachedGoal: txOutcome.newlyReachedGoal,
       streakDays: txOutcome.streakDays,
+      idempotentReplay: txOutcome.idempotentReplay,
     };
   } catch (error) {
+    if (error instanceof AssessmentError) {
+      throw error;
+    }
     console.error('Database error in toggleDailyStudyTask:', error);
+    throw new Error('Unable to update daily study task.', { cause: error });
+  }
+}
+
+/**
+ * Updates metadata on a daily study task while strictly preventing retroactive inflation
+ * of credited study activity on already-completed tasks.
+ */
+export async function updateDailyStudyTask(
+  input: {
+    uid: string;
+    taskId: number;
+    title?: string;
+    category?: DailyStudyTaskCategory;
+    estimatedMinutes?: number;
+  },
+  internalOptions?: { nowOverride?: Date }
+) {
+  try {
+    const now = internalOptions?.nowOverride ?? new Date();
+
+    const updatedTask = await db.transaction(async (tx) => {
+      await tx
+        .select({ id: studentProfiles.id })
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, input.uid))
+        .for('update');
+
+      const [existing] = await tx
+        .select()
+        .from(dailyStudyTasks)
+        .where(and(eq(dailyStudyTasks.id, input.taskId), eq(dailyStudyTasks.profileUid, input.uid)))
+        .for('update');
+
+      if (!existing) {
+        return null;
+      }
+
+      const nextMinutes =
+        input.estimatedMinutes !== undefined
+          ? Math.max(5, Math.min(180, Math.round(input.estimatedMinutes)))
+          : existing.estimatedMinutes;
+      const nextCategory = input.category ?? (existing.category as DailyStudyTaskCategory);
+
+      if (
+        existing.isCompleted &&
+        (nextMinutes !== existing.estimatedMinutes || nextCategory !== existing.category)
+      ) {
+        throw new AssessmentError(
+          409,
+          'COMPLETED_TASK_ESTIMATE_LOCKED',
+          'Cannot modify estimated minutes or category of a completed task.'
+        );
+      }
+
+      const nextTitle =
+        input.title !== undefined && input.title.trim().length > 0
+          ? input.title.trim().slice(0, 140)
+          : existing.title;
+
+      const [saved] = await tx
+        .update(dailyStudyTasks)
+        .set({
+          title: nextTitle,
+          category: existing.isCompleted ? existing.category : nextCategory,
+          estimatedMinutes: existing.isCompleted ? existing.estimatedMinutes : nextMinutes,
+          updatedAt: now,
+        })
+        .where(and(eq(dailyStudyTasks.id, existing.id), eq(dailyStudyTasks.profileUid, input.uid)))
+        .returning();
+
+      return saved;
+    });
+
+    if (!updatedTask) {
+      return null;
+    }
+
+    const snapshotOverride = internalOptions?.nowOverride
+      ? await getDailyStudyGoalSnapshot(input.uid, undefined, now)
+      : undefined;
+    const dailyGoalProgress = await broadcastDailyGoalUpdate(input.uid, snapshotOverride);
+
+    return {
+      task: updatedTask,
+      dailyGoalProgress,
+    };
+  } catch (error) {
+    if (error instanceof AssessmentError) {
+      throw error;
+    }
+    console.error('Database error in updateDailyStudyTask:', error);
     throw new Error('Unable to update daily study task.', { cause: error });
   }
 }
@@ -699,6 +1066,12 @@ export async function toggleDailyStudyTask(
 export async function deleteDailyStudyTask(input: { uid: string; taskId: number }) {
   try {
     const deleted = await db.transaction(async (tx) => {
+      await tx
+        .select({ id: studentProfiles.id })
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, input.uid))
+        .for('update');
+
       const [row] = await tx
         .delete(dailyStudyTasks)
         .where(and(eq(dailyStudyTasks.id, input.taskId), eq(dailyStudyTasks.profileUid, input.uid)))
@@ -725,11 +1098,15 @@ export async function deleteDailyStudyTask(input: { uid: string; taskId: number 
 }
 
 /**
- * Atomically persists a student's daily study goal definition (by study TIME in minutes or
- * by number of EXERCISES) inside `student_progress` via PostgreSQL `ON CONFLICT`, keeps
- * `student_profiles.daily_goal_minutes` synchronized, claims any newly crossed daily goal
- * streak milestone in the same transaction, and broadcasts live Dashboard SSE updates
- * strictly after commit.
+ * Atomically schedules a student's daily study goal update (`TIME` or `EXERCISES`) to take
+ * effect starting on the next UTC day (`tomorrowUtc`).
+ *
+ * Security invariant:
+ * - Freezes today's and historical targets in `daily_goal_schedules` before saving the new
+ *   preference, so lowering a goal NEVER retroactively grants today's milestone/streak and
+ *   raising a goal NEVER invalidates already-earned historical milestones.
+ * - Keeps `student_progress (DAILY_GOAL_CONFIG)` and `student_profiles.daily_goal_minutes`
+ *   synchronized with the student's saved preference for profile/roadmap views.
  */
 export async function saveDailyStudyGoalConfig(
   input: {
@@ -738,11 +1115,18 @@ export async function saveDailyStudyGoalConfig(
     targetMinutes: number;
     targetExercises: number;
   },
-  internalOptions?: { beforeCommitHook?: () => Promise<void> }
-) {
+  internalOptions?: { beforeCommitHook?: () => Promise<void>; nowOverride?: Date }
+): Promise<{
+  dailyGoalProgress: DailyStudyGoalSnapshot;
+  newlyReachedGoal: boolean;
+  streakDays: number;
+  effectiveFromDateUtc: string;
+  pendingGoalChange: DailyGoalScheduleEntry | null;
+}> {
   const safeType: DailyStudyGoalType = input.goalType === 'EXERCISES' ? 'EXERCISES' : 'TIME';
   const safeMinutes = Math.max(15, Math.min(480, Math.round(input.targetMinutes)));
   const safeExercises = Math.max(1, Math.min(50, Math.round(input.targetExercises)));
+  const now = internalOptions?.nowOverride ?? new Date();
 
   try {
     const txOutcome = await db.transaction(async (tx) => {
@@ -752,7 +1136,43 @@ export async function saveDailyStudyGoalConfig(
         .where(eq(studentProfiles.profileUid, input.uid))
         .for('update');
 
-      const now = new Date();
+      // Read prior active config BEFORE writing the new preference so today's baseline is
+      // preserved accurately when materializing the first daily_goal_schedules row.
+      const [existingGoalConfig] = await tx
+        .select({
+          dailyGoalType: studentProgress.dailyGoalType,
+          dailyGoalTargetMinutes: studentProgress.dailyGoalTargetMinutes,
+          dailyGoalTargetExercises: studentProgress.dailyGoalTargetExercises,
+        })
+        .from(studentProgress)
+        .where(
+          and(
+            eq(studentProgress.profileUid, input.uid),
+            eq(studentProgress.weakTopicTag, DAILY_GOAL_CONFIG_TAG)
+          )
+        )
+        .limit(1);
+
+      const priorBaseline: DailyGoalTargetDefinition = {
+        goalType: existingGoalConfig?.dailyGoalType === 'EXERCISES' ? 'EXERCISES' : 'TIME',
+        targetMinutes: Math.max(
+          15,
+          existingGoalConfig?.dailyGoalTargetMinutes ?? lockedProfile?.dailyGoalMinutes ?? 90
+        ),
+        targetExercises: Math.max(1, existingGoalConfig?.dailyGoalTargetExercises ?? 5),
+      };
+
+      const scheduleOutcome = await scheduleDailyGoalChangeInTx(tx, {
+        uid: input.uid,
+        priorBaseline,
+        nextGoal: {
+          goalType: safeType,
+          targetMinutes: safeMinutes,
+          targetExercises: safeExercises,
+        },
+        now,
+      });
+
       await tx
         .insert(studentProgress)
         .values({
@@ -783,34 +1203,40 @@ export async function saveDailyStudyGoalConfig(
         });
 
       // Keep student_profiles.daily_goal_minutes in sync for Learning Roadmap & Profile views
-      const [updatedProfile] = await tx
+      await tx
         .update(studentProfiles)
         .set({
           dailyGoalMinutes: safeMinutes,
           updatedAt: now,
         })
-        .where(eq(studentProfiles.profileUid, input.uid))
-        .returning();
+        .where(eq(studentProfiles.profileUid, input.uid));
 
-      const milestone = await syncDailyGoalMilestoneInTx(
-        tx,
-        input.uid,
-        updatedProfile ?? lockedProfile
-      );
+      // Do NOT claim today's milestone when changing goal config; return existing streak unchanged.
+      const streakDays = await readCurrentMilestoneStreakInTx(tx, input.uid, now);
 
       if (internalOptions?.beforeCommitHook) {
         await internalOptions.beforeCommitHook();
       }
 
-      return milestone;
+      return {
+        newlyReachedGoal: false,
+        streakDays,
+        effectiveFromDateUtc: scheduleOutcome.effectiveFromDateUtc,
+        pendingGoalChange: scheduleOutcome.pendingGoalChange,
+      };
     });
 
-    const dailyGoalProgress = await broadcastDailyGoalUpdate(input.uid);
+    const snapshotOverride = internalOptions?.nowOverride
+      ? await getDailyStudyGoalSnapshot(input.uid, undefined, now)
+      : undefined;
+    const dailyGoalProgress = await broadcastDailyGoalUpdate(input.uid, snapshotOverride);
 
     return {
       dailyGoalProgress,
       newlyReachedGoal: txOutcome.newlyReachedGoal,
       streakDays: txOutcome.streakDays,
+      effectiveFromDateUtc: txOutcome.effectiveFromDateUtc,
+      pendingGoalChange: txOutcome.pendingGoalChange,
     };
   } catch (error) {
     console.error('Database error in saveDailyStudyGoalConfig:', error);

@@ -20,8 +20,8 @@ import { resolveServerAiEntitlement } from '../services/aiQuotaService.ts';
 
 export type SubscriptionTier = 'FREE' | 'STUDENT_PRO' | 'PREMIUM';
 export type BillingCycle = 'MONTHLY' | 'YEARLY';
-export type PaymentMethod = 'EDAHABIA' | 'CIB' | 'BARIDIMOB' | 'WALLET_DZD' | 'FREE_TIER';
-export type ExternalPaymentMethod = 'EDAHABIA' | 'CIB' | 'BARIDIMOB';
+export type PaymentMethod = 'EDAHABIA' | 'CIB' | 'WALLET_DZD' | 'FREE_TIER';
+export type ExternalPaymentMethod = 'EDAHABIA' | 'CIB';
 export type PaymentStatus = 'PENDING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
 export type SubscriptionStatus = 'PENDING_PAYMENT' | 'ACTIVE' | 'CANCELLED' | 'EXPIRED' | 'FAILED';
 
@@ -90,7 +90,7 @@ export const PLAN_CATALOG: PlanCatalogItem[] = [
 
 export const ALLOWED_TOPUP_PACKS_DZD = [500, 1000, 2000, 5000] as const;
 const ALLOWED_TOPUP_SET = new Set<number>(ALLOWED_TOPUP_PACKS_DZD);
-const EXTERNAL_PAYMENT_METHODS = new Set<string>(['EDAHABIA', 'CIB', 'BARIDIMOB']);
+const EXTERNAL_PAYMENT_METHODS = new Set<string>(['EDAHABIA', 'CIB']);
 
 const ALLOWED_PAYMENT_TRANSITIONS: Record<PaymentStatus, ReadonlySet<PaymentStatus>> = {
   PENDING: new Set<PaymentStatus>(['COMPLETED', 'FAILED', 'CANCELLED']),
@@ -228,7 +228,7 @@ export async function getSubscriptionOverview(account: HydratedUserAccount) {
 /**
  * Processes a subscription plan change request with strict financial invariants:
  * - FREE_TIER can NEVER authorize a paid plan (STUDENT_PRO / PREMIUM).
- * - External payment methods (EDAHABIA, CIB, BARIDIMOB) ALWAYS create a PENDING
+ * - External payment methods (EDAHABIA, CIB) ALWAYS create a PENDING
  *   payment and PENDING_PAYMENT subscription; paid entitlements are NEVER granted
  *   until a verified external settlement webhook confirms the transaction.
  * - Existing settled WALLET_DZD balances are debited atomically using row locking,
@@ -281,6 +281,18 @@ export async function requestSubscriptionPlanChange(
       400,
       'INVALID_PAYMENT_METHOD_FOR_FREE_PLAN',
       'Free plan changes must use paymentMethod FREE_TIER.'
+    );
+  }
+
+  if (
+    priceDzd > 0 &&
+    input.paymentMethod !== 'WALLET_DZD' &&
+    !EXTERNAL_PAYMENT_METHODS.has(input.paymentMethod)
+  ) {
+    throw new FinancialError(
+      400,
+      'INVALID_PAYMENT_METHOD',
+      `Unsupported payment method "${String(input.paymentMethod)}". Supported external payment methods are EDAHABIA and CIB.`
     );
   }
 
@@ -562,10 +574,14 @@ export async function requestSubscriptionPlanChange(
         };
       }
 
-      // CASE 3: Paid plan via External Payment Method (EDAHABIA / CIB / BARIDIMOB)
+      // CASE 3: Paid plan via External Payment Method (EDAHABIA / CIB)
       // NEVER activate subscription or grant paid entitlements on client request!
       if (!EXTERNAL_PAYMENT_METHODS.has(input.paymentMethod)) {
-        throw new FinancialError(400, 'INVALID_PAYMENT_METHOD', 'Unsupported payment method.');
+        throw new FinancialError(
+          400,
+          'INVALID_PAYMENT_METHOD',
+          'Unsupported payment method. Supported external payment methods are EDAHABIA and CIB.'
+        );
       }
 
       const [pendingSub] = await tx
@@ -653,9 +669,7 @@ export async function requestSubscriptionPlanChange(
     if (
       txResult.needsExternalCheckout &&
       finalPayment &&
-      (input.paymentMethod === 'EDAHABIA' ||
-        input.paymentMethod === 'CIB' ||
-        input.paymentMethod === 'BARIDIMOB')
+      (input.paymentMethod === 'EDAHABIA' || input.paymentMethod === 'CIB')
     ) {
       const checkout = await createExternalCheckoutSession({
         referenceCode: finalPayment.referenceCode,
@@ -668,16 +682,24 @@ export async function requestSubscriptionPlanChange(
         description: `FAHAMNI ${planMeta.name} (${input.billingCycle})`,
       });
 
-      if (checkout.checkoutId || checkout.checkoutUrl) {
+      if (
+        (checkout.checkoutId || checkout.checkoutUrl) &&
+        checkout.externalProvider === finalPayment.externalProvider
+      ) {
         const [updatedPay] = await db
           .update(payments)
           .set({
-            externalProvider: checkout.externalProvider,
             providerCheckoutId: checkout.checkoutId,
             checkoutUrl: checkout.checkoutUrl,
             updatedAt: new Date(),
           })
-          .where(and(eq(payments.id, finalPayment.id), eq(payments.status, 'PENDING')))
+          .where(
+            and(
+              eq(payments.id, finalPayment.id),
+              eq(payments.status, 'PENDING'),
+              eq(payments.externalProvider, checkout.externalProvider)
+            )
+          )
           .returning();
         if (updatedPay) {
           finalPayment = updatedPay;
@@ -786,7 +808,7 @@ export async function initiateWalletTopUp(
     throw new FinancialError(
       400,
       'INVALID_TOPUP_METHOD',
-      'Wallet top-up requires an external payment method (EDAHABIA, CIB, or BARIDIMOB).'
+      `Unsupported payment method "${String(input.paymentMethod)}". Wallet top-up requires EDAHABIA or CIB.`
     );
   }
 
@@ -908,16 +930,24 @@ export async function initiateWalletTopUp(
         description: `FAHAMNI Recharge Portefeuille +${input.amountDzd} DZD`,
       });
 
-      if (checkout.checkoutId || checkout.checkoutUrl) {
+      if (
+        (checkout.checkoutId || checkout.checkoutUrl) &&
+        checkout.externalProvider === finalPayment.externalProvider
+      ) {
         const [updatedPay] = await db
           .update(payments)
           .set({
-            externalProvider: checkout.externalProvider,
             providerCheckoutId: checkout.checkoutId,
             checkoutUrl: checkout.checkoutUrl,
             updatedAt: new Date(),
           })
-          .where(and(eq(payments.id, finalPayment.id), eq(payments.status, 'PENDING')))
+          .where(
+            and(
+              eq(payments.id, finalPayment.id),
+              eq(payments.status, 'PENDING'),
+              eq(payments.externalProvider, checkout.externalProvider)
+            )
+          )
           .returning();
         if (updatedPay) {
           finalPayment = updatedPay;
@@ -1294,8 +1324,11 @@ export async function settleVerifiedPaymentEvent(
       };
     }
 
-    // 5. Independent verification of customer, currency, amount, provider, and intended subscription
-    const failVerification = async (reason: string) => {
+    // 5. Independent verification of provider binding, checkout ID, customer, currency, amount, and intended subscription
+    const failVerification = async (
+      reason: string,
+      auditAction: 'PAYMENT_VERIFICATION_FAILED' | 'WEBHOOK_PROVIDER_MISMATCH' = 'PAYMENT_VERIFICATION_FAILED'
+    ) => {
       await tx
         .update(paymentWebhookEvents)
         .set({
@@ -1308,13 +1341,14 @@ export async function settleVerifiedPaymentEvent(
 
       await tx.insert(auditLogs).values({
         actorUid: payment.profileUid,
-        action: 'PAYMENT_VERIFICATION_FAILED',
+        action: auditAction,
         entityType: 'payment',
         entityId: String(payment.id),
         metadata: {
           eventId: event.eventId,
           referenceCode: payment.referenceCode,
-          provider: event.provider,
+          expectedProvider: payment.externalProvider,
+          receivedProvider: event.provider,
           reason,
           expectedAmountDzd: payment.amountDzd,
           receivedAmountDzd: event.amountDzd,
@@ -1335,6 +1369,25 @@ export async function settleVerifiedPaymentEvent(
       return failVerification('External webhook cannot settle a non-external payment method.');
     }
 
+    // Strict provider binding: incoming webhook provider MUST match the payment's persisted externalProvider exactly
+    if (
+      !payment.externalProvider ||
+      payment.externalProvider === 'UNCONFIGURED_GATEWAY' ||
+      payment.externalProvider === 'WALLET_LEDGER'
+    ) {
+      return failVerification(
+        `Payment ${payment.referenceCode} is bound to ${payment.externalProvider || 'UNBOUND'} and cannot be settled by external webhook provider ${event.provider}.`,
+        'WEBHOOK_PROVIDER_MISMATCH'
+      );
+    }
+
+    if (payment.externalProvider !== event.provider) {
+      return failVerification(
+        `Provider mismatch: payment is bound to ${payment.externalProvider}, received webhook from ${event.provider}.`,
+        'WEBHOOK_PROVIDER_MISMATCH'
+      );
+    }
+
     if (event.customerUid !== payment.profileUid) {
       return failVerification('Customer UID mismatch between webhook event and payment record.');
     }
@@ -1351,12 +1404,23 @@ export async function settleVerifiedPaymentEvent(
       );
     }
 
-    if (
-      payment.providerCheckoutId &&
-      event.providerCheckoutId &&
-      payment.providerCheckoutId !== event.providerCheckoutId
-    ) {
-      return failVerification('Provider checkout ID mismatch.');
+    // Strict external checkout/session identifier binding (never silently skip when either side is missing)
+    if (payment.externalProvider === 'CHARGILY_PAY') {
+      if (!payment.providerCheckoutId) {
+        return failVerification(
+          'Chargily payment has no persisted checkout identifier and cannot be settled.'
+        );
+      }
+      if (!event.providerCheckoutId) {
+        return failVerification('Chargily webhook event is missing its checkout identifier.');
+      }
+      if (payment.providerCheckoutId !== event.providerCheckoutId) {
+        return failVerification('Provider checkout ID mismatch.');
+      }
+    } else if (payment.providerCheckoutId) {
+      if (!event.providerCheckoutId || payment.providerCheckoutId !== event.providerCheckoutId) {
+        return failVerification('Provider checkout ID is missing or does not match persisted checkout ID.');
+      }
     }
 
     let linkedSub: typeof subscriptions.$inferSelect | null = null;
@@ -1422,12 +1486,17 @@ export async function settleVerifiedPaymentEvent(
         .update(payments)
         .set({
           status: event.verifiedStatus,
-          externalProvider: event.provider,
           providerTransactionId: event.providerTransactionId ?? payment.providerTransactionId,
           failureReason: event.failureReason ?? `Provider reported ${event.verifiedStatus}.`,
           updatedAt: now,
         })
-        .where(and(eq(payments.id, payment.id), eq(payments.status, 'PENDING')))
+        .where(
+          and(
+            eq(payments.id, payment.id),
+            eq(payments.status, 'PENDING'),
+            eq(payments.externalProvider, event.provider)
+          )
+        )
         .returning();
 
       if (!updatedPay) {
@@ -1483,23 +1552,28 @@ export async function settleVerifiedPaymentEvent(
       };
     }
 
-    // 7B. Handle verified COMPLETED settlement atomically
+    // 7B. Handle verified COMPLETED settlement atomically (externalProvider remains immutable)
     const [settledPay] = await tx
       .update(payments)
       .set({
         status: 'COMPLETED',
-        externalProvider: event.provider,
         providerTransactionId: event.providerTransactionId ?? `EXT-${event.eventId}`,
         settledAt: now,
         updatedAt: now,
         metadataJson: {
           ...(payment.metadataJson ?? {}),
           verifiedWebhookEventId: event.eventId,
-          settledByProvider: event.provider,
+          settledByProvider: payment.externalProvider,
           settledAtIso: now.toISOString(),
         },
       })
-      .where(and(eq(payments.id, payment.id), eq(payments.status, 'PENDING')))
+      .where(
+        and(
+          eq(payments.id, payment.id),
+          eq(payments.status, 'PENDING'),
+          eq(payments.externalProvider, event.provider)
+        )
+      )
       .returning();
 
     if (!settledPay) {

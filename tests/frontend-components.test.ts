@@ -542,8 +542,20 @@ async function main() {
 
         await screen.findByText('Student Pro');
         assert.ok(screen.getByText('2,500 DZD'));
+        assert.equal(
+          screen.queryByText(/BaridiMob/i),
+          null,
+          'SubscriptionModal must not advertise unsupported BaridiMob method'
+        );
 
         fireEvent.click(screen.getByRole('button', { name: /Top Up Wallet/i }));
+        assert.equal(
+          screen.queryByText(/BaridiMob/i),
+          null,
+          'Top-Up tab must not advertise unsupported BaridiMob method'
+        );
+        assert.ok(screen.getByRole('button', { name: 'EDAHABIA' }));
+        assert.ok(screen.getByRole('button', { name: 'CIB' }));
         const topupBtn = await screen.findByRole('button', { name: /Start Top-Up/i });
         fireEvent.click(topupBtn);
 
@@ -554,7 +566,7 @@ async function main() {
         assert.equal(closed, true);
       }
     );
-    return 'Verified SubscriptionModal catalog, DZD balance, Top-Up error alert & Escape';
+    return 'Verified SubscriptionModal catalog, supported payment methods (EDAHABIA/CIB only), Top-Up error alert & Escape';
   });
 
   await runComponentTest('UI 09 — WilayaSimulatorModal search filter & simulation launch', () => {

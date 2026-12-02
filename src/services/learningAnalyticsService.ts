@@ -1,10 +1,11 @@
-import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   aiConversations,
   aiMessages,
   courses,
   dailyGoalMilestones,
+  dailyGoalSchedules,
   dailyStudyTasks,
   exams,
   learningActivityEvents,
@@ -19,6 +20,8 @@ import {
 // ============================================================================
 
 export const ESTIMATED_MINUTES_PER_AI_EXCHANGE = 4;
+export const MAX_TASK_CREDITED_MINUTES = 60;
+export const BASELINE_GOAL_EFFECTIVE_DATE_UTC = '1970-01-01';
 
 export const VERIFIED_GRADED_ATTEMPT_TYPES = [
   'MCQ',
@@ -651,6 +654,14 @@ export async function loadUnifiedStudyActivitiesForUser(
     const key = `daily_study_tasks:${task.id}`;
     if (coveredSources.has(key)) continue;
     const occurredAt = new Date(task.completedAt ?? task.updatedAt);
+    const creditedMins =
+      task.creditedMinutes > 0
+        ? Math.min(MAX_TASK_CREDITED_MINUTES, task.creditedMinutes)
+        : Math.min(MAX_TASK_CREDITED_MINUTES, Math.max(0, task.estimatedMinutes || 0));
+    const creditedExDelta: 0 | 1 =
+      task.creditedExerciseDelta === 1 || (task.creditedMinutes === 0 && task.category === 'EXERCISE')
+        ? 1
+        : 0;
     activities.push({
       activityType: 'DAILY_TASK',
       sourceTable: 'daily_study_tasks',
@@ -658,8 +669,8 @@ export async function loadUnifiedStudyActivitiesForUser(
       subjectId: null,
       examId: null,
       lessonId: null,
-      durationMinutes: Math.max(0, task.estimatedMinutes || 0),
-      exerciseCountDelta: task.category === 'EXERCISE' ? 1 : 0,
+      durationMinutes: creditedMins,
+      exerciseCountDelta: creditedExDelta,
       label: task.title,
       occurredAt,
       activityDateUtc: task.taskDate || getUtcDateKey(occurredAt),
@@ -852,6 +863,14 @@ export async function loadUnifiedStudyActivitiesBatch(
   for (const task of completedTasks) {
     if (coveredSources.has(`${task.profileUid}:daily_study_tasks:${task.id}`)) continue;
     const occurredAt = new Date(task.completedAt ?? task.updatedAt);
+    const creditedMins =
+      task.creditedMinutes > 0
+        ? Math.min(MAX_TASK_CREDITED_MINUTES, task.creditedMinutes)
+        : Math.min(MAX_TASK_CREDITED_MINUTES, Math.max(0, task.estimatedMinutes || 0));
+    const creditedExDelta: 0 | 1 =
+      task.creditedExerciseDelta === 1 || (task.creditedMinutes === 0 && task.category === 'EXERCISE')
+        ? 1
+        : 0;
     push(task.profileUid, {
       activityType: 'DAILY_TASK',
       sourceTable: 'daily_study_tasks',
@@ -859,8 +878,8 @@ export async function loadUnifiedStudyActivitiesBatch(
       subjectId: null,
       examId: null,
       lessonId: null,
-      durationMinutes: Math.max(0, task.estimatedMinutes || 0),
-      exerciseCountDelta: task.category === 'EXERCISE' ? 1 : 0,
+      durationMinutes: creditedMins,
+      exerciseCountDelta: creditedExDelta,
       label: task.title,
       occurredAt,
       activityDateUtc: task.taskDate || getUtcDateKey(occurredAt),
@@ -984,9 +1003,206 @@ export interface StreakComputationResult {
   weeklyGoalMetDays: number;
 }
 
+export interface DailyGoalTargetDefinition {
+  goalType: 'TIME' | 'EXERCISES';
+  targetMinutes: number;
+  targetExercises: number;
+}
+
+export interface DailyGoalScheduleEntry extends DailyGoalTargetDefinition {
+  effectiveFromDateUtc: string; // UTC YYYY-MM-DD
+}
+
+/**
+ * Pure deterministic resolver for the effective daily study goal on a given UTC date.
+ * Selects the latest schedule entry whose `effectiveFromDateUtc <= dateKey`, falling back
+ * to the caller's legacy profile/config baseline when no schedule covers that date.
+ */
+export function resolveEffectiveDailyGoalForDate(
+  schedules: readonly DailyGoalScheduleEntry[] | undefined,
+  dateKey: string,
+  fallback: DailyGoalTargetDefinition
+): DailyGoalTargetDefinition {
+  const safeFallback: DailyGoalTargetDefinition = {
+    goalType: fallback.goalType === 'EXERCISES' ? 'EXERCISES' : 'TIME',
+    targetMinutes: Math.max(15, Math.min(480, Math.round(fallback.targetMinutes || 90))),
+    targetExercises: Math.max(1, Math.min(50, Math.round(fallback.targetExercises || 5))),
+  };
+
+  if (!schedules || schedules.length === 0) {
+    return safeFallback;
+  }
+
+  let matched: DailyGoalScheduleEntry | null = null;
+  for (const entry of schedules) {
+    if (entry.effectiveFromDateUtc <= dateKey) {
+      if (!matched || entry.effectiveFromDateUtc >= matched.effectiveFromDateUtc) {
+        matched = entry;
+      }
+    }
+  }
+
+  if (!matched) {
+    return safeFallback;
+  }
+
+  return {
+    goalType: matched.goalType === 'EXERCISES' ? 'EXERCISES' : 'TIME',
+    targetMinutes: Math.max(15, Math.min(480, Math.round(matched.targetMinutes || 90))),
+    targetExercises: Math.max(1, Math.min(50, Math.round(matched.targetExercises || 5))),
+  };
+}
+
+/**
+ * Finds the next scheduled future daily goal change (`effectiveFromDateUtc > todayDateKey`),
+ * if it differs from today's active goal.
+ */
+export function findPendingDailyGoalChange(
+  schedules: readonly DailyGoalScheduleEntry[] | undefined,
+  todayDateKey: string,
+  activeToday: DailyGoalTargetDefinition
+): DailyGoalScheduleEntry | null {
+  if (!schedules || schedules.length === 0) return null;
+  const future = schedules
+    .filter((entry) => entry.effectiveFromDateUtc > todayDateKey)
+    .sort((a, b) => a.effectiveFromDateUtc.localeCompare(b.effectiveFromDateUtc));
+  const next = future[0];
+  if (!next) return null;
+  if (
+    next.goalType === activeToday.goalType &&
+    next.targetMinutes === activeToday.targetMinutes &&
+    next.targetExercises === activeToday.targetExercises
+  ) {
+    return null;
+  }
+  return next;
+}
+
+export async function loadDailyGoalSchedulesForUser(
+  uid: string,
+  executor: Pick<typeof db, 'select'> = db
+): Promise<DailyGoalScheduleEntry[]> {
+  const rows = await executor
+    .select({
+      effectiveFromDateUtc: dailyGoalSchedules.effectiveFromDateUtc,
+      goalType: dailyGoalSchedules.goalType,
+      targetMinutes: dailyGoalSchedules.targetMinutes,
+      targetExercises: dailyGoalSchedules.targetExercises,
+    })
+    .from(dailyGoalSchedules)
+    .where(eq(dailyGoalSchedules.profileUid, uid))
+    .orderBy(asc(dailyGoalSchedules.effectiveFromDateUtc));
+
+  return rows.map((row) => ({
+    effectiveFromDateUtc: row.effectiveFromDateUtc,
+    goalType: row.goalType === 'EXERCISES' ? 'EXERCISES' : 'TIME',
+    targetMinutes: Math.max(15, Math.min(480, Math.round(row.targetMinutes || 90))),
+    targetExercises: Math.max(1, Math.min(50, Math.round(row.targetExercises || 5))),
+  }));
+}
+
+/**
+ * Persists a next-UTC-day effective goal change inside an active transaction (caller MUST hold
+ * `student_profiles FOR UPDATE`).
+ *
+ * Security invariant:
+ * - Before scheduling a future change for `tomorrowUtc`, if no schedule entry already covers
+ *   `todayDateKey`, the student's prior active goal is materialized at `1970-01-01`.
+ * - Today's target and all historical targets remain frozen so lowering a goal can NEVER
+ *   retroactively grant today's milestone/streak and raising a goal can NEVER invalidate
+ *   historical milestones.
+ * - Repeated updates on the same UTC day overwrite the `tomorrowUtc` schedule row idempotently.
+ */
+export async function scheduleDailyGoalChangeInTx(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  params: {
+    uid: string;
+    priorBaseline: DailyGoalTargetDefinition;
+    nextGoal: DailyGoalTargetDefinition;
+    now?: Date;
+  }
+): Promise<{
+  effectiveToday: DailyGoalTargetDefinition;
+  effectiveFromDateUtc: string;
+  pendingGoalChange: DailyGoalScheduleEntry | null;
+}> {
+  const now = params.now ?? new Date();
+  const todayDateKey = getUtcDateKey(now);
+  const tomorrowDateKey = getUtcDateKey(addUtcDays(now, 1));
+
+  const safePrior: DailyGoalTargetDefinition = {
+    goalType: params.priorBaseline.goalType === 'EXERCISES' ? 'EXERCISES' : 'TIME',
+    targetMinutes: Math.max(15, Math.min(480, Math.round(params.priorBaseline.targetMinutes || 90))),
+    targetExercises: Math.max(1, Math.min(50, Math.round(params.priorBaseline.targetExercises || 5))),
+  };
+  const safeNext: DailyGoalTargetDefinition = {
+    goalType: params.nextGoal.goalType === 'EXERCISES' ? 'EXERCISES' : 'TIME',
+    targetMinutes: Math.max(15, Math.min(480, Math.round(params.nextGoal.targetMinutes || 90))),
+    targetExercises: Math.max(1, Math.min(50, Math.round(params.nextGoal.targetExercises || 5))),
+  };
+
+  const existingSchedules = await loadDailyGoalSchedulesForUser(params.uid, tx);
+  const hasEffectiveRowCoveringToday = existingSchedules.some(
+    (entry) => entry.effectiveFromDateUtc <= todayDateKey
+  );
+
+  if (!hasEffectiveRowCoveringToday) {
+    await tx
+      .insert(dailyGoalSchedules)
+      .values({
+        profileUid: params.uid,
+        effectiveFromDateUtc: BASELINE_GOAL_EFFECTIVE_DATE_UTC,
+        goalType: safePrior.goalType,
+        targetMinutes: safePrior.targetMinutes,
+        targetExercises: safePrior.targetExercises,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoNothing({
+        target: [dailyGoalSchedules.profileUid, dailyGoalSchedules.effectiveFromDateUtc],
+      });
+  }
+
+  await tx
+    .insert(dailyGoalSchedules)
+    .values({
+      profileUid: params.uid,
+      effectiveFromDateUtc: tomorrowDateKey,
+      goalType: safeNext.goalType,
+      targetMinutes: safeNext.targetMinutes,
+      targetExercises: safeNext.targetExercises,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: [dailyGoalSchedules.profileUid, dailyGoalSchedules.effectiveFromDateUtc],
+      set: {
+        goalType: safeNext.goalType,
+        targetMinutes: safeNext.targetMinutes,
+        targetExercises: safeNext.targetExercises,
+        updatedAt: now,
+      },
+    });
+
+  const updatedSchedules = await loadDailyGoalSchedulesForUser(params.uid, tx);
+  const effectiveToday = resolveEffectiveDailyGoalForDate(updatedSchedules, todayDateKey, safePrior);
+  const pendingGoalChange = findPendingDailyGoalChange(
+    updatedSchedules,
+    todayDateKey,
+    effectiveToday
+  );
+
+  return {
+    effectiveToday,
+    effectiveFromDateUtc: tomorrowDateKey,
+    pendingGoalChange,
+  };
+}
+
 /**
  * Pure, deterministic daily & weekly streak calculation.
- * - Counts consecutive UTC calendar days where the student reached their daily goal.
+ * - Counts consecutive UTC calendar days where the student reached their effective daily goal
+ *   for that specific UTC date (preserving already-earned `milestones` unconditionally).
  * - Streak stays active if today OR yesterday (UTC) met the goal.
  * - Missed day strictly resets `currentStreakDays` to `0` while preserving `longestStreakDays`.
  */
@@ -995,6 +1211,7 @@ export function computeAccurateStreaks(params: {
   goalType: 'TIME' | 'EXERCISES';
   targetMinutes: number;
   targetExercises: number;
+  goalSchedules?: readonly DailyGoalScheduleEntry[];
   milestones: Array<{ milestoneDateUtc: string; streakAfter: number }>;
   now?: Date;
 }): StreakComputationResult {
@@ -1010,12 +1227,24 @@ export function computeAccurateStreaks(params: {
     }
   }
 
+  const fallbackGoal: DailyGoalTargetDefinition = {
+    goalType: params.goalType,
+    targetMinutes: Math.max(1, params.targetMinutes),
+    targetExercises: Math.max(1, params.targetExercises),
+  };
+
+  // Earned milestones are preserved unconditionally even if the student later raises their target.
   const goalMetSet = new Set<string>(milestoneByDate.keys());
   for (const [dateKey, bucket] of params.dailyBuckets.entries()) {
+    const effectiveGoal = resolveEffectiveDailyGoalForDate(
+      params.goalSchedules,
+      dateKey,
+      fallbackGoal
+    );
     const met =
-      params.goalType === 'EXERCISES'
-        ? bucket.exercisesCompleted >= Math.max(1, params.targetExercises)
-        : bucket.actualMinutes >= Math.max(1, params.targetMinutes);
+      effectiveGoal.goalType === 'EXERCISES'
+        ? bucket.exercisesCompleted >= Math.max(1, effectiveGoal.targetExercises)
+        : bucket.actualMinutes >= Math.max(1, effectiveGoal.targetMinutes);
     if (met) {
       goalMetSet.add(dateKey);
     }
@@ -1102,8 +1331,8 @@ export function computeAccurateStreaks(params: {
 }
 
 /**
- * Convenience DB helper that loads goal config, unified activities, and milestones for a user
- * and computes accurate live streaks.
+ * Convenience DB helper that loads goal config, effective-dated schedules, unified activities,
+ * and milestones for a user and computes accurate live streaks.
  */
 export async function getAccurateStreaksForUser(
   uid: string,
@@ -1116,7 +1345,7 @@ export async function getAccurateStreaksForUser(
   }
 ): Promise<StreakComputationResult> {
   const now = options?.now ?? new Date();
-  const [activities, milestones, goalConfigRows] = await Promise.all([
+  const [activities, milestones, goalSchedules, goalConfigRows] = await Promise.all([
     options?.preloadedActivities
       ? Promise.resolve(options.preloadedActivities)
       : loadUnifiedStudyActivitiesForUser(uid),
@@ -1127,6 +1356,7 @@ export async function getAccurateStreaksForUser(
       })
       .from(dailyGoalMilestones)
       .where(eq(dailyGoalMilestones.profileUid, uid)),
+    loadDailyGoalSchedulesForUser(uid),
     options?.goalType && options?.targetMinutes && options?.targetExercises
       ? Promise.resolve([])
       : db
@@ -1157,6 +1387,7 @@ export async function getAccurateStreaksForUser(
     goalType,
     targetMinutes,
     targetExercises,
+    goalSchedules,
     milestones,
     now,
   });

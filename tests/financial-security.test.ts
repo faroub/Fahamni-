@@ -25,9 +25,13 @@ import {
   computeTimestampedWebhookSignature,
   createExternalCheckoutSession,
   getPaymentProviderStatus,
+  mapPaymentMethodToChargily,
+  validateChargilyApiEndpoint,
+  validateChargilyCheckoutUrl,
   validatePaymentGatewayConfig,
   verifyAndParsePaymentWebhook,
 } from '../src/services/paymentGateway.ts';
+import { changeSubscriptionSchema, topUpWalletSchema } from '../src/routes/apiSchemas.ts';
 import { validateStartupEnvironment } from '../src/lib/envConfig.ts';
 
 interface TestResult {
@@ -408,13 +412,35 @@ async function main() {
       createdUids.push(uid);
 
       const chargilySecret = `chargily-test-secret-${crypto.randomBytes(16).toString('hex')}`;
+      delete process.env.PAYMENT_WEBHOOK_SECRET;
+      process.env.CHARGILY_MODE = 'test';
+      process.env.CHARGILY_API_KEY = `test_sk_replay_${crypto.randomBytes(8).toString('hex')}`;
       process.env.CHARGILY_WEBHOOK_SECRET = chargilySecret;
 
-      const topUp = await initiateWalletTopUp({
-        uid,
-        amountDzd: 2000,
-        paymentMethod: 'EDAHABIA',
-      });
+      const checkoutId = `chk_${crypto.randomBytes(8).toString('hex')}`;
+      const origFetch = globalThis.fetch;
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            id: checkoutId,
+            checkout_url: `https://pay.chargily.net/test/checkouts/${checkoutId}`,
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } }
+        )) as typeof fetch;
+
+      let topUp: Awaited<ReturnType<typeof initiateWalletTopUp>>;
+      try {
+        topUp = await initiateWalletTopUp({
+          uid,
+          amountDzd: 2000,
+          paymentMethod: 'EDAHABIA',
+        });
+      } finally {
+        globalThis.fetch = origFetch;
+      }
+
+      assert.equal(topUp.payment.externalProvider, 'CHARGILY_PAY');
+      assert.equal(topUp.payment.providerCheckoutId, checkoutId);
       const refCode = topUp.payment.referenceCode;
       const eventId = `chg-evt-${crypto.randomUUID()}`;
 
@@ -422,7 +448,7 @@ async function main() {
         id: eventId,
         type: 'checkout.paid',
         data: {
-          id: `chk_${crypto.randomBytes(8).toString('hex')}`,
+          id: checkoutId,
           amount: 2000,
           currency: 'dzd',
           status: 'paid',
@@ -503,11 +529,15 @@ async function main() {
       const uid = await createEphemeralStudent(1000);
       createdUids.push(uid);
 
+      delete process.env.CHARGILY_MODE;
+      delete process.env.CHARGILY_API_KEY;
+      delete process.env.CHARGILY_WEBHOOK_SECRET;
+
       const idemKey = `idem-topup-${crypto.randomUUID()}`;
       const first = await initiateWalletTopUp({
         uid,
         amountDzd: 1000,
-        paymentMethod: 'BARIDIMOB',
+        paymentMethod: 'CIB',
         idempotencyKey: idemKey,
       });
       assert.equal(first.idempotentReplay, false);
@@ -516,7 +546,7 @@ async function main() {
       const second = await initiateWalletTopUp({
         uid,
         amountDzd: 1000,
-        paymentMethod: 'BARIDIMOB',
+        paymentMethod: 'CIB',
         idempotencyKey: idemKey,
       });
       assert.equal(second.idempotentReplay, true);
@@ -529,7 +559,7 @@ async function main() {
           initiateWalletTopUp({
             uid,
             amountDzd: 5000,
-            paymentMethod: 'BARIDIMOB',
+            paymentMethod: 'CIB',
             idempotencyKey: idemKey,
           }),
         (err: unknown) => err instanceof FinancialError && err.statusCode === 409
@@ -804,16 +834,31 @@ async function main() {
         `Expected timeout error message, got: ${hungCheckoutRes.error}`
       );
 
-      delete process.env.CHARGILY_API_KEY;
-      delete process.env.CHARGILY_MODE;
       const chargilySecret = process.env.CHARGILY_WEBHOOK_SECRET!;
+      const origCheckoutId = `chk_orig_${crypto.randomBytes(6).toString('hex')}`;
 
       // 9b. Conflicting webhook payload on duplicate (provider, eventId) is detected & audited
-      const topUp = await initiateWalletTopUp({
-        uid,
-        amountDzd: 1000,
-        paymentMethod: 'EDAHABIA',
-      });
+      const prevFetch9b = globalThis.fetch;
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            id: origCheckoutId,
+            checkout_url: `https://pay.chargily.net/test/checkouts/${origCheckoutId}`,
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } }
+        )) as typeof fetch;
+
+      let topUp: Awaited<ReturnType<typeof initiateWalletTopUp>>;
+      try {
+        topUp = await initiateWalletTopUp({
+          uid,
+          amountDzd: 1000,
+          paymentMethod: 'EDAHABIA',
+        });
+      } finally {
+        globalThis.fetch = prevFetch9b;
+      }
+
       const refCode = topUp.payment.referenceCode;
       const sharedEventId = `chg-conflict-${crypto.randomUUID()}`;
 
@@ -821,7 +866,7 @@ async function main() {
         id: sharedEventId,
         type: 'checkout.paid',
         data: {
-          id: `chk_orig_${crypto.randomBytes(6).toString('hex')}`,
+          id: origCheckoutId,
           amount: 1000,
           currency: 'dzd',
           status: 'paid',
@@ -843,6 +888,9 @@ async function main() {
       const settledOrig = await settleVerifiedPaymentEvent(verifiedOrig.event);
       assert.equal(settledOrig.outcome, 'SETTLED');
       assert.equal(settledOrig.creditsDzd, 2000);
+
+      delete process.env.CHARGILY_API_KEY;
+      delete process.env.CHARGILY_MODE;
 
       // Re-send the exact same eventId with a DIFFERENT payload (different checkout id / failure reason)
       const payloadMutated = JSON.stringify({
@@ -1224,6 +1272,493 @@ async function main() {
       assert.equal(studentAfter.planTier, 'FREE');
 
       return 'All 8 payment provider config scenarios (missing/invalid mode, test/live isolation, missing key/webhook, webhook-only, runtime config drift) failed closed with 0 unauthorized live requests';
+    });
+
+    // ------------------------------------------------------------------
+    // 11. P1: Strict Webhook Payment-Provider & Checkout ID Binding
+    // ------------------------------------------------------------------
+    await runTest('11. Webhook settlement enforces strict provider binding & required checkout ID without state mutation', async () => {
+      const uid = await createEphemeralStudent(1000);
+      createdUids.push(uid);
+
+      const chargilySecret = `chg-bind-secret-${crypto.randomBytes(12).toString('hex')}`;
+      const genericSecret = `gen-bind-secret-${crypto.randomBytes(12).toString('hex')}`;
+      const nowSec = Math.floor(Date.now() / 1000);
+
+      // 11a. Create a CHARGILY_PAY-bound subscription payment with persisted checkout ID
+      process.env.CHARGILY_MODE = 'test';
+      process.env.CHARGILY_API_KEY = `test_sk_bind_${crypto.randomBytes(8).toString('hex')}`;
+      process.env.CHARGILY_WEBHOOK_SECRET = chargilySecret;
+      process.env.PAYMENT_WEBHOOK_SECRET = genericSecret;
+
+      const boundCheckoutId = `chk_bound_${crypto.randomBytes(6).toString('hex')}`;
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            id: boundCheckoutId,
+            checkout_url: `https://pay.chargily.net/test/checkouts/${boundCheckoutId}`,
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } }
+        )) as typeof fetch;
+
+      let chargilySub: Awaited<ReturnType<typeof requestSubscriptionPlanChange>>;
+      try {
+        chargilySub = await requestSubscriptionPlanChange({
+          uid,
+          planTier: 'STUDENT_PRO',
+          billingCycle: 'MONTHLY',
+          paymentMethod: 'EDAHABIA',
+          idempotencyKey: `bind-sub-${crypto.randomUUID()}`,
+        });
+      } finally {
+        globalThis.fetch = prevFetch;
+      }
+
+      assert.equal(chargilySub.payment!.externalProvider, 'CHARGILY_PAY');
+      assert.equal(chargilySub.payment!.providerCheckoutId, boundCheckoutId);
+      const subRef = chargilySub.payment!.referenceCode;
+
+      // 11b. Cross-provider attack: valid CONFIGURED_WEBHOOK_GATEWAY webhook with matching amount/user/ref
+      // MUST BE REJECTED without modifying payment, subscription, wallet, or externalProvider!
+      const crossProviderPayload = JSON.stringify({
+        eventId: `evt-cross-${crypto.randomUUID()}`,
+        eventType: 'payment.completed',
+        referenceCode: subRef,
+        providerCheckoutId: boundCheckoutId,
+        providerTransactionId: `tx-cross-${crypto.randomUUID()}`,
+        status: 'COMPLETED',
+        amountDzd: 1500,
+        currency: 'DZD',
+        customerUid: uid,
+        intendedPlanTier: 'STUDENT_PRO',
+        intendedBillingCycle: 'MONTHLY',
+      });
+      const verifiedCross = verifyAndParsePaymentWebhook({
+        rawBody: Buffer.from(crossProviderPayload),
+        headers: {
+          'x-fahamni-timestamp': String(nowSec),
+          'x-fahamni-signature': computeTimestampedWebhookSignature(
+            crossProviderPayload,
+            nowSec,
+            genericSecret
+          ),
+        },
+      });
+      assert.equal(verifiedCross.ok, true);
+      if (!verifiedCross.ok) throw new Error('Expected valid generic webhook signature');
+      assert.equal(verifiedCross.event.provider, 'CONFIGURED_WEBHOOK_GATEWAY');
+
+      const crossOutcome = await settleVerifiedPaymentEvent(verifiedCross.event);
+      assert.equal(crossOutcome.outcome, 'VERIFICATION_FAILED');
+      assert.ok(crossOutcome.reason?.includes('Provider mismatch'));
+
+      // Verify zero state change on payment, subscription, profile, wallet ledger
+      const [payAfterCross] = await db.select().from(payments).where(eq(payments.referenceCode, subRef));
+      assert.equal(payAfterCross.status, 'PENDING');
+      assert.equal(payAfterCross.externalProvider, 'CHARGILY_PAY', 'externalProvider must never be overwritten');
+      const [subAfterCross] = await db
+        .select()
+        .from(subscriptions)
+        .where(eq(subscriptions.id, chargilySub.subscription!.id));
+      assert.equal(subAfterCross.status, 'PENDING_PAYMENT');
+      const [profAfterCross] = await db
+        .select()
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, uid));
+      assert.equal(profAfterCross.planTier, 'FREE');
+      assert.equal(profAfterCross.creditsDzd, 1000);
+
+      // 11c. Mismatched checkout ID on correct provider (CHARGILY_PAY) MUST BE REJECTED
+      const wrongCheckoutPayload = JSON.stringify({
+        id: `evt-wrong-chk-${crypto.randomUUID()}`,
+        type: 'checkout.paid',
+        data: {
+          id: 'chk_different_session_999',
+          amount: 1500,
+          currency: 'dzd',
+          status: 'paid',
+          metadata: {
+            referenceCode: subRef,
+            customerUid: uid,
+            intendedPlanTier: 'STUDENT_PRO',
+            intendedBillingCycle: 'MONTHLY',
+          },
+        },
+      });
+      const verifiedWrongChk = verifyAndParsePaymentWebhook({
+        rawBody: Buffer.from(wrongCheckoutPayload),
+        headers: {
+          signature: computeChargilyWebhookSignature(wrongCheckoutPayload, chargilySecret),
+        },
+      });
+      assert.equal(verifiedWrongChk.ok, true);
+      if (!verifiedWrongChk.ok) throw new Error('Expected valid Chargily sig');
+      const wrongChkOutcome = await settleVerifiedPaymentEvent(verifiedWrongChk.event);
+      assert.equal(wrongChkOutcome.outcome, 'VERIFICATION_FAILED');
+      assert.ok(wrongChkOutcome.reason?.includes('checkout ID'));
+
+      // 11d. Missing checkout ID on CHARGILY_PAY event MUST BE REJECTED (never skipped!)
+      const missingChkOutcome = await settleVerifiedPaymentEvent({
+        ...verifiedWrongChk.event,
+        eventId: `evt-missing-chk-${crypto.randomUUID()}`,
+        providerCheckoutId: null,
+      });
+      assert.equal(missingChkOutcome.outcome, 'VERIFICATION_FAILED');
+      assert.ok(missingChkOutcome.reason?.includes('missing its checkout identifier'));
+
+      // 11e. Invalid signature leaves zero state change
+      const invalidSigRes = verifyAndParsePaymentWebhook({
+        rawBody: Buffer.from(wrongCheckoutPayload),
+        headers: { signature: '00'.repeat(32) },
+      });
+      assert.equal(invalidSigRes.ok, false);
+      if (!invalidSigRes.ok) assert.equal(invalidSigRes.statusCode, 401);
+
+      // 11f. Correct provider + matching checkout ID settles cleanly ONCE, duplicate grants nothing extra
+      const validChargilyPayload = JSON.stringify({
+        id: `evt-good-bind-${crypto.randomUUID()}`,
+        type: 'checkout.paid',
+        data: {
+          id: boundCheckoutId,
+          amount: 1500,
+          currency: 'dzd',
+          status: 'paid',
+          metadata: {
+            referenceCode: subRef,
+            customerUid: uid,
+            intendedPlanTier: 'STUDENT_PRO',
+            intendedBillingCycle: 'MONTHLY',
+          },
+        },
+      });
+      const verifiedGood = verifyAndParsePaymentWebhook({
+        rawBody: Buffer.from(validChargilyPayload),
+        headers: {
+          signature: computeChargilyWebhookSignature(validChargilyPayload, chargilySecret),
+        },
+      });
+      assert.equal(verifiedGood.ok, true);
+      if (!verifiedGood.ok) throw new Error('Expected valid Chargily webhook');
+
+      const settledGood = await settleVerifiedPaymentEvent(verifiedGood.event);
+      assert.equal(settledGood.outcome, 'SETTLED');
+      assert.equal(settledGood.planTier, 'STUDENT_PRO');
+
+      const duplicateGood = await settleVerifiedPaymentEvent(verifiedGood.event);
+      assert.equal(duplicateGood.outcome, 'DUPLICATE_EVENT');
+      assert.equal(duplicateGood.replayed, true);
+
+      // 11g. Reverse cross-provider attack: payment bound to CONFIGURED_WEBHOOK_GATEWAY cannot be settled by CHARGILY_PAY
+      delete process.env.CHARGILY_MODE;
+      delete process.env.CHARGILY_API_KEY;
+      delete process.env.CHARGILY_WEBHOOK_SECRET;
+      process.env.PAYMENT_WEBHOOK_SECRET = genericSecret;
+
+      const genericTopUp = await initiateWalletTopUp({
+        uid,
+        amountDzd: 500,
+        paymentMethod: 'CIB',
+      });
+      assert.equal(genericTopUp.payment.externalProvider, 'CONFIGURED_WEBHOOK_GATEWAY');
+
+      process.env.CHARGILY_WEBHOOK_SECRET = chargilySecret;
+      const reverseAttackPayload = JSON.stringify({
+        id: `evt-rev-cross-${crypto.randomUUID()}`,
+        type: 'checkout.paid',
+        data: {
+          id: 'chk_forged_reverse',
+          amount: 500,
+          currency: 'dzd',
+          status: 'paid',
+          metadata: {
+            referenceCode: genericTopUp.payment.referenceCode,
+            customerUid: uid,
+          },
+        },
+      });
+      const verifiedRev = verifyAndParsePaymentWebhook({
+        rawBody: Buffer.from(reverseAttackPayload),
+        headers: {
+          signature: computeChargilyWebhookSignature(reverseAttackPayload, chargilySecret),
+        },
+      });
+      assert.equal(verifiedRev.ok, true);
+      if (!verifiedRev.ok) throw new Error('Expected valid Chargily signature');
+      const revOutcome = await settleVerifiedPaymentEvent(verifiedRev.event);
+      assert.equal(revOutcome.outcome, 'VERIFICATION_FAILED');
+
+      const [profFinal] = await db
+        .select()
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, uid));
+      assert.equal(profFinal.creditsDzd, 1000, 'Wallet balance must remain 1000 after rejected reverse cross-provider webhook');
+
+      // 11h. CHARGILY_PAY payment without persisted providerCheckoutId cannot be settled
+      const [orphanPay] = await db
+        .insert(payments)
+        .values({
+          profileUid: uid,
+          paymentPurpose: 'WALLET_TOPUP',
+          amountDzd: 500,
+          currency: 'DZD',
+          provider: 'EDAHABIA',
+          externalProvider: 'CHARGILY_PAY',
+          providerCheckoutId: null,
+          referenceCode: `FAH-ORPHAN-${crypto.randomUUID().slice(0, 8)}`,
+          status: 'PENDING',
+        })
+        .returning();
+
+      const orphanOutcome = await settleVerifiedPaymentEvent({
+        ...verifiedRev.event,
+        eventId: `evt-orphan-${crypto.randomUUID()}`,
+        referenceCode: orphanPay.referenceCode,
+        providerCheckoutId: 'chk_supplied_but_not_persisted',
+      });
+      assert.equal(orphanOutcome.outcome, 'VERIFICATION_FAILED');
+      assert.ok(orphanOutcome.reason?.includes('no persisted checkout identifier'));
+
+      return 'Provider mismatch (both directions), missing/mismatched checkout ID, orphan Chargily payment & bad signature rejected with 0 state mutation; bound settlement succeeded once';
+    });
+
+    // ------------------------------------------------------------------
+    // 12. P2: Explicit Payment-Method Mapping & URL-Parser Environment Isolation
+    // ------------------------------------------------------------------
+    await runTest('12. Explicit payment-method mapping rejects BARIDIMOB and URL parser enforces test/live isolation', async () => {
+      const uid = await createEphemeralStudent(500);
+      createdUids.push(uid);
+
+      // 12a. Explicit payment method mapping (EDAHABIA -> edahabia, CIB -> cib; BARIDIMOB & unknown throw)
+      assert.equal(mapPaymentMethodToChargily('EDAHABIA'), 'edahabia');
+      assert.equal(mapPaymentMethodToChargily('CIB'), 'cib');
+      assert.throws(() => mapPaymentMethodToChargily('BARIDIMOB'), /Unsupported payment method/);
+      assert.throws(() => mapPaymentMethodToChargily('UNKNOWN'), /Unsupported payment method/);
+
+      // 12b. API schemas reject BARIDIMOB cleanly
+      assert.equal(
+        topUpWalletSchema.safeParse({ amountDzd: 1000, paymentMethod: 'BARIDIMOB' }).success,
+        false,
+        'topUpWalletSchema must reject BARIDIMOB'
+      );
+      assert.equal(
+        changeSubscriptionSchema.safeParse({
+          planTier: 'STUDENT_PRO',
+          billingCycle: 'MONTHLY',
+          paymentMethod: 'BARIDIMOB',
+        }).success,
+        false,
+        'changeSubscriptionSchema must reject BARIDIMOB'
+      );
+      assert.equal(
+        topUpWalletSchema.safeParse({ amountDzd: 1000, paymentMethod: 'EDAHABIA' }).success,
+        true
+      );
+      assert.equal(
+        topUpWalletSchema.safeParse({ amountDzd: 1000, paymentMethod: 'CIB' }).success,
+        true
+      );
+
+      // 12c. Service layer rejects BARIDIMOB BEFORE creating any pending payment record
+      await assert.rejects(
+        () =>
+          initiateWalletTopUp({
+            uid,
+            amountDzd: 1000,
+            paymentMethod: 'BARIDIMOB' as unknown as 'EDAHABIA',
+          }),
+        (err: unknown) => err instanceof FinancialError && err.statusCode === 400
+      );
+      await assert.rejects(
+        () =>
+          requestSubscriptionPlanChange({
+            uid,
+            planTier: 'STUDENT_PRO',
+            billingCycle: 'MONTHLY',
+            paymentMethod: 'BARIDIMOB' as unknown as 'EDAHABIA',
+          }),
+        (err: unknown) => err instanceof FinancialError && err.statusCode === 400
+      );
+      const paymentsAfterBaridimob = await db
+        .select()
+        .from(payments)
+        .where(eq(payments.profileUid, uid));
+      assert.equal(
+        paymentsAfterBaridimob.length,
+        0,
+        'Unsupported BARIDIMOB must NEVER create a pending payment row'
+      );
+
+      // 12d. Verify gateway sends exact mapped payment_method for EDAHABIA and CIB
+      const testEnv: NodeJS.ProcessEnv = {
+        CHARGILY_MODE: 'test',
+        CHARGILY_API_KEY: 'test_sk_map_1234567890',
+        CHARGILY_WEBHOOK_SECRET: 'test_wh_map_1234567890',
+        APP_URL: 'https://fahamni.example.dz',
+      };
+      const capturedBodies: Array<Record<string, unknown>> = [];
+      const captureFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+        capturedBodies.push(JSON.parse(String(init?.body || '{}')));
+        return new Response(
+          JSON.stringify({
+            id: 'chk_method_ok',
+            checkout_url: 'https://pay.chargily.net/test/checkouts/chk_method_ok',
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } }
+        );
+      }) as typeof fetch;
+
+      await createExternalCheckoutSession(
+        {
+          referenceCode: 'FAH-MAP-1',
+          profileUid: uid,
+          paymentPurpose: 'WALLET_TOPUP',
+          amountDzd: 1000,
+          paymentMethod: 'EDAHABIA',
+          description: 'Edahabia mapping test',
+        },
+        { env: testEnv, fetchImpl: captureFetch }
+      );
+      await createExternalCheckoutSession(
+        {
+          referenceCode: 'FAH-MAP-2',
+          profileUid: uid,
+          paymentPurpose: 'WALLET_TOPUP',
+          amountDzd: 1000,
+          paymentMethod: 'CIB',
+          description: 'CIB mapping test',
+        },
+        { env: testEnv, fetchImpl: captureFetch }
+      );
+      assert.equal(capturedBodies[0].payment_method, 'edahabia');
+      assert.equal(capturedBodies[1].payment_method, 'cib');
+
+      // Unsupported method passed directly to gateway fails closed without calling fetch
+      let unexpectedFetchCalls = 0;
+      const baridimobGatewayRes = await createExternalCheckoutSession(
+        {
+          referenceCode: 'FAH-MAP-3',
+          profileUid: uid,
+          paymentPurpose: 'WALLET_TOPUP',
+          amountDzd: 1000,
+          paymentMethod: 'BARIDIMOB' as unknown as 'EDAHABIA',
+          description: 'BaridiMob must fail closed',
+        },
+        {
+          env: testEnv,
+          fetchImpl: (async () => {
+            unexpectedFetchCalls += 1;
+            return new Response('{}', { status: 200 });
+          }) as typeof fetch,
+        }
+      );
+      assert.equal(unexpectedFetchCalls, 0);
+      assert.equal(baridimobGatewayRes.checkoutUrl, null);
+      assert.ok(baridimobGatewayRes.error?.includes('Unsupported payment method'));
+
+      // 12e. Strict URL-parser environment isolation
+      // Valid URLs accepted in matching mode
+      assert.equal(
+        validateChargilyCheckoutUrl('https://pay.chargily.net/test/checkouts/chk_abc123', 'test').ok,
+        true
+      );
+      assert.equal(
+        validateChargilyCheckoutUrl('https://pay.chargily.net/checkouts/chk_live123', 'live').ok,
+        true
+      );
+      assert.equal(
+        validateChargilyApiEndpoint('https://pay.chargily.net/test/api/v2/checkouts', 'test').ok,
+        true
+      );
+      assert.equal(
+        validateChargilyApiEndpoint('https://pay.chargily.net/api/v2/checkouts', 'live').ok,
+        true
+      );
+
+      // Cross-environment rejection: live rejects /test/*, test rejects /checkouts/*
+      assert.equal(
+        validateChargilyCheckoutUrl('https://pay.chargily.net/test/checkouts/chk_abc123', 'live').ok,
+        false,
+        'Live mode MUST explicitly reject /test/ checkout URLs'
+      );
+      assert.equal(
+        validateChargilyCheckoutUrl('https://pay.chargily.net/TEST/checkouts/chk_abc123', 'live').ok,
+        false,
+        'Live mode MUST reject case-variant /TEST/ paths'
+      );
+      assert.equal(
+        validateChargilyCheckoutUrl('https://pay.chargily.net/checkouts/chk_live123', 'test').ok,
+        false,
+        'Test mode MUST reject live /checkouts/ URLs'
+      );
+
+      // Untrusted hosts, non-HTTPS, explicit ports, credentials, malformed URLs, path traversal/variants
+      const maliciousUrls = [
+        'http://pay.chargily.net/checkouts/chk_1',
+        'http://pay.chargily.net/test/checkouts/chk_1',
+        'https://evil.chargily.net/checkouts/chk_1',
+        'https://pay.chargily.net.evil.com/checkouts/chk_1',
+        'https://pay.chargily.net:8443/checkouts/chk_1',
+        'https://pay.chargily.net:443/checkouts/chk_1',
+        'https://user:pass@pay.chargily.net/checkouts/chk_1',
+        'https://user@pay.chargily.net/test/checkouts/chk_1',
+        'https://pay.chargily.net/test/../checkouts/chk_1',
+        'https://pay.chargily.net/checkouts/../test/checkouts/chk_1',
+        'https://pay.chargily.net/checkouts/%2e%2e/test/checkouts/chk_1',
+        'https://pay.chargily.net//checkouts/chk_1',
+        'https://pay.chargily.net/checkouts/chk_1/extra',
+        'https://pay.chargily.net/test/other/chk_1',
+        'https://pay.chargily.net/checkouts/',
+        'not-a-valid-url',
+        '',
+        'javascript:alert(1)',
+      ];
+      for (const badUrl of maliciousUrls) {
+        assert.equal(
+          validateChargilyCheckoutUrl(badUrl, 'live').ok,
+          false,
+          `Live mode must reject unsafe URL: ${badUrl}`
+        );
+        assert.equal(
+          validateChargilyCheckoutUrl(badUrl, 'test').ok,
+          false,
+          `Test mode must reject unsafe URL: ${badUrl}`
+        );
+      }
+
+      // End-to-end live mode rejecting a /test/ checkout_url returned by provider
+      const liveEnv: NodeJS.ProcessEnv = {
+        CHARGILY_MODE: 'live',
+        CHARGILY_API_KEY: 'live_sk_isolation_1234567890',
+        CHARGILY_WEBHOOK_SECRET: 'live_wh_isolation_1234567890',
+        APP_URL: 'https://fahamni.example.dz',
+      };
+      const liveGotTestUrl = await createExternalCheckoutSession(
+        {
+          referenceCode: 'FAH-LIVE-ISO-1',
+          profileUid: uid,
+          paymentPurpose: 'WALLET_TOPUP',
+          amountDzd: 1000,
+          paymentMethod: 'CIB',
+          description: 'Live mode rejects test checkout URL',
+        },
+        {
+          env: liveEnv,
+          fetchImpl: (async () =>
+            new Response(
+              JSON.stringify({
+                id: 'chk_leak_test',
+                checkout_url: 'https://pay.chargily.net/test/checkouts/chk_leak_test',
+              }),
+              { status: 201, headers: { 'Content-Type': 'application/json' } }
+            )) as typeof fetch,
+        }
+      );
+      assert.equal(liveGotTestUrl.checkoutUrl, null);
+      assert.equal(liveGotTestUrl.checkoutId, null);
+      assert.ok(liveGotTestUrl.error?.includes('Live mode rejected a test checkout URL'));
+
+      return 'Explicit EDAHABIA/CIB mapping verified, BARIDIMOB rejected before DB insert, and URL parser enforced strict test/live host/port/credential/path isolation';
     });
 
     console.log(`\nALL ${results.length} FINANCIAL SECURITY TESTS PASSED.`);

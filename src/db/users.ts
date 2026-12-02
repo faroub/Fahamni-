@@ -3,12 +3,19 @@ import { and, eq, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   auditLogs,
+  dailyGoalSchedules,
   DEFAULT_NOTIFICATION_PREFS,
   NotificationPrefs,
   profiles,
   studentProfiles,
   studentProgress,
 } from './schema.ts';
+import {
+  BASELINE_GOAL_EFFECTIVE_DATE_UTC,
+  DailyGoalTargetDefinition,
+  loadDailyGoalSchedulesForUser,
+  scheduleDailyGoalChangeInTx,
+} from '../services/learningAnalyticsService.ts';
 
 export type UserRole = 'STUDENT' | 'ADMIN';
 export type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -640,6 +647,69 @@ export async function completeStudentOnboarding(
         throw new IdentityError(403, 'ACCOUNT_DEACTIVATED', 'Active user profile not found.');
       }
 
+      const [lockedStudent] = await tx
+        .select()
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, uid))
+        .for('update');
+
+      if (!lockedStudent) {
+        throw new Error('Student profile not found.');
+      }
+
+      const [existingGoalConfig] = await tx
+        .select({
+          dailyGoalType: studentProgress.dailyGoalType,
+          dailyGoalTargetMinutes: studentProgress.dailyGoalTargetMinutes,
+          dailyGoalTargetExercises: studentProgress.dailyGoalTargetExercises,
+        })
+        .from(studentProgress)
+        .where(
+          and(
+            eq(studentProgress.profileUid, uid),
+            eq(studentProgress.weakTopicTag, 'DAILY_GOAL_CONFIG')
+          )
+        )
+        .limit(1);
+
+      const existingSchedules = await loadDailyGoalSchedulesForUser(uid, tx);
+      if (existingSchedules.length === 0 && !lockedStudent.onboardingCompleted) {
+        // First-time onboarding establishes the initial effective baseline cleanly.
+        await tx
+          .insert(dailyGoalSchedules)
+          .values({
+            profileUid: uid,
+            effectiveFromDateUtc: BASELINE_GOAL_EFFECTIVE_DATE_UTC,
+            goalType: existingGoalConfig?.dailyGoalType === 'EXERCISES' ? 'EXERCISES' : 'TIME',
+            targetMinutes: Math.max(15, Math.min(480, Math.round(payload.dailyGoalMinutes))),
+            targetExercises: Math.max(1, existingGoalConfig?.dailyGoalTargetExercises ?? 5),
+            createdAt: now,
+            updatedAt: now,
+          })
+          .onConflictDoNothing({
+            target: [dailyGoalSchedules.profileUid, dailyGoalSchedules.effectiveFromDateUtc],
+          });
+      } else if (payload.dailyGoalMinutes !== lockedStudent.dailyGoalMinutes) {
+        const priorBaseline: DailyGoalTargetDefinition = {
+          goalType: existingGoalConfig?.dailyGoalType === 'EXERCISES' ? 'EXERCISES' : 'TIME',
+          targetMinutes: Math.max(
+            15,
+            existingGoalConfig?.dailyGoalTargetMinutes ?? lockedStudent.dailyGoalMinutes ?? 90
+          ),
+          targetExercises: Math.max(1, existingGoalConfig?.dailyGoalTargetExercises ?? 5),
+        };
+        await scheduleDailyGoalChangeInTx(tx, {
+          uid,
+          priorBaseline,
+          nextGoal: {
+            goalType: priorBaseline.goalType,
+            targetMinutes: payload.dailyGoalMinutes,
+            targetExercises: priorBaseline.targetExercises,
+          },
+          now,
+        });
+      }
+
       const [updatedStudent] = await tx
         .update(studentProfiles)
         .set({
@@ -728,11 +798,11 @@ export async function updateStudentProfileData(
     darkFormulaMode?: boolean;
     notifications?: NotificationPrefs;
   },
-  internalOptions?: { beforeCommitHook?: () => Promise<void> }
+  internalOptions?: { beforeCommitHook?: () => Promise<void>; nowOverride?: Date }
 ): Promise<HydratedUserAccount> {
   try {
     return await db.transaction(async (tx) => {
-      const now = new Date();
+      const now = internalOptions?.nowOverride ?? new Date();
       // Strictly allowlisted non-privileged fields; role/isActive/email/tokensRevokedAt can never be modified here
       const profilePatch: Partial<typeof profiles.$inferInsert> = {
         updatedAt: now,
@@ -749,6 +819,53 @@ export async function updateStudentProfileData(
 
       if (!updatedProfile) {
         throw new IdentityError(403, 'ACCOUNT_DEACTIVATED', 'Active user profile not found.');
+      }
+
+      const [lockedStudent] = await tx
+        .select()
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, uid))
+        .for('update');
+
+      if (!lockedStudent) {
+        throw new Error('Student profile not found.');
+      }
+
+      if (payload.dailyGoalMinutes !== undefined) {
+        const [existingGoalConfig] = await tx
+          .select({
+            dailyGoalType: studentProgress.dailyGoalType,
+            dailyGoalTargetMinutes: studentProgress.dailyGoalTargetMinutes,
+            dailyGoalTargetExercises: studentProgress.dailyGoalTargetExercises,
+          })
+          .from(studentProgress)
+          .where(
+            and(
+              eq(studentProgress.profileUid, uid),
+              eq(studentProgress.weakTopicTag, 'DAILY_GOAL_CONFIG')
+            )
+          )
+          .limit(1);
+
+        const priorBaseline: DailyGoalTargetDefinition = {
+          goalType: existingGoalConfig?.dailyGoalType === 'EXERCISES' ? 'EXERCISES' : 'TIME',
+          targetMinutes: Math.max(
+            15,
+            existingGoalConfig?.dailyGoalTargetMinutes ?? lockedStudent.dailyGoalMinutes ?? 90
+          ),
+          targetExercises: Math.max(1, existingGoalConfig?.dailyGoalTargetExercises ?? 5),
+        };
+
+        await scheduleDailyGoalChangeInTx(tx, {
+          uid,
+          priorBaseline,
+          nextGoal: {
+            goalType: priorBaseline.goalType,
+            targetMinutes: payload.dailyGoalMinutes,
+            targetExercises: priorBaseline.targetExercises,
+          },
+          now,
+        });
       }
 
       // Strictly allowlisted non-privileged student fields; planTier/creditsDzd can never be modified here

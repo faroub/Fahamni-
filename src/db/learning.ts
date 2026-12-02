@@ -12,7 +12,11 @@ import {
 } from './schema.ts';
 import { HydratedUserAccount } from './users.ts';
 import { DAILY_GOAL_CONFIG_TAG } from './dashboard.ts';
-import { recordLearningActivityEventInTx } from '../services/learningAnalyticsService.ts';
+import {
+  DailyGoalTargetDefinition,
+  recordLearningActivityEventInTx,
+  scheduleDailyGoalChangeInTx,
+} from '../services/learningAnalyticsService.ts';
 
 export type LessonProgressStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED' | 'MASTERED';
 
@@ -359,15 +363,63 @@ export async function updateLessonProgress(input: {
   }
 }
 
-export async function updateLearningGoals(input: {
-  uid: string;
-  dailyGoalMinutes: number;
-  targetGrade: number;
-}) {
+export async function updateLearningGoals(
+  input: {
+    uid: string;
+    dailyGoalMinutes: number;
+    targetGrade: number;
+  },
+  internalOptions?: { nowOverride?: Date }
+) {
   try {
     const safeMinutes = Math.max(15, Math.min(480, Math.round(input.dailyGoalMinutes)));
+    const now = internalOptions?.nowOverride ?? new Date();
     return await db.transaction(async (tx) => {
-      const now = new Date();
+      const [lockedProfile] = await tx
+        .select()
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, input.uid))
+        .for('update');
+
+      if (!lockedProfile) {
+        return null;
+      }
+
+      const [existingGoalConfig] = await tx
+        .select({
+          dailyGoalType: studentProgress.dailyGoalType,
+          dailyGoalTargetMinutes: studentProgress.dailyGoalTargetMinutes,
+          dailyGoalTargetExercises: studentProgress.dailyGoalTargetExercises,
+        })
+        .from(studentProgress)
+        .where(
+          and(
+            eq(studentProgress.profileUid, input.uid),
+            eq(studentProgress.weakTopicTag, DAILY_GOAL_CONFIG_TAG)
+          )
+        )
+        .limit(1);
+
+      const priorBaseline: DailyGoalTargetDefinition = {
+        goalType: existingGoalConfig?.dailyGoalType === 'EXERCISES' ? 'EXERCISES' : 'TIME',
+        targetMinutes: Math.max(
+          15,
+          existingGoalConfig?.dailyGoalTargetMinutes ?? lockedProfile.dailyGoalMinutes ?? 90
+        ),
+        targetExercises: Math.max(1, existingGoalConfig?.dailyGoalTargetExercises ?? 5),
+      };
+
+      await scheduleDailyGoalChangeInTx(tx, {
+        uid: input.uid,
+        priorBaseline,
+        nextGoal: {
+          goalType: priorBaseline.goalType,
+          targetMinutes: safeMinutes,
+          targetExercises: priorBaseline.targetExercises,
+        },
+        now,
+      });
+
       const [updated] = await tx
         .update(studentProfiles)
         .set({
@@ -392,9 +444,9 @@ export async function updateLearningGoals(input: {
           examId: null,
           masteryPercent: 0,
           studyMinutes: 0,
-          dailyGoalType: 'TIME',
+          dailyGoalType: priorBaseline.goalType,
           dailyGoalTargetMinutes: safeMinutes,
-          dailyGoalTargetExercises: 5,
+          dailyGoalTargetExercises: priorBaseline.targetExercises,
           status: 'IN_PROGRESS',
           weakTopicTag: DAILY_GOAL_CONFIG_TAG,
           lastAccessedAt: now,

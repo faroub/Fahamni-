@@ -207,7 +207,8 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
                 id="define-daily-goal-modal-desc"
                 className="text-xs text-on-surface-variant leading-relaxed"
               >
-                Choose your primary daily target by study time or completed exercises.
+                Choose your primary daily target by study time or completed exercises. Changes take
+                effect starting the next UTC day so today&apos;s target and past streaks stay intact.
               </p>
             </div>
           </div>

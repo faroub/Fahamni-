@@ -561,6 +561,8 @@ export const dailyStudyTasks = pgTable(
     title: text('title').notNull(),
     category: text('category').notNull().default('STUDY_SESSION'), // 'EXERCISE' | 'LESSON' | 'STUDY_SESSION' | 'EXAM_REVIEW'
     estimatedMinutes: integer('estimated_minutes').notNull().default(20),
+    creditedMinutes: integer('credited_minutes').notNull().default(0),
+    creditedExerciseDelta: integer('credited_exercise_delta').notNull().default(0),
     isCompleted: boolean('is_completed').notNull().default(false),
     completedAt: timestamp('completed_at', { withTimezone: true }),
     sortOrder: integer('sort_order').notNull().default(0),
@@ -573,6 +575,46 @@ export const dailyStudyTasks = pgTable(
       .on(table.profileUid, table.taskDate, table.sortOrder)
       .where(sql`${table.sortOrder} < 10`),
     check('daily_study_tasks_minutes_positive', sql`${table.estimatedMinutes} > 0`),
+    check(
+      'daily_study_tasks_credited_minutes_bounds',
+      sql`${table.creditedMinutes} >= 0 AND ${table.creditedMinutes} <= 60`
+    ),
+    check(
+      'daily_study_tasks_credited_ex_delta_bounds',
+      sql`${table.creditedExerciseDelta} IN (0, 1)`
+    ),
+  ]
+);
+
+export const dailyGoalSchedules = pgTable(
+  'daily_goal_schedules',
+  {
+    id: serial('id').primaryKey(),
+    profileUid: text('profile_uid')
+      .notNull()
+      .references(() => profiles.uid, { onDelete: 'cascade' }),
+    effectiveFromDateUtc: text('effective_from_date_utc').notNull(), // UTC YYYY-MM-DD
+    goalType: text('goal_type').notNull().default('TIME'), // 'TIME' | 'EXERCISES'
+    targetMinutes: integer('target_minutes').notNull().default(90),
+    targetExercises: integer('target_exercises').notNull().default(5),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('daily_goal_schedules_user_date_uidx').on(
+      table.profileUid,
+      table.effectiveFromDateUtc
+    ),
+    index('daily_goal_schedules_user_idx').on(table.profileUid),
+    check('daily_goal_schedules_valid_type', sql`${table.goalType} IN ('TIME', 'EXERCISES')`),
+    check(
+      'daily_goal_schedules_target_minutes_bounds',
+      sql`${table.targetMinutes} >= 15 AND ${table.targetMinutes} <= 480`
+    ),
+    check(
+      'daily_goal_schedules_target_exercises_bounds',
+      sql`${table.targetExercises} >= 1 AND ${table.targetExercises} <= 50`
+    ),
   ]
 );
 

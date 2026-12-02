@@ -382,6 +382,9 @@ export function registerStudentDashboardAndExamRoutes(
       });
       return res.status(201).json(result);
     } catch (error) {
+      if (error instanceof AssessmentError) {
+        return res.status(error.statusCode).json({ error: error.message, code: error.code });
+      }
       const message = error instanceof Error ? error.message : 'Unable to create daily study task.';
       return res.status(500).json({ error: message });
     }
@@ -410,6 +413,9 @@ export function registerStudentDashboardAndExamRoutes(
       }
       return res.json(result);
     } catch (error) {
+      if (error instanceof AssessmentError) {
+        return res.status(error.statusCode).json({ error: error.message, code: error.code });
+      }
       const message = error instanceof Error ? error.message : 'Unable to update daily study task.';
       return res.status(500).json({ error: message });
     }
