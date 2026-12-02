@@ -2,6 +2,7 @@ import { and, eq, gte, inArray, lte } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   dailyGoalMilestones,
+  dailyGoalSchedules,
   profiles,
   quizAttempts,
   studentProfiles,
@@ -9,6 +10,7 @@ import {
 } from './schema.ts';
 import {
   DAILY_GOAL_CONFIG_TAG,
+  type DailyGoalScheduleEntry,
   VERIFIED_GRADED_ATTEMPT_TYPES,
   aggregateActivitiesByUtcDate,
   computeAccurateStreaks,
@@ -77,7 +79,7 @@ async function computeBatchLiveStreaks(
   const uids = students.map((s) => s.uid);
   if (uids.length === 0) return result;
 
-  const [allActivitiesMap, allMilestones, goalConfigs] = await Promise.all([
+  const [allActivitiesMap, allMilestones, goalConfigs, allSchedules] = await Promise.all([
     loadUnifiedStudyActivitiesBatch(uids, { untilDate: now }),
     db
       .select({
@@ -101,6 +103,16 @@ async function computeBatchLiveStreaks(
           eq(studentProgress.weakTopicTag, DAILY_GOAL_CONFIG_TAG)
         )
       ),
+    db
+      .select({
+        profileUid: dailyGoalSchedules.profileUid,
+        effectiveFromDateUtc: dailyGoalSchedules.effectiveFromDateUtc,
+        goalType: dailyGoalSchedules.goalType,
+        targetMinutes: dailyGoalSchedules.targetMinutes,
+        targetExercises: dailyGoalSchedules.targetExercises,
+      })
+      .from(dailyGoalSchedules)
+      .where(inArray(dailyGoalSchedules.profileUid, uids)),
   ]);
 
   const milestonesByUid = new Map<
@@ -113,6 +125,21 @@ async function computeBatchLiveStreaks(
     milestonesByUid.set(m.profileUid, arr);
   }
 
+  const schedulesByUid = new Map<string, DailyGoalScheduleEntry[]>();
+  for (const row of allSchedules) {
+    const arr = schedulesByUid.get(row.profileUid) ?? [];
+    arr.push({
+      effectiveFromDateUtc: row.effectiveFromDateUtc,
+      goalType: row.goalType === 'EXERCISES' ? 'EXERCISES' : 'TIME',
+      targetMinutes: Math.max(15, row.targetMinutes),
+      targetExercises: Math.max(1, row.targetExercises),
+    });
+    schedulesByUid.set(row.profileUid, arr);
+  }
+  for (const arr of schedulesByUid.values()) {
+    arr.sort((a, b) => a.effectiveFromDateUtc.localeCompare(b.effectiveFromDateUtc));
+  }
+
   const configByUid = new Map(goalConfigs.map((c) => [c.profileUid, c]));
 
   for (const s of students) {
@@ -123,6 +150,7 @@ async function computeBatchLiveStreaks(
       goalType: cfg?.dailyGoalType === 'EXERCISES' ? 'EXERCISES' : 'TIME',
       targetMinutes: Math.max(15, cfg?.dailyGoalTargetMinutes ?? s.dailyGoalMinutes ?? 90),
       targetExercises: Math.max(1, cfg?.dailyGoalTargetExercises ?? 5),
+      goalSchedules: schedulesByUid.get(s.uid),
       milestones: milestonesByUid.get(s.uid) ?? [],
       now,
     });

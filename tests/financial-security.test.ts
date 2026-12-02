@@ -1519,7 +1519,201 @@ async function main() {
       assert.equal(orphanOutcome.outcome, 'VERIFICATION_FAILED');
       assert.ok(orphanOutcome.reason?.includes('no persisted checkout identifier'));
 
-      return 'Provider mismatch (both directions), missing/mismatched checkout ID, orphan Chargily payment & bad signature rejected with 0 state mutation; bound settlement succeeded once';
+      // 11i. Ambiguous webhook presenting BOTH provider signature headers while both secrets are configured MUST BE REJECTED
+      const dualHeaderPayload = JSON.stringify({
+        eventId: `evt-dual-${crypto.randomUUID()}`,
+        eventType: 'payment.completed',
+        referenceCode: genericTopUp.payment.referenceCode,
+        status: 'COMPLETED',
+        amountDzd: 500,
+        currency: 'DZD',
+        customerUid: uid,
+      });
+      const dualHeaderRes = verifyAndParsePaymentWebhook({
+        rawBody: Buffer.from(dualHeaderPayload),
+        headers: {
+          'x-fahamni-timestamp': String(nowSec),
+          'x-fahamni-signature': computeTimestampedWebhookSignature(
+            dualHeaderPayload,
+            nowSec,
+            genericSecret
+          ),
+          signature: computeChargilyWebhookSignature(dualHeaderPayload, chargilySecret),
+        },
+      });
+      assert.equal(dualHeaderRes.ok, false);
+      if (!dualHeaderRes.ok) {
+        assert.equal(dualHeaderRes.statusCode, 401);
+        assert.equal(dualHeaderRes.code, 'AMBIGUOUS_WEBHOOK_SIGNATURE');
+      }
+
+      // 11j. Wrong provider targeting an ALREADY COMPLETED payment MUST be rejected as VERIFICATION_FAILED (never ALREADY_SETTLED)
+      const wrongProviderCompletedPayload = JSON.stringify({
+        eventId: `evt-wrong-done-${crypto.randomUUID()}`,
+        eventType: 'payment.completed',
+        referenceCode: subRef,
+        providerCheckoutId: boundCheckoutId,
+        providerTransactionId: `tx-wrong-done-${crypto.randomUUID()}`,
+        status: 'COMPLETED',
+        amountDzd: 1500,
+        currency: 'DZD',
+        customerUid: uid,
+      });
+      const verifiedWrongDone = verifyAndParsePaymentWebhook({
+        rawBody: Buffer.from(wrongProviderCompletedPayload),
+        headers: {
+          'x-fahamni-timestamp': String(nowSec),
+          'x-fahamni-signature': computeTimestampedWebhookSignature(
+            wrongProviderCompletedPayload,
+            nowSec,
+            genericSecret
+          ),
+        },
+      });
+      assert.equal(verifiedWrongDone.ok, true);
+      if (!verifiedWrongDone.ok) throw new Error('Expected valid generic sig');
+      const wrongDoneOutcome = await settleVerifiedPaymentEvent(verifiedWrongDone.event);
+      assert.equal(
+        wrongDoneOutcome.outcome,
+        'VERIFICATION_FAILED',
+        'Mismatched provider must be rejected even on already-completed payment'
+      );
+      assert.ok(wrongDoneOutcome.reason?.includes('Provider mismatch'));
+
+      // 11k. Concurrent delivery of the same valid webhook event while BOTH secrets are configured -> exactly 1 SETTLED, wallet credited once
+      const concurrentEventId = `evt-conc-bind-${crypto.randomUUID()}`;
+      const concurrentGenericPayload = JSON.stringify({
+        eventId: concurrentEventId,
+        eventType: 'payment.completed',
+        referenceCode: genericTopUp.payment.referenceCode,
+        providerTransactionId: `tx-conc-${crypto.randomUUID()}`,
+        status: 'COMPLETED',
+        amountDzd: 500,
+        currency: 'DZD',
+        customerUid: uid,
+      });
+      const verifiedConcurrent = verifyAndParsePaymentWebhook({
+        rawBody: Buffer.from(concurrentGenericPayload),
+        headers: {
+          'x-fahamni-timestamp': String(nowSec),
+          'x-fahamni-signature': computeTimestampedWebhookSignature(
+            concurrentGenericPayload,
+            nowSec,
+            genericSecret
+          ),
+        },
+      });
+      assert.equal(verifiedConcurrent.ok, true);
+      if (!verifiedConcurrent.ok) throw new Error('Expected valid generic sig');
+
+      const concurrentOutcomes = await Promise.all(
+        Array.from({ length: 5 }, () => settleVerifiedPaymentEvent(verifiedConcurrent.event))
+      );
+      assert.equal(
+        concurrentOutcomes.filter((o) => o.outcome === 'SETTLED').length,
+        1,
+        'Exactly one concurrent webhook delivery should settle the payment'
+      );
+      assert.equal(
+        concurrentOutcomes.filter(
+          (o) => o.outcome === 'DUPLICATE_EVENT' || o.outcome === 'ALREADY_SETTLED'
+        ).length,
+        4,
+        'All other concurrent deliveries must return idempotent replay outcomes'
+      );
+      const [profAfterConc] = await db
+        .select()
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, uid));
+      assert.equal(profAfterConc.creditsDzd, 1500, 'Wallet must be credited exactly +500 DZD once');
+
+      // 11l. Persisted providerTransactionId mismatch on correct provider MUST BE REJECTED
+      const [boundTxPay] = await db
+        .insert(payments)
+        .values({
+          profileUid: uid,
+          paymentPurpose: 'WALLET_TOPUP',
+          amountDzd: 500,
+          currency: 'DZD',
+          provider: 'CIB',
+          externalProvider: 'CONFIGURED_WEBHOOK_GATEWAY',
+          providerTransactionId: 'tx_persisted_expected_123',
+          referenceCode: `FAH-TXBIND-${crypto.randomUUID().slice(0, 8)}`,
+          status: 'PENDING',
+        })
+        .returning();
+
+      const wrongTxOutcome = await settleVerifiedPaymentEvent({
+        ...verifiedConcurrent.event,
+        eventId: `evt-wrong-tx-${crypto.randomUUID()}`,
+        referenceCode: boundTxPay.referenceCode,
+        providerTransactionId: 'tx_wrong_999',
+      });
+      assert.equal(wrongTxOutcome.outcome, 'VERIFICATION_FAILED');
+      assert.ok(wrongTxOutcome.reason?.includes('Provider transaction ID'));
+
+      // 11m. Out-of-order & invalid payment state transitions (COMPLETED -> FAILED, CANCELLED -> COMPLETED, FAILED -> COMPLETED)
+      const completedToFailed = await settleVerifiedPaymentEvent({
+        ...verifiedConcurrent.event,
+        eventId: `evt-done-to-fail-${crypto.randomUUID()}`,
+        verifiedStatus: 'FAILED',
+        failureReason: 'Late out-of-order failure',
+      });
+      assert.equal(completedToFailed.outcome, 'INVALID_TRANSITION');
+
+      const [failedPay] = await db
+        .insert(payments)
+        .values({
+          profileUid: uid,
+          paymentPurpose: 'WALLET_TOPUP',
+          amountDzd: 500,
+          currency: 'DZD',
+          provider: 'CIB',
+          externalProvider: 'CONFIGURED_WEBHOOK_GATEWAY',
+          referenceCode: `FAH-FAIL-TR-${crypto.randomUUID().slice(0, 8)}`,
+          status: 'FAILED',
+        })
+        .returning();
+      const failedToCompleted = await settleVerifiedPaymentEvent({
+        ...verifiedConcurrent.event,
+        eventId: `evt-fail-to-done-${crypto.randomUUID()}`,
+        referenceCode: failedPay.referenceCode,
+        verifiedStatus: 'COMPLETED',
+      });
+      assert.equal(failedToCompleted.outcome, 'INVALID_TRANSITION');
+
+      const [cancelledPay] = await db
+        .insert(payments)
+        .values({
+          profileUid: uid,
+          paymentPurpose: 'WALLET_TOPUP',
+          amountDzd: 500,
+          currency: 'DZD',
+          provider: 'CIB',
+          externalProvider: 'CONFIGURED_WEBHOOK_GATEWAY',
+          referenceCode: `FAH-CANC-TR-${crypto.randomUUID().slice(0, 8)}`,
+          status: 'CANCELLED',
+        })
+        .returning();
+      const cancelledToCompleted = await settleVerifiedPaymentEvent({
+        ...verifiedConcurrent.event,
+        eventId: `evt-canc-to-done-${crypto.randomUUID()}`,
+        referenceCode: cancelledPay.referenceCode,
+        verifiedStatus: 'COMPLETED',
+      });
+      assert.equal(cancelledToCompleted.outcome, 'INVALID_TRANSITION');
+
+      const [profAfterInvalidTrans] = await db
+        .select()
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, uid));
+      assert.equal(
+        profAfterInvalidTrans.creditsDzd,
+        1500,
+        'Invalid state transitions must not alter wallet balance'
+      );
+
+      return 'Provider binding (both directions + already-completed), dual-header rejection, concurrent idempotency, persisted tx/checkout ID matching, and invalid transitions verified';
     });
 
     // ------------------------------------------------------------------
@@ -1579,6 +1773,15 @@ async function main() {
           }),
         (err: unknown) => err instanceof FinancialError && err.statusCode === 400
       );
+      await assert.rejects(
+        () =>
+          initiateWalletTopUp({
+            uid,
+            amountDzd: 1000,
+            paymentMethod: 'PAYPAL' as unknown as 'EDAHABIA',
+          }),
+        (err: unknown) => err instanceof FinancialError && err.statusCode === 400
+      );
       const paymentsAfterBaridimob = await db
         .select()
         .from(payments)
@@ -1586,7 +1789,7 @@ async function main() {
       assert.equal(
         paymentsAfterBaridimob.length,
         0,
-        'Unsupported BARIDIMOB must NEVER create a pending payment row'
+        'Unsupported BARIDIMOB and unknown methods must NEVER create a pending payment row'
       );
 
       // 12d. Verify gateway sends exact mapped payment_method for EDAHABIA and CIB
@@ -1692,12 +1895,15 @@ async function main() {
         'Test mode MUST reject live /checkouts/ URLs'
       );
 
-      // Untrusted hosts, non-HTTPS, explicit ports, credentials, malformed URLs, path traversal/variants
+      // Untrusted hosts, lookalikes, subdomains, non-HTTPS, explicit ports, credentials, trailing slashes, malformed URLs, path traversal/variants
       const maliciousUrls = [
         'http://pay.chargily.net/checkouts/chk_1',
         'http://pay.chargily.net/test/checkouts/chk_1',
         'https://evil.chargily.net/checkouts/chk_1',
+        'https://api.pay.chargily.net/checkouts/chk_1',
+        'https://evil-pay.chargily.net/checkouts/chk_1',
         'https://pay.chargily.net.evil.com/checkouts/chk_1',
+        'https://pay.chargily.net@evil.com/checkouts/chk_1',
         'https://pay.chargily.net:8443/checkouts/chk_1',
         'https://pay.chargily.net:443/checkouts/chk_1',
         'https://user:pass@pay.chargily.net/checkouts/chk_1',
@@ -1705,7 +1911,10 @@ async function main() {
         'https://pay.chargily.net/test/../checkouts/chk_1',
         'https://pay.chargily.net/checkouts/../test/checkouts/chk_1',
         'https://pay.chargily.net/checkouts/%2e%2e/test/checkouts/chk_1',
+        'https://pay.chargily.net/checkouts/chk_1/..%2fchk_2',
         'https://pay.chargily.net//checkouts/chk_1',
+        'https://pay.chargily.net/checkouts/chk_1/',
+        'https://pay.chargily.net/test/checkouts/chk_1/',
         'https://pay.chargily.net/checkouts/chk_1/extra',
         'https://pay.chargily.net/test/other/chk_1',
         'https://pay.chargily.net/checkouts/',

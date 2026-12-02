@@ -1063,8 +1063,12 @@ export async function updateDailyStudyTask(
   }
 }
 
-export async function deleteDailyStudyTask(input: { uid: string; taskId: number }) {
+export async function deleteDailyStudyTask(
+  input: { uid: string; taskId: number },
+  internalOptions?: { nowOverride?: Date }
+) {
   try {
+    const now = internalOptions?.nowOverride ?? new Date();
     const deleted = await db.transaction(async (tx) => {
       await tx
         .select({ id: studentProfiles.id })
@@ -1086,7 +1090,10 @@ export async function deleteDailyStudyTask(input: { uid: string; taskId: number 
       return null;
     }
 
-    const dailyGoalProgress = await broadcastDailyGoalUpdate(input.uid);
+    const snapshotOverride = internalOptions?.nowOverride
+      ? await getDailyStudyGoalSnapshot(input.uid, undefined, now)
+      : undefined;
+    const dailyGoalProgress = await broadcastDailyGoalUpdate(input.uid, snapshotOverride);
     return {
       deletedId: deleted.id,
       dailyGoalProgress,

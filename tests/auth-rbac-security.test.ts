@@ -27,6 +27,11 @@ import {
   requireAdmin,
   requireSensitiveAdminAction,
 } from '../src/middleware/auth.ts';
+import {
+  FIREBASE_EXPECTED_ISSUER,
+  FIREBASE_PROJECT_ID,
+  verifyFirebaseIdToken,
+} from '../src/lib/firebase-admin.ts';
 import { createApp } from '../server.ts';
 
 interface TestResult {
@@ -886,6 +891,88 @@ async function main() {
         await new Promise<void>((resolve) => realServer.close(() => resolve()));
       }
     });
+
+    // ------------------------------------------------------------------
+    // 11. Firebase ID token cryptographic verification + Admin API fallback
+    // ------------------------------------------------------------------
+    await runTest(
+      '11. verifyFirebaseIdToken enforces aud/iss/uid, handles missing Identity Toolkit IAM gracefully, and rejects disabled/revoked users',
+      async () => {
+        const nowSec = Math.floor(Date.now() / 1000);
+        const validDecoded: DecodedIdToken = {
+          uid: 'gmail-user-123',
+          sub: 'gmail-user-123',
+          aud: FIREBASE_PROJECT_ID,
+          iss: FIREBASE_EXPECTED_ISSUER,
+          iat: nowSec - 10,
+          auth_time: nowSec - 10,
+          exp: nowSec + 3600,
+          email: 'student@gmail.com',
+          email_verified: true,
+          firebase: { identities: {}, sign_in_provider: 'google.com' },
+        };
+
+        // 11a. Succeeds when RS256 token is valid and Identity Toolkit Admin API is unavailable in runtime
+        const verifiedFallback = await verifyFirebaseIdToken('valid-token', {
+          verifyIdToken: async (_tok, checkRevoked) => {
+            assert.equal(checkRevoked, false);
+            return validDecoded;
+          },
+          getUser: async () => {
+            const err = new Error('identitytoolkit.googleapis.com disabled on runtime project') as Error & {
+              code?: string;
+            };
+            err.code = 'auth/internal-error';
+            throw err;
+          },
+        });
+        assert.equal(verifiedFallback.uid, 'gmail-user-123');
+
+        // 11b. Wrong audience and wrong issuer ALWAYS fail closed
+        await assert.rejects(
+          () =>
+            verifyFirebaseIdToken('wrong-aud', {
+              verifyIdToken: async () => ({ ...validDecoded, aud: 'other-project' }),
+              getUser: async () => ({ disabled: false }),
+            }),
+          (err: unknown) => (err as { code?: string })?.code === 'auth/argument-error'
+        );
+        await assert.rejects(
+          () =>
+            verifyFirebaseIdToken('wrong-iss', {
+              verifyIdToken: async () => ({
+                ...validDecoded,
+                iss: 'https://securetoken.google.com/other-project',
+              }),
+              getUser: async () => ({ disabled: false }),
+            }),
+          (err: unknown) => (err as { code?: string })?.code === 'auth/argument-error'
+        );
+
+        // 11c. When Identity Toolkit API IS available, disabled and revoked users still fail closed
+        await assert.rejects(
+          () =>
+            verifyFirebaseIdToken('disabled-user', {
+              verifyIdToken: async () => validDecoded,
+              getUser: async () => ({ disabled: true }),
+            }),
+          (err: unknown) => (err as { code?: string })?.code === 'auth/user-disabled'
+        );
+        await assert.rejects(
+          () =>
+            verifyFirebaseIdToken('revoked-user', {
+              verifyIdToken: async () => validDecoded,
+              getUser: async () => ({
+                disabled: false,
+                tokensValidAfterTime: new Date((nowSec + 60) * 1000).toUTCString(),
+              }),
+            }),
+          (err: unknown) => (err as { code?: string })?.code === 'auth/id-token-revoked'
+        );
+
+        return 'Cryptographic JWT verification, aud/iss binding, Identity Toolkit fallback, and disabled/revoked fail-closed enforcement verified';
+      }
+    );
 
     console.log(`\nALL ${results.length}/${results.length} IDENTITY, AUTH & RBAC SECURITY TESTS PASSED.`);
   } finally {

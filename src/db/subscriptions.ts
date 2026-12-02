@@ -1257,7 +1257,71 @@ export async function settleVerifiedPaymentEvent(
       };
     }
 
-    // 4. Duplicate settlement / terminal state protection
+    const failVerification = async (
+      reason: string,
+      auditAction: 'PAYMENT_VERIFICATION_FAILED' | 'WEBHOOK_PROVIDER_MISMATCH' = 'PAYMENT_VERIFICATION_FAILED'
+    ) => {
+      await tx
+        .update(paymentWebhookEvents)
+        .set({
+          paymentId: payment.id,
+          processingStatus: 'REJECTED',
+          errorMessage: reason,
+          processedAt: now,
+        })
+        .where(eq(paymentWebhookEvents.id, webhookEventRow.id));
+
+      await tx.insert(auditLogs).values({
+        actorUid: payment.profileUid,
+        action: auditAction,
+        entityType: 'payment',
+        entityId: String(payment.id),
+        metadata: {
+          eventId: event.eventId,
+          referenceCode: payment.referenceCode,
+          expectedProvider: payment.externalProvider,
+          receivedProvider: event.provider,
+          reason,
+          expectedAmountDzd: payment.amountDzd,
+          receivedAmountDzd: event.amountDzd,
+          expectedCurrency: payment.currency,
+          receivedCurrency: event.currency,
+        },
+      });
+
+      return {
+        outcome: 'VERIFICATION_FAILED' as const,
+        paymentId: payment.id,
+        referenceCode: payment.referenceCode,
+        reason,
+      };
+    };
+
+    // 4. Strict provider binding MUST run before any status/duplicate/transition handling
+    // so a mismatched provider can never settle or probe an existing payment.
+    if (payment.provider === 'FREE_TIER' || payment.provider === 'WALLET_DZD') {
+      return failVerification('External webhook cannot settle a non-external payment method.');
+    }
+
+    if (
+      !payment.externalProvider ||
+      payment.externalProvider === 'UNCONFIGURED_GATEWAY' ||
+      payment.externalProvider === 'WALLET_LEDGER'
+    ) {
+      return failVerification(
+        `Payment ${payment.referenceCode} is bound to ${payment.externalProvider || 'UNBOUND'} and cannot be settled by external webhook provider ${event.provider}.`,
+        'WEBHOOK_PROVIDER_MISMATCH'
+      );
+    }
+
+    if (payment.externalProvider !== event.provider) {
+      return failVerification(
+        `Provider mismatch: payment is bound to ${payment.externalProvider}, received webhook from ${event.provider}.`,
+        'WEBHOOK_PROVIDER_MISMATCH'
+      );
+    }
+
+    // 5. Duplicate settlement / terminal state protection (only for the bound provider)
     if (payment.status === 'COMPLETED' && event.verifiedStatus === 'COMPLETED') {
       await tx
         .update(paymentWebhookEvents)
@@ -1324,70 +1388,7 @@ export async function settleVerifiedPaymentEvent(
       };
     }
 
-    // 5. Independent verification of provider binding, checkout ID, customer, currency, amount, and intended subscription
-    const failVerification = async (
-      reason: string,
-      auditAction: 'PAYMENT_VERIFICATION_FAILED' | 'WEBHOOK_PROVIDER_MISMATCH' = 'PAYMENT_VERIFICATION_FAILED'
-    ) => {
-      await tx
-        .update(paymentWebhookEvents)
-        .set({
-          paymentId: payment.id,
-          processingStatus: 'REJECTED',
-          errorMessage: reason,
-          processedAt: now,
-        })
-        .where(eq(paymentWebhookEvents.id, webhookEventRow.id));
-
-      await tx.insert(auditLogs).values({
-        actorUid: payment.profileUid,
-        action: auditAction,
-        entityType: 'payment',
-        entityId: String(payment.id),
-        metadata: {
-          eventId: event.eventId,
-          referenceCode: payment.referenceCode,
-          expectedProvider: payment.externalProvider,
-          receivedProvider: event.provider,
-          reason,
-          expectedAmountDzd: payment.amountDzd,
-          receivedAmountDzd: event.amountDzd,
-          expectedCurrency: payment.currency,
-          receivedCurrency: event.currency,
-        },
-      });
-
-      return {
-        outcome: 'VERIFICATION_FAILED' as const,
-        paymentId: payment.id,
-        referenceCode: payment.referenceCode,
-        reason,
-      };
-    };
-
-    if (payment.provider === 'FREE_TIER' || payment.provider === 'WALLET_DZD') {
-      return failVerification('External webhook cannot settle a non-external payment method.');
-    }
-
-    // Strict provider binding: incoming webhook provider MUST match the payment's persisted externalProvider exactly
-    if (
-      !payment.externalProvider ||
-      payment.externalProvider === 'UNCONFIGURED_GATEWAY' ||
-      payment.externalProvider === 'WALLET_LEDGER'
-    ) {
-      return failVerification(
-        `Payment ${payment.referenceCode} is bound to ${payment.externalProvider || 'UNBOUND'} and cannot be settled by external webhook provider ${event.provider}.`,
-        'WEBHOOK_PROVIDER_MISMATCH'
-      );
-    }
-
-    if (payment.externalProvider !== event.provider) {
-      return failVerification(
-        `Provider mismatch: payment is bound to ${payment.externalProvider}, received webhook from ${event.provider}.`,
-        'WEBHOOK_PROVIDER_MISMATCH'
-      );
-    }
-
+    // 6. Independent verification of customer, currency, amount, checkout/transaction IDs, and intended subscription
     if (event.customerUid !== payment.profileUid) {
       return failVerification('Customer UID mismatch between webhook event and payment record.');
     }
@@ -1421,6 +1422,14 @@ export async function settleVerifiedPaymentEvent(
       if (!event.providerCheckoutId || payment.providerCheckoutId !== event.providerCheckoutId) {
         return failVerification('Provider checkout ID is missing or does not match persisted checkout ID.');
       }
+    }
+
+    // Strict persisted provider transaction identifier binding when present on the payment record
+    if (
+      payment.providerTransactionId &&
+      (!event.providerTransactionId || payment.providerTransactionId !== event.providerTransactionId)
+    ) {
+      return failVerification('Provider transaction ID is missing or does not match persisted transaction ID.');
     }
 
     let linkedSub: typeof subscriptions.$inferSelect | null = null;

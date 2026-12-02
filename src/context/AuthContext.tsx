@@ -189,6 +189,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw err;
     }
     if (mountedRef.current) {
+      setAuthError(null);
       setAccount(data.account);
     }
     void refreshAiQuota();
@@ -269,7 +270,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signInWithGoogle = useCallback(async () => {
     setAuthError(null);
     try {
-      await signInWithPopup(auth, googleAuthProvider);
+      const credential = await signInWithPopup(auth, googleAuthProvider);
+      if (credential.user) {
+        await credential.user.getIdToken(true);
+        await hydrateAccount();
+      }
     } catch (err: unknown) {
       const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: string }).code) : '';
       if (code === 'auth/popup-closed-by-user') {
@@ -280,7 +285,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setAuthError(err instanceof Error ? err.message : 'Google Sign-In failed.');
       }
     }
-  }, []);
+  }, [hydrateAccount]);
 
   const logout = useCallback(async () => {
     setAuthError(null);

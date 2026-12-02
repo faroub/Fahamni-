@@ -175,6 +175,9 @@ export function validateChargilyCheckoutUrl(
   if (rawPath !== pathname) {
     return { ok: false, reason: 'Payment URL path failed canonical normalization check.' };
   }
+  if (pathname.endsWith('/')) {
+    return { ok: false, reason: 'Payment URL path must not end with a trailing slash.' };
+  }
 
   const lowerPath = pathname.toLowerCase();
 
@@ -685,6 +688,15 @@ export function verifyAndParsePaymentWebhook(input: {
   const fahamniSig = getHeaderValue(input.headers, 'x-fahamni-signature');
   const fahamniTsRaw = getHeaderValue(input.headers, 'x-fahamni-timestamp');
   const chargilySig = getHeaderValue(input.headers, 'signature');
+
+  if (fahamniSig && chargilySig) {
+    return {
+      ok: false,
+      statusCode: 401,
+      code: 'AMBIGUOUS_WEBHOOK_SIGNATURE',
+      error: 'Webhook request contains signature headers from multiple providers.',
+    };
+  }
 
   let verifiedProvider: 'CHARGILY_PAY' | 'CONFIGURED_WEBHOOK_GATEWAY' | null = null;
   let verifiedSignatureRaw = '';
