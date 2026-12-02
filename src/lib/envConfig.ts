@@ -153,7 +153,7 @@ export function validateStartupEnvironment(
     errors
   );
 
-  const rawSsl = (env.SQL_SSL || 'disable').trim().toLowerCase();
+  const rawSsl = (env.SQL_SSL ?? '').trim().replace(/^["']+|["']+$/g, '').trim().toLowerCase() || 'disable';
   if (rawSsl !== 'disable' && rawSsl !== 'false' && rawSsl !== 'require' && rawSsl !== 'true') {
     errors.push('SQL_SSL must be one of disable, false, require, true');
   }
@@ -199,9 +199,16 @@ export function validateStartupEnvironment(
     errors.push(...paymentValidation.errors);
   }
 
-  // Document storage topology & multi-replica deployment guard (fail closed)
-  const rawStorageMode = (env.DOCUMENT_STORAGE_MODE || 'single_replica_local').trim().toLowerCase();
-  if (rawStorageMode !== 'single_replica_local' && rawStorageMode !== 'shared_posix') {
+  // Document storage topology & multi-replica deployment guard (strictly fail-closed in production)
+  const cleanedStorageMode = (env.DOCUMENT_STORAGE_MODE ?? '')
+    .trim()
+    .replace(/^["']+|["']+$/g, '')
+    .trim()
+    .toLowerCase();
+  const rawStorageMode = cleanedStorageMode || 'single_replica_local';
+  const isValidStorageMode =
+    rawStorageMode === 'single_replica_local' || rawStorageMode === 'shared_posix';
+  if (!isValidStorageMode && isProduction) {
     errors.push(
       'DOCUMENT_STORAGE_MODE must be either "single_replica_local" or "shared_posix"'
     );
