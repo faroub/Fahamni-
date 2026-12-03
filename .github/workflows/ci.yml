@@ -119,6 +119,11 @@ jobs:
       - name: "[Automated QA] Initialize isolated QA PostgreSQL schema, migrations & taxonomy"
         run: npx tsx scripts/qa-db-setup.ts
 
+      - name: "[Migration Verification] Verify npm run db:migrate idempotency & checksums"
+        run: |
+          npm run db:migrate
+          npm run db:migrate
+
       - name: "[Build Verification] Build production frontend bundle for static/SPA tests"
         run: npm run build
 
@@ -141,7 +146,44 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: "[Release Authorization] Certify all CI static, build, security, and QA gates passed"
+      - name: "[Release Authorization] Certify all CI static, build, security, migration, and QA gates passed"
+        env:
+          CI_COMMIT_SHA: ${{ github.sha }}
+          CI_REF: ${{ github.ref }}
+          CI_EVENT_NAME: ${{ github.event_name }}
+          CI_RUN_ID: ${{ github.run_id }}
         run: |
-          echo "CI release authorization passed (static analysis, build verification, secret scan, supply-chain audit, and automated QA)."
-          echo "NOTE: Actual production deployment, database migration execution (npm run db:migrate), and post-deployment /api/health & /api/ready verification are performed outside this CI workflow by the target CD platform."
+          mkdir -p release-gate
+          cat <<EOF > release-gate/release-authorization.json
+          {
+            "status": "CI_GATES_PASSED_ONLY_NO_DEPLOYMENT_EXECUTED",
+            "commitSha": "${CI_COMMIT_SHA}",
+            "ref": "${CI_REF}",
+            "event": "${CI_EVENT_NAME}",
+            "workflowRunId": "${CI_RUN_ID}",
+            "verifiedGates": [
+              "static_analysis_tsc",
+              "frontend_bundle_build",
+              "bundle_secret_scan",
+              "dependency_audit_and_lockfile",
+              "migration_idempotency_postgres16",
+              "automated_qa_suite_and_coverage"
+            ],
+            "requiredExternalCdSteps": [
+              "run_db_migrate_before_traffic_shift",
+              "verify_persistent_or_shared_document_storage_mount",
+              "verify_get_api_health_and_get_api_ready_200",
+              "abort_rollout_and_restore_previous_revision_on_probe_failure"
+            ]
+          }
+          EOF
+          cat release-gate/release-authorization.json
+
+      - name: "[Release Authorization] Upload main-branch release authorization manifest"
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: fahamni-release-authorization-${{ github.sha }}
+          path: release-gate/release-authorization.json
+          retention-days: 30
+

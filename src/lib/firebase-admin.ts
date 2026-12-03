@@ -1,6 +1,7 @@
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { DecodedIdToken, getAuth } from 'firebase-admin/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { logger } from './logger.ts';
 
 const rawProjectId =
   typeof firebaseConfig?.projectId === 'string' ? firebaseConfig.projectId.trim() : '';
@@ -146,9 +147,10 @@ export async function verifyFirebaseIdToken(
           firebaseRevocationApiAvailable = false;
           if (!revocationFallbackWarned) {
             revocationFallbackWarned = true;
-            console.warn(
-              `Firebase Identity Toolkit Admin API is unavailable in this runtime (${extractErrorCode(error) || 'credential_unavailable'}); enforcing cryptographic ID token verification plus PostgreSQL session revocation.`
-            );
+            logger.info('firebase_revocation_api_fallback', {
+              reason: 'identity_toolkit_unavailable',
+              enforcement: 'cryptographic_jwt_plus_postgres_revocation',
+            });
           }
         }
       } else {

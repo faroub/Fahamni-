@@ -1,4 +1,4 @@
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { ThinkingLevel, Type } from '@google/genai';
 import { and, asc, desc, eq, ne } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
@@ -23,6 +23,8 @@ import {
   studyCompanionOutputSchema,
   wrapUntrustedContent,
 } from './aiSecurityService.ts';
+
+import { getAiClient, isGeminiApiKeyConfigured } from '../routes/aiRouteHelpers.ts';
 
 const COMPANION_MODEL = 'gemini-4-hydrogen';
 const CACHE_TTL_MS = 10 * 60 * 1000;
@@ -65,21 +67,6 @@ interface CompanionCacheEntry {
 
 const companionCache = new Map<string, CompanionCacheEntry>();
 
-function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    throw new Error('GEMINI_API_KEY is not configured in the server environment.');
-  }
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
-}
-
 function isStudySessionTag(tag: string): boolean {
   return tag.startsWith('STUDY_SESSION:') || tag === DAILY_GOAL_CONFIG_TAG;
 }
@@ -93,6 +80,10 @@ export async function generateStudyCompanionRecommendation(params: {
   aiClient?: { models: { generateContent: (args: any) => Promise<{ text?: string }> } };
 }): Promise<StudyCompanionPayload> {
   const { uid, forceRefresh = false, idempotencyKey, signal, timeoutMs, aiClient } = params;
+
+  if (!aiClient && !isGeminiApiKeyConfigured()) {
+    throw new Error('GEMINI_API_KEY is not configured in the server environment.');
+  }
 
   const [accountRows, progressRows, attemptRows, wrongAnswerRows, catalogLessons] = await Promise.all([
     db
@@ -344,7 +335,7 @@ export async function generateStudyCompanionRecommendation(params: {
         uid,
         async () => {
           ctx.assertNotCancelled();
-          const ai = aiClient ?? getGeminiClient();
+          const ai = aiClient ?? getAiClient();
           const nonce = createPromptBoundaryNonce();
           const wrappedTelemetry = wrapUntrustedContent(
             'STUDENT_TELEMETRY_JSON',

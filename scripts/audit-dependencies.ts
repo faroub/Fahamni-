@@ -24,27 +24,36 @@ export interface DocumentedAuditException {
   package: string;
   ghsaId: string;
   maxSeverity: 'moderate' | 'high';
+  dependencyScope: 'runtime-unreachable' | 'dev-only';
   introducedBy: string;
+  riskAssessment: string;
   justification: string;
   reviewByDate: string; // YYYY-MM-DD ISO date
   owner: string;
 }
 
 /**
- * Auditable registry of reviewed transitive dependency advisories.
+ * Auditable registry of reviewed transitive dependency advisories that have no
+ * compatible upstream fix available in the latest published parent packages.
  * Rules:
  * 1. CRITICAL vulnerabilities can NEVER be exempted.
- * 2. Every exception MUST declare a non-empty justification and an ISO reviewByDate.
+ * 2. Every exception MUST declare dependencyScope, introducedBy, riskAssessment (>=20 chars),
+ *    justification (>=20 chars), owner, and an ISO YYYY-MM-DD reviewByDate.
  * 3. Once current date exceeds reviewByDate, CI fails closed until re-audited or upgraded.
+ * 4. Stale exceptions (matching 0 live advisories) are reported and rejected by the CLI gate
+ *    so resolved exceptions are removed immediately.
  */
 export const DOCUMENTED_AUDIT_EXCEPTIONS: ReadonlyArray<DocumentedAuditException> = Object.freeze([
   {
     package: '@grpc/grpc-js',
     ghsaId: 'GHSA-m9gg-hp2v-232j',
     maxSeverity: 'high',
-    introducedBy: 'firebase@13.4.0 > @firebase/firestore-compat > @firebase/firestore > @grpc/grpc-js@1.9.16',
+    dependencyScope: 'runtime-unreachable',
+    introducedBy: 'firebase@13.4.0 > @firebase/firestore@4.20.0 (pins ~1.9.0) > @grpc/grpc-js@1.9.16',
+    riskAssessment:
+      'Non-exploitable in FAHAMNI: zero production or client imports of firebase/firestore or @grpc/grpc-js server mTLS getAuthContext(); server-side firebase-admin@14.5.1 already resolves patched @grpc/grpc-js@1.14.7 (>=1.13.6).',
     justification:
-      'FAHAMNI uses Firebase Authentication and Cloud SQL PostgreSQL (via pg); Firestore gRPC client and server TLS getAuthContext() are never imported, bundled, or executed at runtime. Server-side firebase-admin@14.5.1 already resolves @grpc/grpc-js@1.14.7 (>=1.13.6).',
+      'firebase@13.4.0 is the latest published release and bundles @firebase/firestore@4.20.0 with ~1.9.0. FAHAMNI imports only firebase/app and firebase/auth on the client and persists all data in Cloud SQL PostgreSQL via pg.',
     reviewByDate: '2027-03-31',
     owner: 'security-architecture@fahamni.dz',
   },
@@ -52,19 +61,25 @@ export const DOCUMENTED_AUDIT_EXCEPTIONS: ReadonlyArray<DocumentedAuditException
     package: 'esbuild',
     ghsaId: 'GHSA-67mh-4wv8-2f99',
     maxSeverity: 'moderate',
-    introducedBy: 'drizzle-kit@0.31.11 > @esbuild-kit/esm-loader > esbuild@0.18.20',
+    dependencyScope: 'dev-only',
+    introducedBy: 'drizzle-kit@0.31.11 > @esbuild-kit/esm-loader@2.6.5 > @esbuild-kit/core-utils@3.3.2 > esbuild@0.18.20',
+    riskAssessment:
+      'Non-exploitable in production: advisory affects esbuild HTTP dev-server mode only. drizzle-kit is a developer CLI schema tool and is never imported by server.ts or bundled into dist/.',
     justification:
-      'Affects esbuild dev-server mode only. drizzle-kit is a CLI schema tool and never starts an esbuild HTTP dev server; FAHAMNI dev/build uses direct esbuild@^0.25.0 and vite@^8.3.0.',
+      'drizzle-kit@0.31.11 is the latest published release and pins @esbuild-kit/core-utils -> ~0.18.20. FAHAMNI dev/build uses direct esbuild@^0.25.0 (0.25.12) and tsx (0.28.2).',
     reviewByDate: '2027-03-31',
     owner: 'platform-infra@fahamni.dz',
   },
   {
     package: 'glob',
-    ghsaId: 'GHSA-3g3m-2fjr-6pw4',
+    ghsaId: 'GHSA-qxr8-q827-836c',
     maxSeverity: 'moderate',
-    introducedBy: 'c8@12.0.0 > test-exclude > glob@13.0.7',
+    dependencyScope: 'dev-only',
+    introducedBy: 'c8@12.0.0 > test-exclude@8.0.0 > glob@13.0.7',
+    riskAssessment:
+      'Non-exploitable in production: c8 is a devDependencies V8 coverage reporter invoked only with static local CLI flags in CI/QA; never loaded by the Express server or browser bundle.',
     justification:
-      'Dev/test-only V8 coverage runner (c8); never loaded by the production Express server or client bundle.',
+      'c8@12.0.0 is the latest published release and requires test-exclude@8.0.0 -> glob@^13.0.6. No user-controlled ignore patterns are ever passed to glob.',
     reviewByDate: '2027-03-31',
     owner: 'qa-automation@fahamni.dz',
   },
@@ -72,9 +87,25 @@ export const DOCUMENTED_AUDIT_EXCEPTIONS: ReadonlyArray<DocumentedAuditException
     package: 'minimatch',
     ghsaId: 'GHSA-g3hv-75wg-m249',
     maxSeverity: 'moderate',
-    introducedBy: 'c8@12.0.0 > test-exclude > glob > minimatch@10.2.6',
+    dependencyScope: 'dev-only',
+    introducedBy: 'c8@12.0.0 > test-exclude@8.0.0 > glob@13.0.7 > minimatch@10.2.6',
+    riskAssessment:
+      'Non-exploitable in production: devDependencies-only V8 coverage runner (c8) matching static local repository file paths; unreachable from HTTP requests or production runtime.',
     justification:
-      'Dev/test-only V8 coverage runner (c8) matching static local test globs; never exposed to untrusted user input or production runtime.',
+      'c8@12.0.0 is the latest published release and pins test-exclude@8.0.0 -> minimatch@^10.2.2.',
+    reviewByDate: '2027-03-31',
+    owner: 'qa-automation@fahamni.dz',
+  },
+  {
+    package: 'minimatch',
+    ghsaId: 'GHSA-c859-jr93-m5j4',
+    maxSeverity: 'moderate',
+    dependencyScope: 'dev-only',
+    introducedBy: 'c8@12.0.0 > test-exclude@8.0.0 > glob@13.0.7 > minimatch@10.2.6',
+    riskAssessment:
+      'Non-exploitable in production: devDependencies-only V8 coverage runner (c8); minimatch.escape() is never called on untrusted input and c8 is absent from production runtime.',
+    justification:
+      'c8@12.0.0 is the latest published release and pins test-exclude@8.0.0 -> minimatch@^10.2.2.',
     reviewByDate: '2027-03-31',
     owner: 'qa-automation@fahamni.dz',
   },
@@ -98,6 +129,7 @@ export interface DependencyAuditEvaluationResult {
   blockedAdvisories: EvaluatedAdvisoryItem[];
   exemptedAdvisories: EvaluatedAdvisoryItem[];
   informationalAdvisories: EvaluatedAdvisoryItem[];
+  staleExceptions: DocumentedAuditException[];
 }
 
 const SEVERITY_RANK: Record<AdvisorySeverity, number> = {
@@ -118,12 +150,14 @@ export function evaluateDependencyAuditReport(
     exceptions?: ReadonlyArray<DocumentedAuditException>;
     now?: Date;
     failOnUnapprovedModerate?: boolean;
+    failOnStaleExceptions?: boolean;
   }
 ): DependencyAuditEvaluationResult {
   const exceptions = options?.exceptions ?? DOCUMENTED_AUDIT_EXCEPTIONS;
   const now = options?.now ?? new Date();
   const nowDateKey = now.toISOString().slice(0, 10);
   const failOnModerate = options?.failOnUnapprovedModerate ?? false;
+  const failOnStaleExceptions = options?.failOnStaleExceptions ?? false;
 
   const countsBySeverity: Record<AdvisorySeverity, number> = {
     low: 0,
@@ -134,6 +168,7 @@ export function evaluateDependencyAuditReport(
   const blockedAdvisories: EvaluatedAdvisoryItem[] = [];
   const exemptedAdvisories: EvaluatedAdvisoryItem[] = [];
   const informationalAdvisories: EvaluatedAdvisoryItem[] = [];
+  const matchedExceptionKeys = new Set<string>();
 
   let totalAdvisories = 0;
 
@@ -176,7 +211,16 @@ export function evaluateDependencyAuditReport(
       );
 
       if (matchedException) {
-        if (!matchedException.justification || matchedException.justification.trim().length < 20) {
+        matchedExceptionKeys.add(`${matchedException.package}::${matchedException.ghsaId.toLowerCase()}`);
+
+        if (
+          !matchedException.justification ||
+          matchedException.justification.trim().length < 20 ||
+          !matchedException.riskAssessment ||
+          matchedException.riskAssessment.trim().length < 20 ||
+          !matchedException.owner ||
+          !matchedException.owner.trim()
+        ) {
           blockedAdvisories.push({
             package: pkgName,
             ghsaId,
@@ -185,7 +229,7 @@ export function evaluateDependencyAuditReport(
             vulnerableVersions: adv.vulnerable_versions,
             url: adv.url,
             disposition: 'BLOCKED_UNAPPROVED',
-            reason: `Exception for ${pkgName} (${ghsaId}) is missing a detailed justification.`,
+            reason: `Exception for ${pkgName} (${ghsaId}) is missing required justification, riskAssessment, or owner metadata.`,
           });
           continue;
         }
@@ -212,7 +256,7 @@ export function evaluateDependencyAuditReport(
           vulnerableVersions: adv.vulnerable_versions,
           url: adv.url,
           disposition: 'EXEMPTED_DOCUMENTED',
-          reason: `Reviewed exception valid until ${matchedException.reviewByDate}: ${matchedException.justification}`,
+          reason: `Reviewed ${matchedException.dependencyScope} exception valid until ${matchedException.reviewByDate} (owner: ${matchedException.owner}): ${matchedException.riskAssessment}`,
         });
         continue;
       }
@@ -244,13 +288,18 @@ export function evaluateDependencyAuditReport(
     }
   }
 
+  const staleExceptions = exceptions.filter(
+    (ex) => !matchedExceptionKeys.has(`${ex.package}::${ex.ghsaId.toLowerCase()}`)
+  );
+
   return {
-    ok: blockedAdvisories.length === 0,
+    ok: blockedAdvisories.length === 0 && (!failOnStaleExceptions || staleExceptions.length === 0),
     totalAdvisories,
     countsBySeverity,
     blockedAdvisories,
     exemptedAdvisories,
     informationalAdvisories,
+    staleExceptions,
   };
 }
 
@@ -325,7 +374,10 @@ if (isDirectExecution) {
   }
 
   const rawReport = runLiveBunAuditJson();
-  const evaluation = evaluateDependencyAuditReport(rawReport);
+  const evaluation = evaluateDependencyAuditReport(rawReport, {
+    failOnUnapprovedModerate: true,
+    failOnStaleExceptions: true,
+  });
 
   console.log(
     JSON.stringify({
@@ -334,11 +386,16 @@ if (isDirectExecution) {
       countsBySeverity: evaluation.countsBySeverity,
       blockedCount: evaluation.blockedAdvisories.length,
       exemptedCount: evaluation.exemptedAdvisories.length,
+      staleExceptionCount: evaluation.staleExceptions.length,
       exemptedAdvisories: evaluation.exemptedAdvisories.map((item) => ({
         package: item.package,
         ghsaId: item.ghsaId,
         severity: item.severity,
         reason: item.reason,
+      })),
+      staleExceptions: evaluation.staleExceptions.map((ex) => ({
+        package: ex.package,
+        ghsaId: ex.ghsaId,
       })),
       blockedAdvisories: evaluation.blockedAdvisories,
     })

@@ -80,6 +80,7 @@ interface DashboardPayload {
     avgAccuracyPercent: number;
   };
   dailyGoalProgress?: DailyStudyGoalSnapshot;
+  aiConfigured?: boolean;
   recommendedLessons: {
     courseId: number;
     slug: string;
@@ -756,6 +757,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {/* AI Study Companion: High-Priority Sub-Topic Recommendation */}
           <StudyCompanionWidget
             refreshSignal={activeDailyGoalSnapshot.updatedAt}
+            aiConfigured={data?.aiConfigured}
+            waitingForConfig={loading && !data}
             onAskTutorTopic={onAskTutorTopic}
             onStartPractice={() => onNavigate('practice-center')}
           />

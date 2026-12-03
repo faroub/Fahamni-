@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { escapeHtml, parseMathSegments, renderKatexHtml } from '../src/components/MathText.tsx';
+import { JSDOM } from 'jsdom';
+import {
+  escapeHtml,
+  KATEX_SECURITY_OPTIONS,
+  MAX_KATEX_INPUT_LENGTH,
+  MAX_MATH_SEGMENTS,
+  parseMathSegments,
+  renderKatexHtml,
+} from '../src/components/MathText.tsx';
 import {
   computeAiQuotaPercent,
   createIdempotencyKey,
@@ -60,6 +68,112 @@ async function main() {
       escapeHtml('<img src=x onerror="alert(1)">'),
       '&lt;img src=x onerror=&quot;alert(1)&quot;&gt;'
     );
+  });
+
+  await runTest('MathText enforces explicit KaTeX security options, blocks dangerous commands, macro bombs, malformed/HTML inputs & oversized DoS payloads', () => {
+    // 1. Explicit security options verified
+    assert.equal(KATEX_SECURITY_OPTIONS.trust, false, 'KaTeX trust MUST be explicitly false');
+    assert.ok(
+      typeof KATEX_SECURITY_OPTIONS.maxExpand === 'number' &&
+        KATEX_SECURITY_OPTIONS.maxExpand > 0 &&
+        KATEX_SECURITY_OPTIONS.maxExpand <= 100,
+      'KaTeX maxExpand MUST be explicitly conservative (<= 100)'
+    );
+    assert.equal(KATEX_SECURITY_OPTIONS.throwOnError, false);
+
+    // 2. Malformed LaTeX never throws and never outputs unescaped script tags
+    for (const malformed of [
+      '\\frac{1}{',
+      '\\begin{matrix} a & b',
+      '\\left( x + 1',
+      '\\unknowncmd{<script>alert(1)</script>}',
+    ]) {
+      const rendered = renderKatexHtml(malformed, false);
+      assert.ok(rendered.length > 0, `Malformed LaTeX must render safe fallback: ${malformed}`);
+      assert.equal(rendered.toLowerCase().includes('<script'), false, 'No raw <script> tag allowed');
+    }
+
+    const assertNoUnsafeDom = (html: string, contextLabel: string) => {
+      const dom = new JSDOM(`<body>${html}</body>`);
+      const doc = dom.window.document;
+      assert.equal(doc.querySelectorAll('script, iframe, object, embed, img, a').length, 0, `${contextLabel}: forbidden tag found`);
+      for (const el of Array.from(doc.body.querySelectorAll('*'))) {
+        for (const attr of Array.from(el.attributes)) {
+          assert.equal(attr.name.toLowerCase().startsWith('on'), false, `${contextLabel}: event handler attr ${attr.name}`);
+          assert.equal(attr.value.toLowerCase().includes('javascript:'), false, `${contextLabel}: javascript: attr value`);
+        }
+      }
+    };
+
+    // 3. HTML-like input inside LaTeX is escaped and never produces executable HTML elements or event attributes
+    const htmlAttack = renderKatexHtml('<img src=x onerror=alert(1)><script>alert(2)</script>', false);
+    assertNoUnsafeDom(htmlAttack, 'html-like LaTeX');
+
+    // 4. Dangerous KaTeX commands (\href, \url, \htmlClass, \htmlStyle, \htmlId, \includegraphics)
+    //    must be blocked under trust: false (no clickable javascript: link or injected attributes)
+    const dangerousPayloads = [
+      '\\href{javascript:alert(1)}{Click}',
+      '\\url{javascript:alert(1)}',
+      '\\htmlClass{injected-evil}{x}',
+      '\\htmlStyle{background:url(javascript:alert(1))}{x}',
+      '\\htmlId{evil-id}{x}',
+      '\\includegraphics{https://evil.example/p.png}',
+    ];
+    for (const payload of dangerousPayloads) {
+      const rendered = renderKatexHtml(payload, false);
+      assertNoUnsafeDom(rendered, payload);
+      const dom = new JSDOM(`<body>${rendered}</body>`);
+      assert.equal(dom.window.document.querySelector('.injected-evil'), null, `No htmlClass injection for ${payload}`);
+      assert.equal(dom.window.document.getElementById('evil-id'), null, `No htmlId injection for ${payload}`);
+    }
+
+    // 5. Macro expansion bomb must hit maxExpand cleanly in bounded time without crashing,
+    //    and \gdef must NOT persist macros across separate renderKatexHtml calls
+    const macroBombStart = Date.now();
+    const bombOut = renderKatexHtml('\\def\\a{\\a\\a}\\a', false);
+    assert.ok(Date.now() - macroBombStart < 1000, 'Macro bomb must terminate swiftly under maxExpand');
+    assert.ok(bombOut.length > 0 && !bombOut.toLowerCase().includes('<script'));
+
+    renderKatexHtml('\\gdef\\leakedMacro{42}\\leakedMacro', false);
+    const followUp = renderKatexHtml('\\leakedMacro', false);
+    assert.equal(
+      followUp.includes('42'),
+      false,
+      'Global \\gdef macro must NOT leak across separate renderKatexHtml calls'
+    );
+
+    // 6. Oversized LaTeX expression (> MAX_KATEX_INPUT_LENGTH) falls back safely with HTML escaping
+    const giantExpr = `${'<script>'.repeat(50)}${'x+'.repeat(MAX_KATEX_INPUT_LENGTH)}`;
+    const giantStart = Date.now();
+    const giantOut = renderKatexHtml(giantExpr, true);
+    assert.ok(Date.now() - giantStart < 200, 'Oversized expression must short-circuit quickly');
+    assert.equal(giantOut.toLowerCase().includes('<script>'), false);
+    assert.ok(giantOut.includes('&lt;script&gt;'));
+
+    // 7. Linear-time parser resists adversarial unmatched delimiters & enforces segment cap
+    const adversarial = `${'$$ '.repeat(5000)}${'$a '.repeat(5000)}`;
+    const parseStart = Date.now();
+    const advSegs = parseMathSegments(adversarial);
+    assert.ok(Date.now() - parseStart < 250, 'Adversarial unmatched delimiters must parse in linear time');
+    assert.ok(advSegs.length >= 1);
+
+    const manyMath = Array.from({ length: MAX_MATH_SEGMENTS + 40 }, (_, i) => `$x_${i}$`).join(' ');
+    const cappedSegs = parseMathSegments(manyMath);
+    const mathCount = cappedSegs.filter((s) => s.kind !== 'text').length;
+    assert.equal(mathCount, MAX_MATH_SEGMENTS, 'Math segment count must be bounded by MAX_MATH_SEGMENTS');
+
+    // 8. Legitimate mixed Arabic / French / English BAC & University STEM expressions remain intact
+    const mixed =
+      'الحل النموذجي (BAC 3AS): pour $f(x)=\\ln(x^2+1)$, on calcule $$\\lim_{x\\to+\\infty}\\frac{e^x}{x^n}=+\\infty$$ and cost is \\$10.';
+    const mixedSegs = parseMathSegments(mixed);
+    assert.equal(mixedSegs.filter((s) => s.kind === 'inline').length, 1);
+    assert.equal(mixedSegs.filter((s) => s.kind === 'display').length, 1);
+    assert.ok(
+      mixedSegs.some((s) => s.kind === 'text' && s.value.includes('$10')),
+      'Escaped dollar sign must stay literal text'
+    );
+    const legitHtml = renderKatexHtml('\\lim_{x\\to+\\infty}\\frac{e^x}{x^n}=+\\infty', true);
+    assert.ok(legitHtml.includes('katex-display'));
   });
 
   await runTest('i18n helpers localize plans, dates, AI quota percentages, and idempotency keys', () => {

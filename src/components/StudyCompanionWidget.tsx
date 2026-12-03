@@ -45,23 +45,38 @@ interface StudyCompanionResponse {
 
 interface StudyCompanionWidgetProps {
   refreshSignal?: string;
+  aiConfigured?: boolean;
+  waitingForConfig?: boolean;
   onAskTutorTopic: (prompt: string, subject: string) => void;
   onStartPractice: () => void;
 }
 
 export const StudyCompanionWidget: React.FC<StudyCompanionWidgetProps> = ({
   refreshSignal,
+  aiConfigured,
+  waitingForConfig = false,
   onAskTutorTopic,
   onStartPractice,
 }) => {
   const [data, setData] = useState<StudyCompanionResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(aiConfigured !== false);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    aiConfigured === false
+      ? 'AI Study Companion is currently unavailable. Please configure your Gemini API key in Settings > Secrets.'
+      : null
+  );
   const hasDataRef = useRef(false);
+  const inFlightRef = useRef(false);
+  const serviceUnavailableRef = useRef(aiConfigured === false);
+  const lastLoadedSignalRef = useRef<string | undefined>(undefined);
 
   const loadRecommendation = useCallback(async (forceRefresh = false) => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+
     if (forceRefresh) {
+      serviceUnavailableRef.current = false;
       setRefreshing(true);
     } else if (!hasDataRef.current) {
       setLoading(true);
@@ -73,13 +88,21 @@ export const StudyCompanionWidget: React.FC<StudyCompanionWidgetProps> = ({
         ? '/api/dashboard/study-companion?refresh=1'
         : '/api/dashboard/study-companion';
       const res = await apiFetch(endpoint);
-      const { data: json, errorMessage } = await parseApiJson<StudyCompanionResponse>(
+      const { data: json, errorMessage, code } = await parseApiJson<StudyCompanionResponse>(
         res,
         'Unable to generate Study Companion recommendation.'
       );
       if (errorMessage || !json) {
+        if (
+          res.status === 503 ||
+          code === 'AI_SERVICE_UNAVAILABLE' ||
+          code === 'SERVICE_UNAVAILABLE'
+        ) {
+          serviceUnavailableRef.current = true;
+        }
         throw new Error(errorMessage || 'Unable to generate Study Companion recommendation.');
       }
+      serviceUnavailableRef.current = false;
       hasDataRef.current = true;
       setData(json);
     } catch (err) {
@@ -87,23 +110,55 @@ export const StudyCompanionWidget: React.FC<StudyCompanionWidgetProps> = ({
         err instanceof Error ? err.message : 'Unable to reach Study Companion right now.'
       );
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
       setRefreshing(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadRecommendation(false);
-  }, [refreshSignal, loadRecommendation]);
+    if (waitingForConfig) {
+      return;
+    }
+
+    if (aiConfigured === false) {
+      serviceUnavailableRef.current = true;
+      setLoading(false);
+      setError(
+        'AI Study Companion is currently unavailable. Please check your Gemini API key in Settings > Secrets.'
+      );
+      return;
+    }
+
+    // Load once when config is ready (or standalone); only re-fetch on subsequent refreshSignal changes if we previously succeeded
+    if (lastLoadedSignalRef.current === undefined) {
+      lastLoadedSignalRef.current = refreshSignal ?? '';
+      void loadRecommendation(false);
+      return;
+    }
+    if (
+      refreshSignal &&
+      refreshSignal !== lastLoadedSignalRef.current &&
+      !serviceUnavailableRef.current &&
+      hasDataRef.current
+    ) {
+      lastLoadedSignalRef.current = refreshSignal;
+      void loadRecommendation(false);
+    }
+  }, [refreshSignal, aiConfigured, waitingForConfig, loadRecommendation]);
 
   useEffect(() => {
     const unsubscribe = subscribeStudyProgressUpdated((detail) => {
-      if (detail.source === 'exercise' || detail.source === 'mock_exam') {
+      if (
+        (detail.source === 'exercise' || detail.source === 'mock_exam') &&
+        !serviceUnavailableRef.current &&
+        aiConfigured !== false
+      ) {
         void loadRecommendation(false);
       }
     });
     return unsubscribe;
-  }, [loadRecommendation]);
+  }, [aiConfigured, loadRecommendation]);
 
   const rec = data?.recommendation;
   const telemetry = data?.telemetrySummary;
@@ -154,9 +209,9 @@ export const StudyCompanionWidget: React.FC<StudyCompanionWidgetProps> = ({
           role="alert"
           className="rounded-xl bg-error-container/60 text-on-error-container p-4 flex items-center justify-between gap-3 text-xs"
         >
-          <div className="flex items-center gap-2 min-w-0">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span className="truncate">{error}</span>
+          <div className="flex items-start gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span className="leading-relaxed">{error}</span>
           </div>
           <button
             type="button"

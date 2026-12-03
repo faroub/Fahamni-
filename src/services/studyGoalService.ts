@@ -38,8 +38,24 @@ import {
   resolveEffectiveDailyGoalForDate,
   scheduleDailyGoalChangeInTx,
 } from './learningAnalyticsService.ts';
+import {
+  computeOpaqueRecipientTag,
+  createStudyGoalSseHub,
+  DAILY_GOAL_NOTIFY_CHANNEL,
+  type PgListenClientLike,
+  StudyGoalSseHub,
+  type StudyGoalSseHubOptions,
+} from './studyGoalPubSub.ts';
 
-export { MAX_TASK_CREDITED_MINUTES };
+export {
+  computeOpaqueRecipientTag,
+  createStudyGoalSseHub,
+  DAILY_GOAL_NOTIFY_CHANNEL,
+  MAX_TASK_CREDITED_MINUTES,
+  StudyGoalSseHub,
+  type PgListenClientLike,
+  type StudyGoalSseHubOptions,
+};
 
 export type StudyGoalActivityType = 'EXERCISE' | 'STUDY_SESSION' | 'MOCK_EXAM' | 'LESSON';
 
@@ -69,11 +85,10 @@ export interface PersistStudyGoalProgressResult {
 
 const STUDY_SESSION_PREFIX = 'STUDY_SESSION:';
 const DAILY_GOAL_NOTIFICATION_TITLE = 'Objectif d’étude quotidien atteint';
-const MAX_STREAMS_PER_USER = 10;
 export const MAX_MANUAL_STUDY_MINUTES_PER_DAY = 720; // 12h/day unified ceiling across manual logs & daily tasks
 export const MAX_DAILY_TASKS_PER_USER_PER_DAY = 12;
 
-const dailyGoalStreams = new Map<string, Set<Response>>();
+const defaultStudyGoalSseHub = createStudyGoalSseHub();
 
 function normalizeGoalIdempotencyKey(raw?: string | null): string | null {
   if (!raw || typeof raw !== 'string') return null;
@@ -213,88 +228,31 @@ async function readCurrentMilestoneStreakInTx(
   return chainEndingYesterday;
 }
 
+export function startStudyGoalCrossReplicaListener(): Promise<boolean> {
+  return defaultStudyGoalSseHub.startListener();
+}
+
 export function registerDailyGoalStream(uid: string, res: Response): () => void {
-  let listeners = dailyGoalStreams.get(uid);
-  if (!listeners) {
-    listeners = new Set();
-    dailyGoalStreams.set(uid, listeners);
-  }
-
-  if (listeners.size >= MAX_STREAMS_PER_USER) {
-    const oldest = listeners.values().next().value;
-    if (oldest) {
-      listeners.delete(oldest);
-      oldest.end();
-    }
-  }
-
-  listeners.add(res);
-
-  return () => {
-    const set = dailyGoalStreams.get(uid);
-    if (!set) return;
-    set.delete(res);
-    if (set.size === 0) {
-      dailyGoalStreams.delete(uid);
-    }
-  };
+  return defaultStudyGoalSseHub.registerStream(uid, res);
 }
 
 export async function broadcastDailyGoalUpdate(
   uid: string,
   snapshotOverride?: DailyStudyGoalSnapshot
 ): Promise<DailyStudyGoalSnapshot> {
-  const snapshot = snapshotOverride ?? (await getDailyStudyGoalSnapshot(uid));
-  const listeners = dailyGoalStreams.get(uid);
-  if (!listeners || listeners.size === 0) {
-    return snapshot;
-  }
-
-  const payload = `event: daily-goal\ndata: ${JSON.stringify(snapshot)}\n\n`;
-  for (const res of Array.from(listeners)) {
-    if (res.writableEnded || res.destroyed) {
-      listeners.delete(res);
-      continue;
-    }
-    try {
-      res.write(payload);
-    } catch {
-      listeners.delete(res);
-    }
-  }
-
-  if (listeners.size === 0) {
-    dailyGoalStreams.delete(uid);
-  }
-
-  return snapshot;
+  return defaultStudyGoalSseHub.broadcastUpdate(uid, snapshotOverride);
 }
 
 export function getActiveDailyGoalStreamCount(): number {
-  let countVal = 0;
-  for (const listeners of dailyGoalStreams.values()) {
-    countVal += listeners.size;
-  }
-  return countVal;
+  return defaultStudyGoalSseHub.getActiveStreamCount();
 }
 
 export function closeAllDailyGoalStreams(): number {
-  let closed = 0;
-  for (const listeners of dailyGoalStreams.values()) {
-    for (const res of Array.from(listeners)) {
-      closed += 1;
-      try {
-        if (!res.writableEnded && !res.destroyed) {
-          res.end();
-        }
-      } catch {
-        // Ignore already closed SSE streams during shutdown
-      }
-    }
-    listeners.clear();
-  }
-  dailyGoalStreams.clear();
-  return closed;
+  return defaultStudyGoalSseHub.closeAllStreams();
+}
+
+export async function shutdownStudyGoalSseHub(): Promise<{ closedStreams: number }> {
+  return defaultStudyGoalSseHub.shutdown();
 }
 
 /**

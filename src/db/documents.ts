@@ -62,11 +62,53 @@ function trackInFlightUploadKeys(storageKey: string): () => void {
   };
 }
 
-function ensureStorageDir(): string {
-  if (!fs.existsSync(CONFIGURED_STORAGE_ROOT)) {
-    fs.mkdirSync(CONFIGURED_STORAGE_ROOT, { recursive: true, mode: 0o750 });
+function ensureStorageDir(rootPath: string = CONFIGURED_STORAGE_ROOT): string {
+  try {
+    if (!fs.existsSync(rootPath)) {
+      fs.mkdirSync(rootPath, { recursive: true, mode: 0o750 });
+    }
+    const realRoot = fs.realpathSync(rootPath);
+    const stat = fs.statSync(realRoot);
+    if (!stat.isDirectory()) {
+      throw new DocumentStorageError(
+        503,
+        'DOCUMENT_STORAGE_UNAVAILABLE',
+        'Configured document storage path is not a directory.'
+      );
+    }
+    return realRoot;
+  } catch (err) {
+    if (err instanceof DocumentStorageError) throw err;
+    throw new DocumentStorageError(
+      503,
+      'DOCUMENT_STORAGE_UNAVAILABLE',
+      'Document storage directory is unavailable.',
+      { cause: err }
+    );
   }
-  return fs.realpathSync(CONFIGURED_STORAGE_ROOT);
+}
+
+function resolveExistingStorageDir(rootPath: string = CONFIGURED_STORAGE_ROOT): string {
+  try {
+    const realRoot = fs.realpathSync(rootPath);
+    const stat = fs.statSync(realRoot);
+    if (!stat.isDirectory()) {
+      throw new DocumentStorageError(
+        503,
+        'DOCUMENT_STORAGE_UNAVAILABLE',
+        'Document storage directory is not a valid directory.'
+      );
+    }
+    return realRoot;
+  } catch (err) {
+    if (err instanceof DocumentStorageError) throw err;
+    throw new DocumentStorageError(
+      503,
+      'DOCUMENT_STORAGE_UNAVAILABLE',
+      'Document storage directory is missing or unavailable.',
+      { cause: err }
+    );
+  }
 }
 
 export function getDocumentStorageRoot(): string {
@@ -75,17 +117,33 @@ export function getDocumentStorageRoot(): string {
 
 /**
  * Verifies at server startup that the configured document storage directory exists,
- * is not a symlink itself (or resolves to a valid writable directory), and supports
- * atomic file create/unlink operations.
+ * resolves to a valid writable directory, and supports atomic file create/unlink operations.
+ * Never leaks raw OS filesystem paths in thrown error messages.
  */
-export async function verifyDocumentStorageWritable(): Promise<{ rootPath: string }> {
-  const realRoot = ensureStorageDir();
-  const stat = await fs.promises.stat(realRoot);
+export async function verifyDocumentStorageWritable(
+  options?: { storageRootOverride?: string; requirePreexistingDir?: boolean }
+): Promise<{ rootPath: string }> {
+  const targetRoot = options?.storageRootOverride ?? CONFIGURED_STORAGE_ROOT;
+  const realRoot = options?.requirePreexistingDir
+    ? resolveExistingStorageDir(targetRoot)
+    : ensureStorageDir(targetRoot);
+
+  let stat: fs.Stats;
+  try {
+    stat = await fs.promises.stat(realRoot);
+  } catch (err) {
+    throw new DocumentStorageError(
+      503,
+      'DOCUMENT_STORAGE_UNAVAILABLE',
+      'Configured document storage directory is not accessible.',
+      { cause: err }
+    );
+  }
   if (!stat.isDirectory()) {
     throw new DocumentStorageError(
-      500,
-      'STORAGE_ROOT_INVALID',
-      'Configured DOCUMENT_STORAGE_ROOT is not a directory.'
+      503,
+      'DOCUMENT_STORAGE_UNAVAILABLE',
+      'Configured document storage path is not a directory.'
     );
   }
   const probePath = path.join(realRoot, `.startup-probe-${crypto.randomUUID()}.tmp`);
@@ -94,9 +152,9 @@ export async function verifyDocumentStorageWritable(): Promise<{ rootPath: strin
     await fh.close();
   } catch (err) {
     throw new DocumentStorageError(
-      500,
+      503,
       'STORAGE_ROOT_NOT_WRITABLE',
-      'Configured DOCUMENT_STORAGE_ROOT is not writable.',
+      'Configured document storage directory is not writable.',
       { cause: err }
     );
   } finally {
@@ -153,9 +211,10 @@ function resolveConfinedStagingPath(stagingKey: string): string {
 
 async function assertConfinedExistingFile(
   filePath: string,
-  expectedSizeBytes?: number
+  expectedSizeBytes?: number,
+  rootPathOverride?: string
 ): Promise<{ realPath: string; sizeBytes: number }> {
-  const realRoot = ensureStorageDir();
+  const realRoot = resolveExistingStorageDir(rootPathOverride);
   let lstat: fs.Stats;
   try {
     lstat = await fs.promises.lstat(filePath);
@@ -163,7 +222,12 @@ async function assertConfinedExistingFile(
     if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
       throw new DocumentStorageError(404, 'DOCUMENT_FILE_MISSING', 'Document file not found.');
     }
-    throw err;
+    throw new DocumentStorageError(
+      503,
+      'DOCUMENT_STORAGE_UNAVAILABLE',
+      'Unable to access stored document file.',
+      { cause: err }
+    );
   }
 
   if (lstat.isSymbolicLink() || !lstat.isFile()) {
@@ -466,12 +530,31 @@ async function writeAndVerifyStagingFile(stagingPath: string, buffer: Buffer): P
   }
 }
 
+async function syncDirectoryBestEffort(dirPath: string): Promise<void> {
+  let dirHandle: fs.promises.FileHandle | null = null;
+  try {
+    dirHandle = await fs.promises.open(dirPath, 'r');
+    await dirHandle.sync();
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    // Some POSIX/virtual filesystems do not support fsync on directory FDs
+    if (code !== 'EINVAL' && code !== 'EBADF' && code !== 'EPERM' && code !== 'EISDIR' && code !== 'ENOTSUP') {
+      throw err;
+    }
+  } finally {
+    if (dirHandle) {
+      await dirHandle.close().catch(() => {});
+    }
+  }
+}
+
 async function promoteAndVerifyStagedFile(
   stagingPath: string,
   finalPath: string,
   expectedSizeBytes: number
 ): Promise<void> {
   await fs.promises.rename(stagingPath, finalPath);
+  await syncDirectoryBestEffort(path.dirname(finalPath));
   const st = await fs.promises.lstat(finalPath);
   if (st.isSymbolicLink() || !st.isFile() || st.size !== expectedSizeBytes) {
     throw new DocumentStorageError(
@@ -1358,6 +1441,9 @@ export async function reconcileOrphanedDocumentFiles(options?: {
   actorUid?: string;
   signal?: AbortSignal;
   beforeEntryStep?: () => Promise<void> | void;
+  storageRootOverride?: string;
+  queryKnownKeys?: () => Promise<string[]>;
+  verifyKeyInDb?: (storageKey: string) => Promise<boolean>;
 }): Promise<{
   removedTempFiles: string[];
   removedOrphanPdfFiles: string[];
@@ -1369,14 +1455,29 @@ export async function reconcileOrphanedDocumentFiles(options?: {
       ? options.signal.reason
       : new Error('Document orphan reconciliation aborted.');
   }
-  const realRoot = ensureStorageDir();
+  const realRoot = resolveExistingStorageDir(options?.storageRootOverride);
   const gracePeriodMs = Math.max(0, options?.gracePeriodMs ?? 5 * 60 * 1000);
   const cutoffMs = Date.now() - gracePeriodMs;
 
-  const dbRows = await db.select({ storageKey: documents.storageKey }).from(documents);
-  const knownKeys = new Set(dbRows.map((r) => r.storageKey));
+  // Fail closed: if PostgreSQL cannot be queried, abort BEFORE reading/mutating any disk files
+  const knownKeyList = options?.queryKnownKeys
+    ? await options.queryKnownKeys()
+    : (await db.select({ storageKey: documents.storageKey }).from(documents)).map(
+        (r) => r.storageKey
+      );
+  const knownKeys = new Set(knownKeyList);
 
-  const entries = await fs.promises.readdir(realRoot);
+  let entries: string[];
+  try {
+    entries = await fs.promises.readdir(realRoot);
+  } catch (err) {
+    throw new DocumentStorageError(
+      503,
+      'DOCUMENT_STORAGE_UNAVAILABLE',
+      'Unable to list document storage directory during reconciliation.',
+      { cause: err }
+    );
+  }
   const diskPdfKeys = new Set<string>();
   const removedTempFiles: string[] = [];
   const removedOrphanPdfFiles: string[] = [];
@@ -1448,14 +1549,21 @@ export async function reconcileOrphanedDocumentFiles(options?: {
     }
 
     if (!knownKeys.has(name) && pastGracePeriod) {
-      // Re-verify against PostgreSQL right before unlink to protect concurrent uploads committed
-      // after the initial snapshot (including across replicas on a shared POSIX volume)
-      const [concurrentRow] = await db
-        .select({ id: documents.id })
-        .from(documents)
-        .where(eq(documents.storageKey, name))
-        .limit(1);
-      if (concurrentRow || inFlightStorageKeys.has(name)) {
+      // Fail closed: re-verify against PostgreSQL right before unlink to protect concurrent uploads
+      // committed after the initial snapshot (including across replicas on a shared POSIX volume).
+      // Any DB error aborts before unlinking the candidate file.
+      const existsInDb = options?.verifyKeyInDb
+        ? await options.verifyKeyInDb(name)
+        : Boolean(
+            (
+              await db
+                .select({ id: documents.id })
+                .from(documents)
+                .where(eq(documents.storageKey, name))
+                .limit(1)
+            )[0]
+          );
+      if (existsInDb || inFlightStorageKeys.has(name)) {
         knownKeys.add(name);
         diskPdfKeys.add(name);
         continue;

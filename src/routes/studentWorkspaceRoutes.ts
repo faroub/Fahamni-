@@ -69,6 +69,7 @@ import {
   createRequestAbortSignal,
   extractAiIdempotencyKey,
   handleAiRouteError,
+  isGeminiApiKeyConfigured,
   type RouteDependencies,
   setAiRateLimitHeaders,
 } from './aiRouteHelpers.ts';
@@ -104,7 +105,10 @@ export function registerStudentDashboardAndExamRoutes(
   app.get('/api/dashboard', requireAuth, async (req: AuthRequest, res) => {
     try {
       const data = await getStudentDashboardData(req.account!);
-      return res.json(data);
+      return res.json({
+        ...data,
+        aiConfigured: Boolean(aiClientOption) || isGeminiApiKeyConfigured(),
+      });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to load dashboard data.';
       return res.status(500).json({ error: message });

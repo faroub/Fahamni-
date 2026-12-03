@@ -592,11 +592,13 @@ async function main() {
         );
       }
 
-      // 2. Least-privilege permissions, credential non-persistence, and deterministic lockfile install
+      // 2. Least-privilege permissions, credential non-persistence, migration idempotency, and deterministic lockfile install
       assert(/permissions:\s*\n\s*contents:\s*read/m.test(ciContent));
       assert(ciContent.includes('persist-credentials: false'));
       assert(ciContent.includes('bun install --frozen-lockfile'));
       assert(ciContent.includes('npm run audit:deps'));
+      assert(ciContent.includes('npm run db:migrate'));
+      assert(ciContent.includes('release-authorization.json'));
       assert(!ciContent.includes('pull_request_target'));
 
       // 3. Dependabot configuration exists and covers both npm and github-actions
@@ -610,7 +612,7 @@ async function main() {
       const lockCheck = verifyLockfileIntegrity(process.cwd());
       assert.equal(lockCheck.ok, true, lockCheck.errors.join('; '));
 
-      // 5. Dependency audit policy gate rejects critical, unapproved high, and expired exceptions
+      // 5. Dependency audit policy gate rejects critical, unapproved high, unapproved moderate (when enabled), expired exceptions, and stale exceptions
       const criticalBlocked = evaluateDependencyAuditReport({
         'malicious-pkg': [
           {
@@ -639,6 +641,23 @@ async function main() {
       assert.equal(unapprovedHighBlocked.ok, false);
       assert.equal(unapprovedHighBlocked.blockedAdvisories[0]?.disposition, 'BLOCKED_UNAPPROVED');
 
+      const unapprovedModerateBlocked = evaluateDependencyAuditReport(
+        {
+          'unapproved-mod-pkg': [
+            {
+              id: 777777,
+              url: 'https://github.com/advisories/GHSA-7777-8888-9999',
+              title: 'Unapproved Moderate Advisory',
+              severity: 'moderate',
+              vulnerable_versions: '<1.0.0',
+            },
+          ],
+        },
+        { failOnUnapprovedModerate: true }
+      );
+      assert.equal(unapprovedModerateBlocked.ok, false);
+      assert.equal(unapprovedModerateBlocked.blockedAdvisories[0]?.disposition, 'BLOCKED_UNAPPROVED');
+
       const expiredExceptionBlocked = evaluateDependencyAuditReport(
         {
           '@grpc/grpc-js': [
@@ -662,16 +681,31 @@ async function main() {
         'BLOCKED_EXPIRED_EXCEPTION'
       );
 
-      // 6. Live repository dependency audit passes against valid non-expired documented exceptions
+      // Every configured exception must have full metadata (riskAssessment, justification, owner, reviewByDate)
+      for (const ex of DOCUMENTED_AUDIT_EXCEPTIONS) {
+        assert(ex.riskAssessment.trim().length >= 20, `Exception ${ex.ghsaId} missing riskAssessment`);
+        assert(ex.justification.trim().length >= 20, `Exception ${ex.ghsaId} missing justification`);
+        assert(ex.owner.trim().length > 0, `Exception ${ex.ghsaId} missing owner`);
+        assert(/^\d{4}-\d{2}-\d{2}$/.test(ex.reviewByDate), `Exception ${ex.ghsaId} invalid reviewByDate`);
+      }
+
+      // 6. Live repository dependency audit passes with zero unapproved high/moderate and ZERO stale exceptions
       const liveAuditJson = runLiveBunAuditJson(process.cwd());
       const liveEvaluation = evaluateDependencyAuditReport(liveAuditJson, {
         exceptions: DOCUMENTED_AUDIT_EXCEPTIONS,
-        now: new Date('2026-11-30T12:00:00.000Z'),
+        now: new Date('2026-12-03T12:00:00.000Z'),
+        failOnUnapprovedModerate: true,
+        failOnStaleExceptions: true,
       });
       assert.equal(
         liveEvaluation.ok,
         true,
-        `Unexpected blocked advisories: ${JSON.stringify(liveEvaluation.blockedAdvisories)}`
+        `Unexpected blocked/stale advisories: blocked=${JSON.stringify(liveEvaluation.blockedAdvisories)}, stale=${JSON.stringify(liveEvaluation.staleExceptions)}`
+      );
+      assert.equal(
+        liveEvaluation.staleExceptions.length,
+        0,
+        `Stale exceptions must be removed: ${JSON.stringify(liveEvaluation.staleExceptions)}`
       );
     });
 

@@ -38,11 +38,27 @@ export interface RouteDependencies {
   aiClientOption?: GeminiModelsClient;
 }
 
+const PLACEHOLDER_API_KEYS = new Set([
+  'my_gemini_api_key',
+  'your_api_key_here',
+  'changeme',
+  'replace_me',
+  'placeholder',
+]);
+
+export function isGeminiApiKeyConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
+  const apiKey = env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return false;
+  if (PLACEHOLDER_API_KEYS.has(apiKey.toLowerCase())) return false;
+  if (/^<[^>]+>$/.test(apiKey)) return false;
+  return true;
+}
+
 export function getAiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
+  if (!isGeminiApiKeyConfigured()) {
     throw new Error('GEMINI_API_KEY is not configured in the server environment.');
   }
+  const apiKey = process.env.GEMINI_API_KEY!.trim();
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
@@ -217,14 +233,18 @@ export function handleAiRouteError(
     const safeInternalLog = redactSensitiveErrorText(
       err instanceof Error ? err.message : String(err ?? 'Unknown AI error')
     );
-    console.error(`[AI Route Error] ${endpoint}:`, safeInternalLog);
-    void recordAiSecurityEvent({
-      actorUid: uid,
-      action: 'AI_PROVIDER_ERROR',
-      endpoint,
-      ip,
-      reason: safeInternalLog.slice(0, 200),
-    });
+    if (safeInternalLog.toLowerCase().includes('gemini_api_key')) {
+      logger.warn('ai_service_not_configured', { endpoint, uid });
+    } else {
+      logger.error('ai_route_provider_error', { endpoint, uid, reason: safeInternalLog });
+      void recordAiSecurityEvent({
+        actorUid: uid,
+        action: 'AI_PROVIDER_ERROR',
+        endpoint,
+        ip,
+        reason: safeInternalLog.slice(0, 200),
+      });
+    }
   }
 
   if (res.headersSent || res.writableEnded || res.destroyed) {

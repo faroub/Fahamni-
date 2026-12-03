@@ -1600,6 +1600,173 @@ async function main() {
       return 'Cloud URL normalization, DNS/redirect SSRF blocking, CSV/JSON dry-run, pipeline import, SHA-256 dedup & exploit-PDF rejection verified';
     });
 
+    // 11. Crash-scenario & failure-injection tests (Prompt 3)
+    await runTest('11. Crash recovery: post-rename DB rollback, SIGKILL orphan cleanup, DB fail-closed reconcile & unmounted storage safety', async () => {
+      const storageRoot = getDocumentStorageRoot();
+      const beforeFiles = new Set(fs.readdirSync(storageRoot));
+
+      // 11a. Failure AFTER atomic rename() BEFORE DB commit rolls back both DB row and promoted .pdf
+      const failIdempotencyKey = `post-rename-fail-${crypto.randomUUID().slice(0, 8)}`;
+      await assert.rejects(
+        saveValidatedPdfDocument(
+          {
+            fileBase64: makeValidPdfBase64('Post-rename crash rollback test'),
+            originalFilename: 'post-rename-fail.pdf',
+            uploadedByUid: admin.account.uid,
+            visibility: 'AUTHENTICATED',
+            idempotencyKey: failIdempotencyKey,
+          },
+          {
+            beforeCommitHook: async () => {
+              throw new Error('SIMULATED_DB_COMMIT_FAILURE_AFTER_RENAME');
+            },
+          }
+        ),
+        (err: unknown) => err instanceof DocumentStorageError && err.code === 'STORAGE_PERSIST_FAILED'
+      );
+
+      const [rolledBackRow] = await db
+        .select()
+        .from(documents)
+        .where(eq(documents.idempotencyKey, failIdempotencyKey));
+      assert.equal(rolledBackRow, undefined, 'DB row must roll back cleanly on post-rename commit failure');
+
+      const afterRollbackFiles = new Set(fs.readdirSync(storageRoot));
+      const leakedAfterRollback = [...afterRollbackFiles].filter((f) => !beforeFiles.has(f));
+      assert.equal(
+        leakedAfterRollback.length,
+        0,
+        `Promoted file must be immediately unlinked when DB commit fails (found: ${leakedAfterRollback.join(', ')})`
+      );
+
+      // 11b. Simulated hard crash (SIGKILL) leaving orphan .pdf & partial .pdf.tmp on disk
+      const validCommitted = await saveValidatedPdfDocument({
+        fileBase64: makeValidPdfBase64('Committed Survivor PDF'),
+        originalFilename: 'survivor-doc.pdf',
+        uploadedByUid: admin.account.uid,
+        visibility: 'AUTHENTICATED',
+      });
+      createdDocumentIds.push(validCommitted.id);
+      createdDiskPaths.push(path.join(storageRoot, validCommitted.storageKey));
+
+      const crashedOrphanPdf = `${crypto.randomUUID()}.pdf`;
+      const crashedPartialTmp = `${crypto.randomUUID()}.pdf.tmp`;
+      const orphanPdfPath = path.join(storageRoot, crashedOrphanPdf);
+      const partialTmpPath = path.join(storageRoot, crashedPartialTmp);
+      fs.writeFileSync(orphanPdfPath, makeValidPdfBuffer('SIGKILL Orphan PDF'));
+      fs.writeFileSync(partialTmpPath, '%PDF-1.4 partial crash');
+      createdDiskPaths.push(orphanPdfPath, partialTmpPath);
+
+      // Backdate mtime past grace window (10 min ago) to simulate stale crash artifacts
+      const tenMinAgo = new Date(Date.now() - 10 * 60 * 1000);
+      fs.utimesSync(orphanPdfPath, tenMinAgo, tenMinAgo);
+      fs.utimesSync(partialTmpPath, tenMinAgo, tenMinAgo);
+
+      // 11c. Database failure during reconciliation MUST fail closed and delete ZERO files
+      await assert.rejects(
+        reconcileOrphanedDocumentFiles({
+          gracePeriodMs: 60_000,
+          queryKnownKeys: async () => {
+            throw new Error('SIMULATED_PG_OUTAGE_INITIAL_SNAPSHOT');
+          },
+        }),
+        /SIMULATED_PG_OUTAGE_INITIAL_SNAPSHOT/
+      );
+      assert.equal(fs.existsSync(orphanPdfPath), true, 'Initial DB failure must not delete any disk files');
+      assert.equal(fs.existsSync(partialTmpPath), true, 'Initial DB failure must not delete temp files');
+      assert.equal(
+        fs.existsSync(path.join(storageRoot, validCommitted.storageKey)),
+        true,
+        'Committed file must remain intact on DB failure'
+      );
+
+      // Per-file DB re-verification failure must also fail closed BEFORE unlinking the candidate orphan
+      await assert.rejects(
+        reconcileOrphanedDocumentFiles({
+          gracePeriodMs: 60_000,
+          verifyKeyInDb: async () => {
+            throw new Error('SIMULATED_PG_OUTAGE_PER_FILE_VERIFY');
+          },
+        }),
+        /SIMULATED_PG_OUTAGE_PER_FILE_VERIFY/
+      );
+      assert.equal(
+        fs.existsSync(orphanPdfPath),
+        true,
+        'Per-file DB verification failure must fail closed and NOT unlink candidate PDF'
+      );
+      assert.equal(
+        fs.existsSync(path.join(storageRoot, validCommitted.storageKey)),
+        true,
+        'Committed file must remain untouched on mid-reconcile DB failure'
+      );
+
+      // Now run healthy reconciliation -> cleans SIGKILL orphans while preserving committed document
+      const healthyRec = await reconcileOrphanedDocumentFiles({ gracePeriodMs: 60_000 });
+      assert.ok(healthyRec.removedOrphanPdfFiles.includes(crashedOrphanPdf), 'Orphan PDF cleaned after grace window');
+      assert.equal(fs.existsSync(orphanPdfPath), false);
+      assert.equal(fs.existsSync(partialTmpPath), false);
+      assert.equal(
+        fs.existsSync(path.join(storageRoot, validCommitted.storageKey)),
+        true,
+        'Valid committed PDF must survive reconciliation'
+      );
+
+      // 11d. Missing / unmounted storage directory produces safe observable 503 error without leaking OS paths
+      const unmountedSentinelPath = path.join(
+        os.tmpdir(),
+        `fahamni-secret-unmounted-mountpoint-${crypto.randomUUID()}`
+      );
+      await assert.rejects(
+        verifyDocumentStorageWritable({
+          storageRootOverride: unmountedSentinelPath,
+          requirePreexistingDir: true,
+        }),
+        (err: unknown) => {
+          assert.ok(err instanceof DocumentStorageError);
+          assert.equal(err.statusCode, 503);
+          assert.equal(err.code, 'DOCUMENT_STORAGE_UNAVAILABLE');
+          assert.equal(
+            err.message.includes(unmountedSentinelPath),
+            false,
+            'Error message must NOT leak raw OS mount path'
+          );
+          return true;
+        }
+      );
+
+      await assert.rejects(
+        reconcileOrphanedDocumentFiles({
+          storageRootOverride: unmountedSentinelPath,
+          gracePeriodMs: 0,
+        }),
+        (err: unknown) => {
+          assert.ok(err instanceof DocumentStorageError);
+          assert.equal(err.statusCode, 503);
+          assert.equal(err.code, 'DOCUMENT_STORAGE_UNAVAILABLE');
+          assert.equal(
+            err.message.includes(unmountedSentinelPath),
+            false,
+            'Reconciliation error must NOT leak raw OS path or silently create unmounted dir'
+          );
+          return true;
+        }
+      );
+      assert.equal(
+        fs.existsSync(unmountedSentinelPath),
+        false,
+        'Reconciliation must NOT silently mkdir a missing/unmounted storage root'
+      );
+
+      // 11e. Persistence across replica/container restart: committed doc remains readable & SHA-256 verified
+      const streamAfterRestart = await getDocumentStreamForUser(validCommitted.id, studentA.account);
+      assert.ok(streamAfterRestart, 'Committed document must remain readable from persistent storage');
+      assert.equal(streamAfterRestart.doc.sha256Checksum, validCommitted.sha256Checksum);
+      streamAfterRestart.createReadStream().destroy();
+
+      return 'Post-rename DB rollback, SIGKILL orphan cleanup, fail-closed DB reconcile, unmounted-root 503 safety (zero path leaks), and restart persistence verified';
+    });
+
     console.log(`\nALL ${results.length}/${results.length} DOCUMENT STORAGE SECURITY TESTS PASSED.`);
   } finally {
     if (harness) {

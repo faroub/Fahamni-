@@ -65,8 +65,9 @@ import {
   waitForActiveSchedulerJobs,
 } from './src/services/schedulerService.ts';
 import {
-  closeAllDailyGoalStreams,
   getActiveDailyGoalStreamCount,
+  shutdownStudyGoalSseHub,
+  startStudyGoalCrossReplicaListener,
 } from './src/services/studyGoalService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -228,9 +229,32 @@ export async function createApp(options: CreateAppOptions = {}): Promise<{
       });
     });
 
+    const disableHmr = process.env.DISABLE_HMR === 'true';
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ...(disableHmr ? { hmr: false, ws: false } : {}),
+      },
+      ...(disableHmr
+        ? {
+            plugins: [
+              {
+                name: 'fahamni-disable-vite-client-ws',
+                apply: 'serve',
+                transform(code: string, id: string) {
+                  if (id.includes('vite/dist/client/client.mjs')) {
+                    return code.replace(
+                      'transport.connect(createHMRHandler(handleMessage));',
+                      '/* Vite HMR WebSocket disabled via DISABLE_HMR=true */'
+                    );
+                  }
+                  return null;
+                },
+              },
+            ],
+          }
+        : {}),
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -390,6 +414,10 @@ async function startServer() {
       instanceId: SCHEDULER_INSTANCE_ID,
     });
 
+    if (runtimeConfig.sqlConfigured) {
+      void startStudyGoalCrossReplicaListener();
+    }
+
     if (runtimeConfig.schedulerEnabled && runtimeConfig.sqlConfigured) {
       void runDistributedMaintenanceJobs();
       void runDocumentReconciliationJob();
@@ -441,7 +469,7 @@ async function startServer() {
       }
       const abortedSchedulerJobs = abortAllActiveSchedulerJobs(`signal:${signal}`);
 
-      const closedSseStreams = closeAllDailyGoalStreams();
+      const { closedStreams: closedSseStreams } = await shutdownStudyGoalSseHub();
 
       // Stop accepting new connections and wait for active in-flight HTTP/AI requests to drain
       const httpClosePromise = new Promise<void>((resolve) => {

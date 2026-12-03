@@ -45,6 +45,9 @@ import {
   getGlobalLearningStreaksLeaderboard,
   getWeeklyTopStudentsLeaderboard,
 } from '../src/db/leaderboard.ts';
+import { EventEmitter } from 'node:events';
+import http from 'node:http';
+import express from 'express';
 import {
   createDailyStudyTask,
   deleteDailyStudyTask,
@@ -56,6 +59,13 @@ import {
   toggleDailyStudyTask,
   updateDailyStudyTask,
 } from '../src/services/studyGoalService.ts';
+import {
+  computeOpaqueRecipientTag,
+  createStudyGoalSseHub,
+  type PgListenClientLike,
+} from '../src/services/studyGoalPubSub.ts';
+import { requireAuth } from '../src/middleware/auth.ts';
+import { registerStudentDashboardAndExamRoutes } from '../src/routes/studentWorkspaceRoutes.ts';
 import { AssessmentError } from '../src/services/gradingValidation.ts';
 import {
   ANALYTICS_METRIC_FORMULAS,
@@ -1752,6 +1762,305 @@ async function main() {
         assert.equal(concMilestones.length, 0);
 
         return 'Next-UTC-day goal activation, exact UTC midnight boundary, post-milestone change preservation, concurrent update safety, and historical milestone integrity verified';
+      }
+    );
+
+    // -------------------------------------------------------------------------
+    // TEST 10: Cross-Replica Study-Goal SSE via PostgreSQL LISTEN/NOTIFY
+    // Covers: 2 live PG instances, opaque non-PII payload, DB authoritative fetch,
+    // disconnect/reconnect recovery, duplicate dedup, missed-event reconciliation,
+    // unauthorized stream rejection, cross-user isolation, graceful shutdown,
+    // and concurrent write coalescing.
+    // -------------------------------------------------------------------------
+    await runTest(
+      '10. Cross-Replica Study-Goal SSE (PostgreSQL LISTEN/NOTIFY, reconnect, dedup, auth isolation & shutdown)',
+      async () => {
+        const studentA = await createEphemeralStudent('sse-replica-a', { dailyGoalMinutes: 60 });
+        const studentB = await createEphemeralStudent('sse-replica-b', { dailyGoalMinutes: 60 });
+
+        type CapturedEvent = { id: string | null; data: any };
+        const createMockSseResponse = () => {
+          const chunks: string[] = [];
+          const events: CapturedEvent[] = [];
+          const mockRes: any = {
+            writableEnded: false,
+            destroyed: false,
+            write(chunk: string) {
+              if (this.writableEnded || this.destroyed) {
+                throw new Error('Write after end');
+              }
+              chunks.push(chunk);
+              let id: string | null = null;
+              let dataStr: string | null = null;
+              for (const line of chunk.split('\n')) {
+                if (line.startsWith('id: ')) id = line.slice(4).trim();
+                if (line.startsWith('data: ')) dataStr = line.slice(6).trim();
+              }
+              if (dataStr) {
+                events.push({ id, data: JSON.parse(dataStr) });
+              }
+              return true;
+            },
+            end() {
+              this.writableEnded = true;
+            },
+          };
+          return { mockRes, chunks, events };
+        };
+
+        const waitFor = async (predicate: () => boolean, timeoutMs = 4000, label = 'condition') => {
+          const deadline = Date.now() + timeoutMs;
+          while (Date.now() < deadline) {
+            if (predicate()) return;
+            await new Promise((r) => setTimeout(r, 25));
+          }
+          throw new Error(`Timed out waiting for ${label}`);
+        };
+
+        // 10a. Two independent server replicas over real PostgreSQL LISTEN/NOTIFY
+        const testChannel = `fahamni_sse_test_${crypto.randomBytes(4).toString('hex')}`;
+        const capturedNotifyPayloads: string[] = [];
+        const hubA = createStudyGoalSseHub({
+          instanceId: 'replica-a',
+          channel: testChannel,
+          publishNotify: async (ch, payload) => {
+            capturedNotifyPayloads.push(payload);
+            const { sql } = await import('drizzle-orm');
+            await db.execute(sql`SELECT pg_notify(${ch}, ${payload})`);
+          },
+        });
+        const hubB = createStudyGoalSseHub({
+          instanceId: 'replica-b',
+          channel: testChannel,
+        });
+
+        try {
+          const startedA = await hubA.startListener();
+          const startedB = await hubB.startListener();
+          assert.equal(startedA, true, 'Replica A LISTEN connection must connect');
+          assert.equal(startedB, true, 'Replica B LISTEN connection must connect');
+          assert.equal(hubA.isListenerConnected(), true);
+          assert.equal(hubB.isListenerConnected(), true);
+
+          // Student A connects to Replica B; Student B also connects to Replica B (cross-user isolation check)
+          const streamAOnB = createMockSseResponse();
+          const streamBOnB = createMockSseResponse();
+          hubB.registerStream(studentA.uid, streamAOnB.mockRes);
+          hubB.registerStream(studentB.uid, streamBOnB.mockRes);
+
+          // Write handled by Replica A -> persists to PostgreSQL, then hubA broadcasts via PG NOTIFY
+          await persistStudyGoalProgress({
+            uid: studentA.uid,
+            activityType: 'STUDY_SESSION',
+            durationMinutes: 25,
+            label: 'Cross-replica SSE live write',
+          });
+          await hubA.broadcastUpdate(studentA.uid);
+
+          // Verify Replica B receives authoritative snapshot from PostgreSQL
+          await waitFor(
+            () => streamAOnB.events.some((e) => e.data?.loggedMinutesToday >= 25),
+            4000,
+            'cross-replica SSE delivery to Student A on Replica B'
+          );
+          const deliveredA = streamAOnB.events[streamAOnB.events.length - 1];
+          assert.equal(deliveredA.data.loggedMinutesToday, 25);
+          assert.equal(deliveredA.data.dailyGoalMinutes, 60);
+
+          // Verify opaque NOTIFY payload contains NO raw UID and NO study details
+          assert.ok(capturedNotifyPayloads.length >= 1, 'Expected at least one NOTIFY payload');
+          const rawNotify = capturedNotifyPayloads[capturedNotifyPayloads.length - 1];
+          assert.equal(rawNotify.includes(studentA.uid), false, 'NOTIFY payload must NEVER contain raw UID');
+          assert.equal(rawNotify.includes('loggedMinutesToday'), false, 'NOTIFY payload must NEVER carry sensitive study data');
+          assert.equal(
+            rawNotify.includes(computeOpaqueRecipientTag(studentA.uid)),
+            true,
+            'NOTIFY payload must carry opaque SHA-256 recipientTag'
+          );
+
+          // Cross-user isolation: Student B stream on Replica B must receive ZERO events from Student A
+          assert.equal(
+            streamBOnB.events.length,
+            0,
+            'Student B must NEVER receive Student A study-goal SSE events'
+          );
+
+          // 10b. Duplicate event delivery deduplication
+          const beforeDupCount = streamAOnB.events.length;
+          const dupEventId = crypto.randomUUID();
+          const dupSignal = JSON.stringify({
+            v: 1,
+            eventId: dupEventId,
+            originInstanceId: 'replica-c',
+            recipientTag: computeOpaqueRecipientTag(studentA.uid),
+          });
+          const firstHandled = await hubB.handleIncomingSignalPayload(dupSignal);
+          const secondHandled = await hubB.handleIncomingSignalPayload(dupSignal);
+          assert.equal(firstHandled, true, 'First delivery of eventId must be handled');
+          assert.equal(secondHandled, false, 'Duplicate delivery of same eventId must be ignored');
+          assert.equal(streamAOnB.events.length, beforeDupCount + 1, 'Duplicate signal must emit only once');
+
+          // Self-origin echo must also be ignored
+          const selfEchoHandled = await hubB.handleIncomingSignalPayload(
+            JSON.stringify({
+              v: 1,
+              eventId: crypto.randomUUID(),
+              originInstanceId: 'replica-b',
+              recipientTag: computeOpaqueRecipientTag(studentA.uid),
+            })
+          );
+          assert.equal(selfEchoHandled, false, 'Self-origin NOTIFY echo must be ignored');
+
+          // 10c. Concurrent updates converge cleanly to latest authoritative PostgreSQL state
+          await Promise.all([
+            persistStudyGoalProgress({
+              uid: studentA.uid,
+              activityType: 'STUDY_SESSION',
+              durationMinutes: 10,
+              label: 'Concurrent update 1',
+            }),
+            persistStudyGoalProgress({
+              uid: studentA.uid,
+              activityType: 'STUDY_SESSION',
+              durationMinutes: 15,
+              label: 'Concurrent update 2',
+            }),
+          ]);
+          await Promise.all([
+            hubA.broadcastUpdate(studentA.uid),
+            hubA.broadcastUpdate(studentA.uid),
+            hubA.broadcastUpdate(studentA.uid),
+          ]);
+          await waitFor(
+            () => streamAOnB.events.some((e) => e.data?.loggedMinutesToday === 50),
+            4000,
+            'converged concurrent update snapshot (50m)'
+          );
+          const latestConc = streamAOnB.events[streamAOnB.events.length - 1];
+          assert.equal(latestConc.data.loggedMinutesToday, 50, 'Concurrent updates must converge to authoritative 50m');
+        } finally {
+          // 10d. Graceful shutdown closes streams, UNLISTENs, and releases PG client cleanly
+          const shutdownA = await hubA.shutdown();
+          const shutdownB = await hubB.shutdown();
+          assert.equal(shutdownA.closedStreams, 0);
+          assert.equal(shutdownB.closedStreams, 2, 'Shutdown must close all 2 active streams on Replica B');
+          assert.equal(hubA.isListenerConnected(), false);
+          assert.equal(hubB.isListenerConnected(), false);
+          assert.equal(hubB.getActiveStreamCount(), 0);
+          assert.equal(hubB.getActiveUserCount(), 0);
+        }
+
+        // 10e. Listener disconnection, missed-event outage, and automatic reconnect reconciliation
+        class FakeListenClient extends EventEmitter implements PgListenClientLike {
+          connected = false;
+          ended = false;
+          queries: string[] = [];
+          async connect() {
+            this.connected = true;
+          }
+          async query(text: string) {
+            this.queries.push(text);
+            return {};
+          }
+          async end() {
+            this.ended = true;
+            this.connected = false;
+          }
+        }
+
+        const createdClients: FakeListenClient[] = [];
+        let allowReconnect = false;
+        const hubReconnect = createStudyGoalSseHub({
+          instanceId: 'replica-reconnect',
+          channel: testChannel,
+          reconnectBaseMs: 25,
+          reconnectMaxMs: 50,
+          createListenClient: () => {
+            const c = new FakeListenClient();
+            const isReconnectAttempt = createdClients.length >= 1;
+            if (isReconnectAttempt) {
+              const origConnect = c.connect.bind(c);
+              c.connect = async () => {
+                if (!allowReconnect) {
+                  throw new Error('simulated PG still unreachable during outage');
+                }
+                return origConnect();
+              };
+            }
+            createdClients.push(c);
+            return c;
+          },
+        });
+
+        try {
+          const ok = await hubReconnect.startListener();
+          assert.equal(ok, true);
+          assert.equal(createdClients.length, 1);
+          assert.equal(createdClients[0].queries.some((q) => q.startsWith('LISTEN')), true);
+
+          const reconStream = createMockSseResponse();
+          hubReconnect.registerStream(studentA.uid, reconStream.mockRes);
+
+          // Simulate DB listener drop (network reset) while DB is unreachable for LISTEN
+          const firstClient = createdClients[0];
+          firstClient.emit('error', new Error('simulated PG connection reset'));
+          assert.equal(hubReconnect.isListenerConnected(), false, 'Listener must mark disconnected on error');
+          assert.equal(firstClient.ended, true, 'Disconnected PG client must be cleanly ended');
+          assert.equal(firstClient.listenerCount('notification'), 0, 'Disconnected client must detach notification listener');
+
+          // While listener is disconnected, commit a missed write directly to PostgreSQL (+10m -> 60m)
+          await persistStudyGoalProgress({
+            uid: studentA.uid,
+            activityType: 'STUDY_SESSION',
+            durationMinutes: 10,
+            label: 'Missed event during PG listener outage',
+          });
+
+          // Now restore PG listener connectivity so reconnect succeeds and reconciles missed state
+          allowReconnect = true;
+
+          // Wait for automatic reconnect + authoritative DB reconciliation
+          await waitFor(
+            () =>
+              hubReconnect.isListenerConnected() &&
+              createdClients.length >= 2 &&
+              reconStream.events.some((e) => e.data?.loggedMinutesToday === 60),
+            3000,
+            'automatic PG listener reconnect & missed-event recovery'
+          );
+          const recovered = reconStream.events[reconStream.events.length - 1];
+          assert.equal(recovered.data.loggedMinutesToday, 60, 'Missed update during outage must be recovered from DB');
+          assert.equal(recovered.data.goalReached, true);
+
+          const shutRes = await hubReconnect.shutdown();
+          assert.equal(shutRes.closedStreams, 1);
+          const lastClient = createdClients[createdClients.length - 1];
+          assert.equal(lastClient.queries.some((q) => q.startsWith('UNLISTEN')), true, 'Shutdown must send UNLISTEN');
+          assert.equal(lastClient.ended, true, 'Shutdown must close PG client');
+          assert.equal(lastClient.listenerCount('notification'), 0, 'Zero leaked notification listeners after shutdown');
+        } finally {
+          await hubReconnect.shutdown();
+        }
+
+        // 10f. Unauthorized subscription check on real Express SSE route (/api/dashboard/daily-goal/stream)
+        const testApp = express();
+        registerStudentDashboardAndExamRoutes(testApp, { requireAuth });
+        const srv = await new Promise<http.Server>((resolve) => {
+          const s = testApp.listen(0, '127.0.0.1', () => resolve(s));
+        });
+        try {
+          const addr = srv.address() as { port: number };
+          const unauthRes = await fetch(`http://127.0.0.1:${addr.port}/api/dashboard/daily-goal/stream`);
+          assert.equal(unauthRes.status, 401, 'Unauthenticated SSE subscription must be rejected with 401');
+          const bogusTokenRes = await fetch(`http://127.0.0.1:${addr.port}/api/dashboard/daily-goal/stream`, {
+            headers: { Authorization: 'Bearer forged-invalid-jwt' },
+          });
+          assert.equal(bogusTokenRes.status, 401, 'Forged Bearer token on SSE stream must be rejected with 401');
+        } finally {
+          await new Promise<void>((resolve) => srv.close(() => resolve()));
+        }
+
+        return 'Cross-replica PG LISTEN/NOTIFY delivery, opaque non-PII routing, disconnect/reconnect missed-event recovery, dedup, 401 auth boundary, cross-user isolation, concurrent coalescing, and clean shutdown verified';
       }
     );
 

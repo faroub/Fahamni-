@@ -1,5 +1,5 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { Pool } from 'pg';
+import { Client, Pool } from 'pg';
 import * as schema from './schema.ts';
 import { logger } from '../lib/logger.ts';
 
@@ -33,25 +33,42 @@ const configuredStatementTimeoutMs = parseBoundedInt(
   300_000
 );
 
+function buildPgConnectionConfig() {
+  const sqlHost = (process.env.SQL_HOST || '').trim();
+  const isUnixSocketHost = sqlHost.startsWith('/');
+  const rawSsl = (process.env.SQL_SSL || 'disable').trim().toLowerCase();
+  // Cloud SQL Auth Proxy Unix sockets encrypt traffic at the proxy layer and do not accept pg TLS.
+  const useSsl = !isUnixSocketHost && (rawSsl === 'require' || rawSsl === 'true');
+
+  return {
+    host: process.env.SQL_HOST,
+    user: process.env.SQL_USER,
+    password: process.env.SQL_PASSWORD,
+    database: process.env.SQL_DB_NAME,
+    connectionTimeoutMillis: configuredConnectionTimeoutMs,
+    ...(useSsl ? { ssl: { rejectUnauthorized: true } } : {}),
+  };
+}
+
+/**
+ * Creates a dedicated PostgreSQL client outside the query pool for long-lived
+ * LISTEN/NOTIFY subscriptions so listeners never exhaust pooled query slots.
+ */
+export function createDedicatedPgClient(): Client {
+  return new Client({
+    ...buildPgConnectionConfig(),
+    application_name: 'fahamni-sse-listener',
+  });
+}
+
 export const createPool = () => {
   if (!global._postgresPool) {
-    const sqlHost = (process.env.SQL_HOST || '').trim();
-    const isUnixSocketHost = sqlHost.startsWith('/');
-    const rawSsl = (process.env.SQL_SSL || 'disable').trim().toLowerCase();
-    // Cloud SQL Auth Proxy Unix sockets encrypt traffic at the proxy layer and do not accept pg TLS.
-    const useSsl = !isUnixSocketHost && (rawSsl === 'require' || rawSsl === 'true');
-
     global._postgresPool = new Pool({
-      host: process.env.SQL_HOST,
-      user: process.env.SQL_USER,
-      password: process.env.SQL_PASSWORD,
-      database: process.env.SQL_DB_NAME,
+      ...buildPgConnectionConfig(),
       max: configuredPoolMax,
-      connectionTimeoutMillis: configuredConnectionTimeoutMs,
       idleTimeoutMillis: configuredIdleTimeoutMs,
       statement_timeout: configuredStatementTimeoutMs,
       allowExitOnIdle: false,
-      ...(useSsl ? { ssl: { rejectUnauthorized: true } } : {}),
     });
 
     global._postgresPool.on('error', (err) => {
