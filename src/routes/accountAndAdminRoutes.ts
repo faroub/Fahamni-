@@ -47,6 +47,10 @@ import {
   enforceAdminBootstrapRateLimits,
   extractClientIp,
 } from '../services/aiSecurityService.ts';
+import {
+  ArchiveSyncError,
+  syncExamArchiveFromManifest,
+} from '../services/examArchiveSyncService.ts';
 import { broadcastDailyGoalUpdate } from '../services/studyGoalService.ts';
 import {
   handleAiRouteError,
@@ -64,6 +68,7 @@ import {
   adminCreateSubjectSchema,
   adminCreateUniversitySchema,
   adminPatchExamSchema,
+  adminSyncExamArchiveSchema,
   adminPdfUploadSchema,
   adminUserPatchSchema,
   detectPrivilegedProfileFields,
@@ -677,6 +682,43 @@ export function registerAdminAndDocumentRoutes(
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unable to update exam.';
         return res.status(500).json({ error: message });
+      }
+    }
+  );
+
+  app.post(
+    '/api/admin/exams/sync-manifest',
+    requireAuth,
+    requireAdmin,
+    requireSensitiveAdminAction('ADMIN_SYNC_EXAM_ARCHIVE'),
+    async (req: AuthRequest, res) => {
+      const parsed = adminSyncExamArchiveSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Invalid archive sync payload.',
+          code: 'INVALID_SYNC_PAYLOAD',
+        });
+      }
+
+      try {
+        const result = await syncExamArchiveFromManifest({
+          actorUid: req.account!.uid,
+          manifestUrl: parsed.data.manifestUrl,
+          manifestText: parsed.data.manifestText,
+          format: parsed.data.format,
+          dryRun: parsed.data.dryRun,
+        });
+        return res.status(200).json(result);
+      } catch (error) {
+        if (error instanceof ArchiveSyncError || error instanceof DocumentStorageError) {
+          return res.status(error.statusCode).json({
+            error: error.message,
+            code: error.code,
+          });
+        }
+        const message =
+          error instanceof Error ? error.message : 'Unable to synchronize exam archive.';
+        return res.status(500).json({ error: message, code: 'ARCHIVE_SYNC_FAILED' });
       }
     }
   );

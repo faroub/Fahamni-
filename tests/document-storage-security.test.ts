@@ -52,6 +52,14 @@ import {
   requireSensitiveAdminAction,
 } from '../src/middleware/auth.ts';
 import { getOrCreateUserAccount, HydratedUserAccount, recordAuditLog } from '../src/db/users.ts';
+import {
+  ArchiveSyncError,
+  isPrivateOrReservedIp,
+  normalizeAndValidateCloudUrl,
+  parseArchiveManifest,
+  safeFetchCloudBuffer,
+  syncExamArchiveFromManifest,
+} from '../src/services/examArchiveSyncService.ts';
 
 interface TestResult {
   name: string;
@@ -1305,6 +1313,291 @@ async function main() {
       );
 
       return 'Single-replica restriction, multi-replica local-disk block, shared_posix root check & invalid mode rejection verified';
+    });
+
+    // 10. Cloud Exam Archive Sync (GitHub / Google Drive / S3 / GCS) — SSRF, Manifest & Pipeline Integrity
+    await runTest('10. Cloud Exam Archive Sync enforces SSRF allowlist/DNS/redirect blocks, dry-run, SHA-256 dedup & PDF exploit rejection', async () => {
+      const storageRoot = getDocumentStorageRoot();
+
+      // 10a. URL normalization & host allowlist checks
+      const ghRaw = normalizeAndValidateCloudUrl(
+        'https://github.com/fahamni-org/bac-archive/blob/main/2025/math-sujet.pdf'
+      );
+      assert.equal(
+        ghRaw.toString(),
+        'https://raw.githubusercontent.com/fahamni-org/bac-archive/main/2025/math-sujet.pdf',
+        'GitHub /blob/ URL must normalize to raw.githubusercontent.com'
+      );
+
+      const gdriveDirect = normalizeAndValidateCloudUrl(
+        'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUv/view?usp=sharing'
+      );
+      assert.equal(
+        gdriveDirect.toString(),
+        'https://drive.google.com/uc?export=download&id=1AbCdEfGhIjKlMnOpQrStUv',
+        'Google Drive /file/d/<id>/view URL must normalize to uc?export=download'
+      );
+
+      // Custom host via EXAM_ARCHIVE_SYNC_ALLOWED_HOSTS
+      const customAllowed = normalizeAndValidateCloudUrl(
+        'https://cdn.my-school-archive.dz/bac/manifest.json',
+        { EXAM_ARCHIVE_SYNC_ALLOWED_HOSTS: 'cdn.my-school-archive.dz' }
+      );
+      assert.equal(customAllowed.hostname, 'cdn.my-school-archive.dz');
+
+      // Disallowed protocol, credentials, explicit ports, raw IPs & arbitrary hosts must fail closed
+      assert.throws(
+        () => normalizeAndValidateCloudUrl('http://raw.githubusercontent.com/a/b/main/x.pdf'),
+        (err: unknown) => err instanceof ArchiveSyncError && err.code === 'INSECURE_ARCHIVE_URL'
+      );
+      assert.throws(
+        () => normalizeAndValidateCloudUrl('https://user:pass@raw.githubusercontent.com/a/b/main/x.pdf'),
+        (err: unknown) => err instanceof ArchiveSyncError && err.code === 'INVALID_ARCHIVE_URL'
+      );
+      assert.throws(
+        () => normalizeAndValidateCloudUrl('https://raw.githubusercontent.com:8443/a/b/main/x.pdf'),
+        (err: unknown) => err instanceof ArchiveSyncError && err.code === 'INVALID_ARCHIVE_URL'
+      );
+      assert.throws(
+        () => normalizeAndValidateCloudUrl('https://169.254.169.254/latest/meta-data'),
+        (err: unknown) => err instanceof ArchiveSyncError && err.code === 'DISALLOWED_ARCHIVE_HOST'
+      );
+      assert.throws(
+        () => normalizeAndValidateCloudUrl('https://127.0.0.1/admin'),
+        (err: unknown) => err instanceof ArchiveSyncError && err.code === 'DISALLOWED_ARCHIVE_HOST'
+      );
+      assert.throws(
+        () => normalizeAndValidateCloudUrl('https://evil.example.com/manifest.json'),
+        (err: unknown) => err instanceof ArchiveSyncError && err.code === 'DISALLOWED_ARCHIVE_HOST'
+      );
+
+      // Private / reserved IP checks
+      assert.equal(isPrivateOrReservedIp('127.0.0.1'), true);
+      assert.equal(isPrivateOrReservedIp('10.2.3.4'), true);
+      assert.equal(isPrivateOrReservedIp('169.254.169.254'), true);
+      assert.equal(isPrivateOrReservedIp('172.16.0.9'), true);
+      assert.equal(isPrivateOrReservedIp('192.168.1.5'), true);
+      assert.equal(isPrivateOrReservedIp('::1'), true);
+      assert.equal(isPrivateOrReservedIp('::ffff:127.0.0.1'), true);
+      assert.equal(isPrivateOrReservedIp('fe80::1'), true);
+      assert.equal(isPrivateOrReservedIp('140.82.112.4'), false);
+
+      // 10b. DNS private-IP SSRF blocking (fetchImpl must NEVER be invoked)
+      let fetchInvokedOnPrivateIp = false;
+      for (const privateAddr of ['169.254.169.254', '10.0.0.1', '127.0.0.1', '::ffff:127.0.0.1']) {
+        await assert.rejects(
+          safeFetchCloudBuffer(
+            'https://raw.githubusercontent.com/fahamni/archive/main/manifest.json',
+            { maxBytes: 1024 * 1024, timeoutMs: 5000, accept: 'application/json' },
+            {
+              resolveDns: async () => [{ address: privateAddr }],
+              fetchImpl: async () => {
+                fetchInvokedOnPrivateIp = true;
+                return new Response('should never run', { status: 200 });
+              },
+            }
+          ),
+          (err: unknown) => err instanceof ArchiveSyncError && err.code === 'SSRF_PRIVATE_IP_BLOCKED'
+        );
+      }
+      assert.equal(fetchInvokedOnPrivateIp, false, 'fetchImpl must never be called when DNS resolves to private IP');
+
+      // 10c. Redirect SSRF blocking (302 from allowlisted host -> metadata IP or disallowed host)
+      await assert.rejects(
+        safeFetchCloudBuffer(
+          'https://raw.githubusercontent.com/fahamni/archive/main/redir.pdf',
+          { maxBytes: 1024 * 1024, timeoutMs: 5000, accept: 'application/pdf' },
+          {
+            resolveDns: async () => [{ address: '140.82.112.4' }],
+            fetchImpl: async () =>
+              new Response(null, {
+                status: 302,
+                headers: { location: 'http://169.254.169.254/latest/meta-data/iam' },
+              }),
+          }
+        ),
+        (err: unknown) => err instanceof ArchiveSyncError && err.code === 'INSECURE_ARCHIVE_URL'
+      );
+
+      await assert.rejects(
+        safeFetchCloudBuffer(
+          'https://raw.githubusercontent.com/fahamni/archive/main/redir2.pdf',
+          { maxBytes: 1024 * 1024, timeoutMs: 5000, accept: 'application/pdf' },
+          {
+            resolveDns: async () => [{ address: '140.82.112.4' }],
+            fetchImpl: async () =>
+              new Response(null, {
+                status: 302,
+                headers: { location: 'https://untrusted.attacker.invalid/secret.pdf' },
+              }),
+          }
+        ),
+        (err: unknown) => err instanceof ArchiveSyncError && err.code === 'DISALLOWED_ARCHIVE_HOST'
+      );
+
+      // 10d. CSV & JSON manifest parsing
+      const uniqueSuffix = crypto.randomBytes(4).toString('hex');
+      const okSlug = `sync-bac-math-${uniqueSuffix}`;
+      const badSlug = `sync-bac-malicious-${uniqueSuffix}`;
+
+      const csvSample = [
+        'slug,title,program,year,subject,branch,coeff,durationMinutes,examPdfUrl,solutionPdfUrl',
+        `${okSlug},"BAC 2025 Sync Test Math",BAC,2025,Mathématiques,Sciences Expérimentales,5,210,https://raw.githubusercontent.com/fahamni/archive/main/${okSlug}-sujet.pdf,https://raw.githubusercontent.com/fahamni/archive/main/${okSlug}-corrige.pdf`,
+      ].join('\n');
+      const parsedCsv = parseArchiveManifest(csvSample, 'csv');
+      assert.equal(parsedCsv.length, 1);
+      assert.equal(parsedCsv[0].slug, okSlug);
+      assert.equal(parsedCsv[0].year, 2025);
+
+      const validSujetPdf = makeValidPdfBuffer(`Cloud Archive Sync Sujet ${uniqueSuffix}`);
+      const validCorrigePdf = makeValidPdfBuffer(`Cloud Archive Sync Corrige ${uniqueSuffix}`);
+      const maliciousPdf = Buffer.from(
+        '%PDF-1.4\n1 0 obj\n<< /Type /Catalog /OpenAction << /S /JavaScript /JS (app.alert(1)) >> >>\nendobj\n%%EOF\n',
+        'utf8'
+      );
+
+      const jsonManifest = JSON.stringify({
+        exams: [
+          {
+            slug: okSlug,
+            title: `BAC 2025 Sync Math ${uniqueSuffix}`,
+            program: 'BAC',
+            year: 2025,
+            subject: 'Mathématiques',
+            branch: 'Sciences Expérimentales',
+            coeff: 5,
+            durationMinutes: 210,
+            examPdfUrl: `https://github.com/fahamni/archive/blob/main/${okSlug}-sujet.pdf`,
+            solutionPdfUrl: `https://raw.githubusercontent.com/fahamni/archive/main/${okSlug}-corrige.pdf`,
+          },
+          {
+            slug: badSlug,
+            title: `BAC 2025 Spoofed PDF ${uniqueSuffix}`,
+            program: 'BAC',
+            year: 2025,
+            subject: 'Mathématiques',
+            examPdfUrl: `https://raw.githubusercontent.com/fahamni/archive/main/${badSlug}-evil.pdf`,
+          },
+        ],
+      });
+
+      const mockDeps = {
+        resolveDns: async () => [{ address: '140.82.112.4' }],
+        fetchImpl: async (urlInput: string | URL | Request) => {
+          const urlStr = typeof urlInput === 'string' ? urlInput : urlInput.toString();
+          if (urlStr.endsWith(`${okSlug}-sujet.pdf`)) {
+            return new Response(new Uint8Array(validSujetPdf), {
+              status: 200,
+              headers: { 'content-type': 'application/pdf' },
+            });
+          }
+          if (urlStr.endsWith(`${okSlug}-corrige.pdf`)) {
+            return new Response(new Uint8Array(validCorrigePdf), {
+              status: 200,
+              headers: { 'content-type': 'application/pdf' },
+            });
+          }
+          if (urlStr.endsWith(`${badSlug}-evil.pdf`)) {
+            return new Response(new Uint8Array(maliciousPdf), {
+              status: 200,
+              headers: { 'content-type': 'application/pdf' },
+            });
+          }
+          return new Response('Not found', { status: 404 });
+        },
+      };
+
+      // 10e. Dry-run creates zero DB rows
+      const dryRunResult = await syncExamArchiveFromManifest(
+        {
+          manifestText: jsonManifest,
+          format: 'json',
+          dryRun: true,
+          actorUid: admin.account.uid,
+        },
+        mockDeps
+      );
+      assert.equal(dryRunResult.dryRun, true);
+      assert.equal(dryRunResult.totalEntries, 2);
+      assert.equal(dryRunResult.createdExams, 0);
+      assert.equal(dryRunResult.importedPdfs, 0);
+      const [dryCheck] = await db.select().from(exams).where(eq(exams.slug, okSlug));
+      assert.equal(dryCheck, undefined, 'Dry-run must not persist any exam rows');
+
+      // 10f. Real sync imports valid exam + 2 PDFs and rejects malicious PDF with 0 orphan exam rows
+      const firstRun = await syncExamArchiveFromManifest(
+        {
+          manifestText: jsonManifest,
+          format: 'json',
+          dryRun: false,
+          actorUid: admin.account.uid,
+        },
+        mockDeps
+      );
+
+      // Register cleanup immediately for any created DB rows/documents
+      const [syncedExam] = await db.select().from(exams).where(eq(exams.slug, okSlug));
+      assert.ok(syncedExam, 'Valid manifest exam must be created in PostgreSQL');
+      createdExamIds.push(syncedExam.id);
+      if (syncedExam.originalDocumentId) {
+        createdDocumentIds.push(syncedExam.originalDocumentId);
+        const [origDoc] = await db.select().from(documents).where(eq(documents.id, syncedExam.originalDocumentId));
+        if (origDoc) createdDiskPaths.push(path.join(storageRoot, origDoc.storageKey));
+      }
+      const [syncedSol] = await db
+        .select()
+        .from(examSolutions)
+        .where(and(eq(examSolutions.examId, syncedExam.id), eq(examSolutions.isOfficial, true)));
+      assert.ok(syncedSol?.solutionDocumentId, 'Official solution PDF must be linked');
+      createdDocumentIds.push(syncedSol.solutionDocumentId);
+      const [solDoc] = await db.select().from(documents).where(eq(documents.id, syncedSol.solutionDocumentId));
+      if (solDoc) createdDiskPaths.push(path.join(storageRoot, solDoc.storageKey));
+
+      assert.equal(firstRun.createdExams, 1);
+      assert.equal(firstRun.importedPdfs, 2);
+      assert.equal(firstRun.failedItems, 1);
+
+      const [badExamCheck] = await db.select().from(exams).where(eq(exams.slug, badSlug));
+      assert.equal(badExamCheck, undefined, 'Rejected malicious PDF entry must leave zero orphan exam rows');
+
+      // 10g. Second sync run with identical PDFs skips cleanly by SHA-256 checksum
+      const secondRun = await syncExamArchiveFromManifest(
+        {
+          manifestText: JSON.stringify({
+            exams: [
+              {
+                slug: okSlug,
+                title: `BAC 2025 Sync Math ${uniqueSuffix}`,
+                program: 'BAC',
+                year: 2025,
+                subject: 'Mathématiques',
+                branch: 'Sciences Expérimentales',
+                coeff: 5,
+                durationMinutes: 210,
+                examPdfUrl: `https://github.com/fahamni/archive/blob/main/${okSlug}-sujet.pdf`,
+                solutionPdfUrl: `https://raw.githubusercontent.com/fahamni/archive/main/${okSlug}-corrige.pdf`,
+              },
+            ],
+          }),
+          format: 'json',
+          dryRun: false,
+          actorUid: admin.account.uid,
+        },
+        mockDeps
+      );
+      assert.equal(secondRun.createdExams, 0);
+      assert.equal(secondRun.importedPdfs, 0);
+      assert.equal(secondRun.skippedPdfs, 2);
+      assert.equal(secondRun.failedItems, 0);
+
+      // Verify ADMIN_EXAM_ARCHIVE_SYNCED audit log recorded
+      const syncAudits = await db
+        .select()
+        .from(auditLogs)
+        .where(and(eq(auditLogs.actorUid, admin.account.uid), eq(auditLogs.action, 'ADMIN_EXAM_ARCHIVE_SYNCED')));
+      assert.ok(syncAudits.length >= 2, 'ADMIN_EXAM_ARCHIVE_SYNCED audit log must be recorded for dry-run and real runs');
+
+      return 'Cloud URL normalization, DNS/redirect SSRF blocking, CSV/JSON dry-run, pipeline import, SHA-256 dedup & exploit-PDF rejection verified';
     });
 
     console.log(`\nALL ${results.length}/${results.length} DOCUMENT STORAGE SECURITY TESTS PASSED.`);

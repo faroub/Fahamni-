@@ -86,6 +86,7 @@ export function createSecurityHeadersMiddleware(config: AppRuntimeConfig) {
     "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net",
     "img-src 'self' data: blob: https:",
     "connect-src 'self' ws: wss: https://*.googleapis.com https://*.firebaseio.com https://securetoken.googleapis.com https://identitytoolkit.googleapis.com https://*.google.com https://*.gstatic.com https://cdn.jsdelivr.net",
+    "worker-src 'self' blob:",
     "frame-src 'self' blob: data: https://*.firebaseapp.com https://accounts.google.com https://*.google.com",
     ...(config.isProduction ? ['upgrade-insecure-requests'] : []),
   ].join('; ');
@@ -159,7 +160,10 @@ export function createCorsOriginMiddleware(config: AppRuntimeConfig) {
       'Access-Control-Allow-Headers',
       'Authorization, Content-Type, X-Correlation-Id, X-Request-Id, X-Admin-Confirm, Idempotency-Key'
     );
-    res.setHeader('Access-Control-Expose-Headers', 'X-Correlation-Id, Content-Disposition');
+    res.setHeader(
+      'Access-Control-Expose-Headers',
+      'X-Correlation-Id, Content-Disposition, X-Fahamni-Pdf-Source'
+    );
     res.setHeader('Access-Control-Max-Age', '600');
 
     if (req.method === 'OPTIONS') {

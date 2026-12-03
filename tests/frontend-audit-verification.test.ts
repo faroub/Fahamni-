@@ -113,6 +113,18 @@ async function main() {
     const emptyParsed = await parseApiJson(empty404Res, 'Introuvable');
     assert.equal(emptyParsed.errorMessage, 'Introuvable (HTTP 404)');
 
+    const html200ProxyRes = new Response('<!doctype html><html><body>Warming up</body></html>', {
+      status: 200,
+      headers: { 'content-type': 'text/html' },
+    });
+    const html200Parsed = await parseApiJson(html200ProxyRes, 'Server error (200)');
+    assert.equal(html200Parsed.data, null);
+    assert.equal(html200Parsed.code, 'SERVICE_UNAVAILABLE');
+    assert.ok(
+      html200Parsed.errorMessage && !html200Parsed.errorMessage.includes('200'),
+      'HTML 200 proxy interception must return a clear unavailability message instead of Server error (200)'
+    );
+
     const errInstance = new ApiError('Denied', 403, 'FORBIDDEN');
     assert.equal(errInstance.status, 403);
     assert.equal(errInstance.code, 'FORBIDDEN');

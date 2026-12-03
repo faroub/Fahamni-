@@ -6,6 +6,7 @@ import {
   Building2,
   CheckCircle2,
   ClipboardList,
+  CloudDownload,
   Download,
   Eye,
   FileText,
@@ -24,6 +25,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { PdfCanvasViewer } from '../components/PdfCanvasViewer';
 import { apiFetch, parseApiJson } from '../lib/api';
 import { triggerBlobDownload } from '../lib/i18n';
 
@@ -186,9 +188,32 @@ export const AdminDashboardView: React.FC = () => {
   const [uploadTarget, setUploadTarget] = useState<'ORIGINAL_EXAM' | 'OFFICIAL_SOLUTION' | 'AI_SOLUTION'>('ORIGINAL_EXAM');
   const [uploadVisibility, setUploadVisibility] = useState<'AUTHENTICATED' | 'PUBLIC' | 'PRIVATE'>('AUTHENTICATED');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [previewDoc, setPreviewDoc] = useState<{ title: string; url: string } | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<{ title: string; bytes: Uint8Array } | null>(null);
   const previewUrlRef = useRef<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+
+  // Cloud Archive Sync state
+  const [syncMode, setSyncMode] = useState<'url' | 'inline'>('url');
+  const [syncManifestUrl, setSyncManifestUrl] = useState('');
+  const [syncManifestText, setSyncManifestText] = useState('');
+  const [syncFormat, setSyncFormat] = useState<'auto' | 'json' | 'csv'>('auto');
+  const [syncResult, setSyncResult] = useState<{
+    dryRun: boolean;
+    totalEntries: number;
+    createdExams: number;
+    importedPdfs: number;
+    skippedPdfs: number;
+    failedItems: number;
+    items: Array<{
+      slug: string;
+      title: string;
+      status: 'IMPORTED' | 'SKIPPED' | 'VALIDATED' | 'FAILED';
+      examCreated: boolean;
+      examPdfStatus: string;
+      solutionPdfStatus: string;
+      message: string;
+    }>;
+  } | null>(null);
 
   // Create Exam form
   const [examTitle, setExamTitle] = useState('');
@@ -406,13 +431,102 @@ export const AdminDashboardView: React.FC = () => {
     try {
       const res = await apiFetch(`/api/documents/${doc.id}`);
       if (!res.ok) throw new Error(`Impossible d'afficher le document (${res.status}).`);
-      const blob = await res.blob();
-      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
-      const url = URL.createObjectURL(blob);
-      previewUrlRef.current = url;
-      setPreviewDoc({ title: doc.originalFilename, url });
+      const arrayBuffer = await res.arrayBuffer();
+      const bytes = new Uint8Array(arrayBuffer);
+      if (bytes.byteLength === 0) throw new Error('Le fichier PDF est vide.');
+      setPreviewDoc({ title: doc.originalFilename, bytes });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Aperçu PDF indisponible.');
+    }
+  };
+
+  const handleLoadSampleManifest = (kind: 'json' | 'csv') => {
+    setSyncMode('inline');
+    setSyncFormat(kind);
+    if (kind === 'json') {
+      setSyncManifestText(
+        JSON.stringify(
+          {
+            exams: [
+              {
+                slug: 'bac-2024-maths-sciences-exp',
+                title: 'BAC 2024 — Mathématiques (Sciences Expérimentales)',
+                arabicTitle: 'بكالوريا 2024 — الرياضيات (علوم تجريبية)',
+                program: 'BAC',
+                year: 2024,
+                sessionLabel: 'Session Juin 2024',
+                subject: 'Mathématiques',
+                branch: 'Sciences Expérimentales',
+                coeff: 5,
+                durationMinutes: 210,
+                source: 'ONEC Officiel',
+                examPdfUrl: 'https://raw.githubusercontent.com/<org>/<repo>/main/pdfs/bac-2024-maths-se.pdf',
+                solutionPdfUrl: 'https://raw.githubusercontent.com/<org>/<repo>/main/pdfs/bac-2024-maths-se-corrige.pdf',
+                visibility: 'AUTHENTICATED',
+              },
+            ],
+          },
+          null,
+          2
+        )
+      );
+    } else {
+      setSyncManifestText(
+        [
+          'slug,title,program,year,subject,branch,coeff,durationMinutes,examPdfUrl,solutionPdfUrl',
+          'bac-2024-physique-se,"BAC 2024 — Sciences Physiques (SE)",BAC,2024,Physique,Sciences Expérimentales,5,210,https://drive.google.com/file/d/YOUR_EXAM_FILE_ID/view,https://drive.google.com/file/d/YOUR_SOLUTION_FILE_ID/view',
+        ].join('\n')
+      );
+    }
+  };
+
+  const handleRunArchiveSync = async (dryRun: boolean) => {
+    if (syncMode === 'url' && !syncManifestUrl.trim()) {
+      setError('Veuillez saisir une URL HTTPS de manifeste (GitHub, Google Drive, S3 ou GCS).');
+      return;
+    }
+    if (syncMode === 'inline' && !syncManifestText.trim()) {
+      setError('Veuillez coller un manifeste JSON ou CSV.');
+      return;
+    }
+
+    setBusyKey(dryRun ? 'sync-dry-run' : 'sync-archive');
+    setError(null);
+    setSyncResult(null);
+    try {
+      const res = await apiFetch('/api/admin/exams/sync-manifest', {
+        method: 'POST',
+        headers: {
+          'X-Admin-Confirm': 'ADMIN_SYNC_EXAM_ARCHIVE',
+        },
+        body: JSON.stringify({
+          ...(syncMode === 'url'
+            ? { manifestUrl: syncManifestUrl.trim() }
+            : { manifestText: syncManifestText }),
+          format: syncFormat,
+          dryRun,
+        }),
+      });
+      const { data, errorMessage } = await parseApiJson<NonNullable<typeof syncResult>>(
+        res,
+        'Échec de la synchronisation de l’archive.'
+      );
+      if (errorMessage || !data) {
+        throw new Error(errorMessage || 'Échec de la synchronisation de l’archive.');
+      }
+      setSyncResult(data);
+      if (dryRun) {
+        showToast(`Prévisualisation réussie : ${data.totalEntries} examen(s) validé(s).`);
+      } else {
+        showToast(
+          `Synchronisation terminée : ${data.createdExams} créé(s), ${data.importedPdfs} PDF importé(s), ${data.skippedPdfs} inchangé(s).`
+        );
+        await loadAll();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Échec de la synchronisation de l’archive.');
+    } finally {
+      setBusyKey(null);
     }
   };
 
@@ -1228,6 +1342,179 @@ export const AdminDashboardView: React.FC = () => {
                 </form>
               </div>
 
+              {/* Cloud Repository Archive Sync Panel */}
+              <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-xs flex flex-col gap-4 border border-primary/15">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-bold text-on-surface flex items-center gap-2">
+                      <CloudDownload className="w-4 h-4 text-primary" />
+                      <span>Synchroniser l&apos;Archive depuis un Dépôt Cloud (JSON / CSV)</span>
+                    </h2>
+                    <p className="text-[11px] text-on-surface-variant mt-0.5">
+                      Importez automatiquement vos PDFs officiels depuis GitHub, Google Drive, Google Cloud Storage, AWS S3 ou Cloudflare R2 via notre pipeline de validation sécurisée.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSyncMode('url')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                        syncMode === 'url'
+                          ? 'bg-primary text-on-primary'
+                          : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface'
+                      }`}
+                    >
+                      URL Manifeste
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSyncMode('inline')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                        syncMode === 'inline'
+                          ? 'bg-primary text-on-primary'
+                          : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface'
+                      }`}
+                    >
+                      Coller JSON / CSV
+                    </button>
+                  </div>
+                </div>
+
+                {syncMode === 'url' ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                    <input
+                      type="url"
+                      value={syncManifestUrl}
+                      onChange={(e) => setSyncManifestUrl(e.target.value)}
+                      placeholder="https://raw.githubusercontent.com/org/repo/main/exams-manifest.json"
+                      className="sm:col-span-3 h-10 px-3 rounded-xl bg-surface-container-low text-xs font-code-formula"
+                    />
+                    <select
+                      value={syncFormat}
+                      onChange={(e) => setSyncFormat(e.target.value as 'auto' | 'json' | 'csv')}
+                      className="h-10 px-2.5 rounded-xl bg-surface-container-low text-xs"
+                    >
+                      <option value="auto">Format Auto</option>
+                      <option value="json">JSON</option>
+                      <option value="csv">CSV</option>
+                    </select>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleLoadSampleManifest('json')}
+                          className="px-2.5 py-1 rounded-lg bg-surface-container-low text-[11px] font-semibold text-primary hover:bg-surface-container cursor-pointer"
+                        >
+                          Exemple JSON
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleLoadSampleManifest('csv')}
+                          className="px-2.5 py-1 rounded-lg bg-surface-container-low text-[11px] font-semibold text-primary hover:bg-surface-container cursor-pointer"
+                        >
+                          Exemple CSV
+                        </button>
+                      </div>
+                      <label className="px-2.5 py-1 rounded-lg bg-surface-container-low text-[11px] font-semibold text-on-surface hover:bg-surface-container cursor-pointer">
+                        Charger fichier .json / .csv
+                        <input
+                          type="file"
+                          accept=".json,.csv,application/json,text/csv"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            const reader = new FileReader();
+                            reader.onload = () => setSyncManifestText(String(reader.result || ''));
+                            reader.readAsText(f);
+                          }}
+                        />
+                      </label>
+                    </div>
+                    <textarea
+                      rows={5}
+                      value={syncManifestText}
+                      onChange={(e) => setSyncManifestText(e.target.value)}
+                      placeholder='{"exams": [{"slug": "bac-2024-maths-se", "title": "...", "program": "BAC", "year": 2024, "subject": "Mathématiques", "examPdfUrl": "https://raw.githubusercontent.com/..."}]}'
+                      className="w-full p-3 rounded-xl bg-surface-container-low text-xs font-code-formula resize-y"
+                    />
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <span className="text-[11px] text-on-surface-variant">
+                    Max 50 examens / synchro · Max 12 Mo par PDF · Déduplication automatique par SHA-256
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busyKey === 'sync-dry-run' || busyKey === 'sync-archive'}
+                      onClick={() => void handleRunArchiveSync(true)}
+                      className="px-4 h-9 rounded-xl bg-surface-container text-on-surface text-xs font-bold hover:bg-surface-container-high disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+                    >
+                      {busyKey === 'sync-dry-run' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>Prévisualiser (Dry-Run)</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyKey === 'sync-dry-run' || busyKey === 'sync-archive'}
+                      onClick={() => void handleRunArchiveSync(false)}
+                      className="px-4 h-9 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-primary/90 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+                    >
+                      {busyKey === 'sync-archive' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <CloudDownload className="w-3.5 h-3.5" />
+                      )}
+                      <span>Synchroniser l&apos;Archive</span>
+                    </button>
+                  </div>
+                </div>
+
+                {syncResult && (
+                  <div className="p-4 rounded-xl bg-surface-container-low flex flex-col gap-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-3 font-bold">
+                      <span className="text-on-surface">
+                        {syncResult.dryRun ? 'Résultat Dry-Run' : 'Rapport de Synchronisation'} :
+                      </span>
+                      <span className="text-primary">{syncResult.totalEntries} entrée(s)</span>
+                      <span className="text-secondary">{syncResult.createdExams} examen(s) créé(s)</span>
+                      <span className="text-secondary">{syncResult.importedPdfs} PDF(s) importé(s)</span>
+                      <span className="text-on-surface-variant">{syncResult.skippedPdfs} inchangé(s)</span>
+                      {syncResult.failedItems > 0 && (
+                        <span className="text-error">{syncResult.failedItems} échec(s)</span>
+                      )}
+                    </div>
+                    <div className="divide-y divide-surface-container max-h-52 overflow-y-auto">
+                      {syncResult.items.map((item) => (
+                        <div key={item.slug} className="py-2 flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <span className="font-bold text-on-surface block truncate">{item.title}</span>
+                            <span className="text-[11px] text-on-surface-variant block">
+                              {item.slug} — {item.message}
+                            </span>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                              item.status === 'FAILED'
+                                ? 'bg-error-container text-on-error-container'
+                                : item.status === 'IMPORTED' || item.status === 'VALIDATED'
+                                  ? 'bg-secondary-container text-on-secondary-container'
+                                  : 'bg-surface-container text-on-surface-variant'
+                            }`}
+                          >
+                            {item.status}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Exam Publication Management Table */}
               <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-xs flex flex-col gap-4">
                 <h2 className="text-sm font-bold text-on-surface">
@@ -1849,7 +2136,9 @@ export const AdminDashboardView: React.FC = () => {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <iframe title={previewDoc.title} src={previewDoc.url} className="flex-1 w-full border-0" />
+            <div className="flex-1 overflow-hidden">
+              <PdfCanvasViewer pdfData={previewDoc.bytes} title={previewDoc.title} />
+            </div>
           </div>
         </div>
       )}

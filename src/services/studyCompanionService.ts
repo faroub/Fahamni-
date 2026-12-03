@@ -66,7 +66,7 @@ interface CompanionCacheEntry {
 const companionCache = new Map<string, CompanionCacheEntry>();
 
 function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is not configured in the server environment.');
   }

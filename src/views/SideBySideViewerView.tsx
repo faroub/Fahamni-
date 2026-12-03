@@ -31,6 +31,7 @@ import {
 import { EXAM_ARCHIVE_PAPERS } from '../data/curriculumData';
 import { TutorStructuredResponse } from '../types';
 import { MathText } from '../components/MathText';
+import { PdfCanvasViewer } from '../components/PdfCanvasViewer';
 import { apiFetch, parseApiJson } from '../lib/api';
 import { createIdempotencyKey, triggerBlobDownload } from '../lib/i18n';
 import { notifyStudyProgressUpdated } from '../lib/studyProgressEvents';
@@ -137,7 +138,8 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
   const [leftTab, setLeftTab] = useState<'exam_pdf' | 'official_pdf' | 'interactive'>('exam_pdf');
   const [zoom, setZoom] = useState(100);
 
-  // Authenticated PDF Blob state
+  // Authenticated PDF Binary + Blob state
+  const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
   const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
   const [pdfSourceHeader, setPdfSourceHeader] = useState<'uploaded' | 'generated'>('generated');
   const [pdfLoading, setPdfLoading] = useState(false);
@@ -274,19 +276,27 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
           throw new Error(errorMessage || `Unable to load PDF (${res.status}).`);
         }
         const sourceHdr = res.headers.get('X-Fahamni-Pdf-Source');
-        const blob = await res.blob();
+        const arrayBuffer = await res.arrayBuffer();
         if (cancelled) return;
 
+        const bytes = new Uint8Array(arrayBuffer);
+        if (bytes.byteLength === 0) {
+          throw new Error('The server returned an empty PDF document.');
+        }
+
+        const blob = new Blob([bytes], { type: 'application/pdf' });
         if (blobUrlRef.current) {
           URL.revokeObjectURL(blobUrlRef.current);
         }
         const nextUrl = URL.createObjectURL(blob);
         blobUrlRef.current = nextUrl;
+        setPdfBytes(bytes);
         setPdfBlobUrl(nextUrl);
         setPdfSourceHeader(sourceHdr === 'uploaded' ? 'uploaded' : 'generated');
       } catch (err) {
         if (!cancelled) {
           setPdfError(err instanceof Error ? err.message : 'Failed to load PDF preview.');
+          setPdfBytes(null);
           setPdfBlobUrl(null);
         }
       } finally {
@@ -850,12 +860,12 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                           Réessayer le chargement
                         </button>
                       </div>
-                    ) : pdfBlobUrl ? (
+                    ) : pdfBytes ? (
                       <>
-                        <iframe
+                        <PdfCanvasViewer
+                          pdfData={pdfBytes}
                           title={leftTab === 'official_pdf' ? 'Official Solution PDF' : 'Original Exam PDF'}
-                          src={`${pdfBlobUrl}#toolbar=1&navpanes=0`}
-                          className="w-full h-[65vh] min-h-[420px] lg:h-[760px] border-0 bg-surface-container-low"
+                          onRetry={() => setPdfRefreshNonce((n) => n + 1)}
                         />
                         <div className="px-4 py-2.5 bg-surface-container-low/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-on-surface-variant">
                           <span className="truncate">
@@ -872,15 +882,17 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                               <Download className="w-3.5 h-3.5" />
                               Télécharger (.pdf)
                             </button>
-                            <a
-                              href={pdfBlobUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="font-semibold text-on-surface-variant hover:text-primary flex items-center gap-1"
-                            >
-                              <ExternalLink className="w-3 h-3" />
-                              Ouvrir plein écran
-                            </a>
+                            {pdfBlobUrl && (
+                              <a
+                                href={pdfBlobUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-semibold text-on-surface-variant hover:text-primary flex items-center gap-1"
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                                Ouvrir plein écran
+                              </a>
+                            )}
                           </div>
                         </div>
                       </>

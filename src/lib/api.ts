@@ -19,7 +19,8 @@ export async function parseApiJson<T = Record<string, unknown>>(
   fallbackError = 'Une erreur serveur est survenue.'
 ): Promise<{ data: T | null; errorMessage: string | null; code?: string }> {
   let parsed: unknown = null;
-  const contentType = res.headers.get('content-type') || '';
+  let isHtmlBody = false;
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
 
   if (contentType.includes('application/json') || contentType.includes('+json')) {
     try {
@@ -30,8 +31,15 @@ export async function parseApiJson<T = Record<string, unknown>>(
   } else {
     try {
       const text = await res.text();
-      if (text && text.trim().startsWith('{')) {
-        parsed = JSON.parse(text);
+      const trimmed = text.trim();
+      if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+        parsed = JSON.parse(trimmed);
+      } else if (
+        contentType.includes('text/html') ||
+        /^<!doctype\s+html/i.test(trimmed) ||
+        /^<html[\s>]/i.test(trimmed)
+      ) {
+        isHtmlBody = true;
       }
     } catch {
       parsed = null;
@@ -53,6 +61,15 @@ export async function parseApiJson<T = Record<string, unknown>>(
       data: (parsed as T) ?? null,
       errorMessage: serverMsg || `${fallbackError} (HTTP ${res.status})`,
       code,
+    };
+  }
+
+  if (parsed === null && (isHtmlBody || contentType.includes('text/html'))) {
+    return {
+      data: null,
+      errorMessage:
+        'Le service est temporairement indisponible. Veuillez réessayer dans quelques instants.',
+      code: 'SERVICE_UNAVAILABLE',
     };
   }
 

@@ -258,6 +258,27 @@ export const adminPatchExamSchema = z.object({
   verificationStatus: z.enum(['VERIFIED', 'PENDING', 'AI_ASSISTED']).optional(),
 });
 
+export const adminSyncExamArchiveSchema = z
+  .object({
+    manifestUrl: z.string().trim().max(2048).optional(),
+    manifestText: z.string().max(1_050_000).optional(),
+    format: z.enum(['auto', 'json', 'csv']).optional().default('auto'),
+    dryRun: z.boolean().optional().default(false),
+    confirmAction: z.boolean().optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    const hasUrl = Boolean(data.manifestUrl && data.manifestUrl.trim().length > 0);
+    const hasText = Boolean(data.manifestText && data.manifestText.trim().length > 0);
+    if (!hasUrl && !hasText) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['manifestUrl'],
+        message: 'Provide either a cloud manifestUrl or inline manifestText.',
+      });
+    }
+  });
+
 export const adminCreateCourseSchema = z.object({
   title: z.string().trim().min(3).max(180),
   arabicTitle: z.string().trim().max(180).optional().default(''),
