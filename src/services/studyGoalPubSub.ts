@@ -14,6 +14,21 @@ const SEEN_EVENT_TTL_MS = 60_000;
 const MAX_SEEN_EVENTS = 2_000;
 const DEFAULT_RECONNECT_BASE_MS = 500;
 const DEFAULT_RECONNECT_MAX_MS = 15_000;
+const DEFAULT_KEEPALIVE_INTERVAL_MS = 4 * 60 * 1000;
+
+function isTransientIdleDisconnectError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const errObj = err as { code?: unknown; message?: unknown };
+  const code = typeof errObj.code === 'string' ? errObj.code : '';
+  const msg = typeof errObj.message === 'string' ? errObj.message.toLowerCase() : '';
+  return (
+    code === 'ECONNRESET' ||
+    code === 'EPIPE' ||
+    code === '57P01' ||
+    msg.includes('connection terminated unexpectedly') ||
+    msg.includes('connection terminated')
+  );
+}
 
 export type PgListenEventName = 'notification' | 'error' | 'end';
 
@@ -34,6 +49,7 @@ export interface StudyGoalSseHubOptions {
   fetchSnapshot?: (uid: string) => Promise<DailyStudyGoalSnapshot>;
   reconnectBaseMs?: number;
   reconnectMaxMs?: number;
+  keepaliveIntervalMs?: number;
   enableAutoListener?: boolean;
 }
 
@@ -77,6 +93,7 @@ export class StudyGoalSseHub {
   private readonly fetchSnapshot: (uid: string) => Promise<DailyStudyGoalSnapshot>;
   private readonly reconnectBaseMs: number;
   private readonly reconnectMaxMs: number;
+  private readonly keepaliveIntervalMs: number;
   private readonly enableAutoListener: boolean;
 
   private readonly streamsByUid = new Map<string, Set<Response>>();
@@ -91,6 +108,7 @@ export class StudyGoalSseHub {
   private hadConnectedOnce = false;
   private reconnectAttempts = 0;
   private reconnectTimer: NodeJS.Timeout | null = null;
+  private keepaliveTimer: NodeJS.Timeout | null = null;
   private shuttingDown = false;
   private listenerEpoch = 0;
 
@@ -115,6 +133,7 @@ export class StudyGoalSseHub {
     this.fetchSnapshot = options.fetchSnapshot ?? ((uid: string) => getDailyStudyGoalSnapshot(uid));
     this.reconnectBaseMs = options.reconnectBaseMs ?? DEFAULT_RECONNECT_BASE_MS;
     this.reconnectMaxMs = options.reconnectMaxMs ?? DEFAULT_RECONNECT_MAX_MS;
+    this.keepaliveIntervalMs = options.keepaliveIntervalMs ?? DEFAULT_KEEPALIVE_INTERVAL_MS;
     this.enableAutoListener = options.enableAutoListener ?? true;
   }
 
@@ -227,10 +246,17 @@ export class StudyGoalSseHub {
 
     const onError = (err: unknown) => {
       if (this.shuttingDown || myEpoch !== this.listenerEpoch) return;
-      logger.warn('study_goal_sse_pg_listener_error', {
-        instanceId: this.instanceId,
-        error: err,
-      });
+      if (isTransientIdleDisconnectError(err)) {
+        logger.info('study_goal_sse_pg_listener_reconnecting', {
+          instanceId: this.instanceId,
+          reason: 'idle_connection_terminated',
+        });
+      } else {
+        logger.warn('study_goal_sse_pg_listener_error', {
+          instanceId: this.instanceId,
+          error: err,
+        });
+      }
       this.handleListenerDisconnect(client);
     };
 
@@ -265,6 +291,7 @@ export class StudyGoalSseHub {
       this.listenerConnected = true;
       this.hadConnectedOnce = true;
       this.reconnectAttempts = 0;
+      this.startKeepaliveTimer(client, myEpoch);
 
       // After a listener disconnect/reconnect, reconcile every locally connected user
       // from PostgreSQL so any notifications lost during the outage are recovered cleanly.
@@ -305,6 +332,7 @@ export class StudyGoalSseHub {
 
   private handleListenerDisconnect(disconnectedClient: PgListenClientLike) {
     if (this.listenClient === disconnectedClient) {
+      this.clearKeepaliveTimer();
       const onNotif = this.activeOnNotification;
       const onErr = this.activeOnError;
       const onEnd = this.activeOnEnd;
@@ -318,6 +346,36 @@ export class StudyGoalSseHub {
     if (!this.shuttingDown) {
       this.scheduleReconnect();
     }
+  }
+
+  private clearKeepaliveTimer() {
+    if (this.keepaliveTimer) {
+      clearInterval(this.keepaliveTimer);
+      this.keepaliveTimer = null;
+    }
+  }
+
+  private startKeepaliveTimer(client: PgListenClientLike, epoch: number) {
+    this.clearKeepaliveTimer();
+    if (this.keepaliveIntervalMs <= 0) return;
+
+    this.keepaliveTimer = setInterval(() => {
+      if (
+        this.shuttingDown ||
+        epoch !== this.listenerEpoch ||
+        this.listenClient !== client ||
+        !this.listenerConnected
+      ) {
+        this.clearKeepaliveTimer();
+        return;
+      }
+      void client.query('SELECT 1').catch(() => {
+        if (!this.shuttingDown && epoch === this.listenerEpoch && this.listenClient === client) {
+          this.handleListenerDisconnect(client);
+        }
+      });
+    }, this.keepaliveIntervalMs);
+    this.keepaliveTimer.unref?.();
   }
 
   private clearReconnectTimer() {
@@ -543,6 +601,7 @@ export class StudyGoalSseHub {
 
   async stopListener(): Promise<void> {
     this.listenerEpoch += 1;
+    this.clearKeepaliveTimer();
     this.clearReconnectTimer();
 
     const client = this.listenClient;

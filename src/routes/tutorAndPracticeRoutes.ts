@@ -462,6 +462,7 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
 
         parts.push({ text: promptText });
 
+        const ai = resolveAiClient();
         const idempotencyKey = extractAiIdempotencyKey(req);
         const reqAbort = createRequestAbortSignal(req, res);
         let quotaResult;
@@ -505,7 +506,6 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
                 req.account!.uid,
                 async () => {
                   ctx.assertNotCancelled();
-                  const ai = resolveAiClient();
                   const response = await ai.models.generateContent({
                     model: MODEL_NAME,
                     contents: { parts },

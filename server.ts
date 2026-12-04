@@ -414,7 +414,7 @@ async function startServer() {
       instanceId: SCHEDULER_INSTANCE_ID,
     });
 
-    if (runtimeConfig.sqlConfigured) {
+    if (runtimeConfig.sqlConfigured && (runtimeConfig.isProduction || runtimeConfig.deploymentReplicas > 1)) {
       void startStudyGoalCrossReplicaListener();
     }
 

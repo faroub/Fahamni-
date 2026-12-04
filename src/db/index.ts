@@ -58,6 +58,8 @@ export function createDedicatedPgClient(): Client {
   return new Client({
     ...buildPgConnectionConfig(),
     application_name: 'fahamni-sse-listener',
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 30_000,
   });
 }
 
