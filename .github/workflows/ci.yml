@@ -50,6 +50,14 @@ jobs:
       - name: Install dependencies deterministically from bun.lock
         run: bun install --frozen-lockfile
 
+      - name: "[CI Check] Reject --legacy-peer-deps and verify clean npm dependency graph"
+        run: |
+          if grep -ri "legacy-peer-deps" .github/ scripts/ package.json; then
+            echo "::error::Use of --legacy-peer-deps is strictly prohibited."
+            exit 1
+          fi
+          npm install --dry-run
+
       - name: "[Static Analysis] TypeScript typecheck"
         run: npm run lint
 

@@ -84,6 +84,19 @@ export const DOCUMENTED_AUDIT_EXCEPTIONS: ReadonlyArray<DocumentedAuditException
     owner: 'qa-automation@fahamni.dz',
   },
   {
+    package: 'glob',
+    ghsaId: 'GHSA-c6wh-w8c3-cv3g',
+    maxSeverity: 'moderate',
+    dependencyScope: 'dev-only',
+    introducedBy: 'c8@12.0.0 > test-exclude@8.0.0 > glob@13.0.7',
+    riskAssessment:
+      'Non-exploitable in production: c8 is a devDependencies V8 coverage reporter invoked only with static local CLI flags in CI/QA; never loaded by the Express server or browser bundle.',
+    justification:
+      'c8@12.0.0 is the latest published release and requires test-exclude@8.0.0 -> glob@^13.0.6. Absolute ignore patterns are never passed on untrusted input.',
+    reviewByDate: '2027-03-31',
+    owner: 'qa-automation@fahamni.dz',
+  },
+  {
     package: 'minimatch',
     ghsaId: 'GHSA-g3hv-75wg-m249',
     maxSeverity: 'moderate',

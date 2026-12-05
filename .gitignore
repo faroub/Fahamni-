@@ -1,10 +1,53 @@
+# Dependency Directories
 node_modules/
-build/
+
+# Build & Bundle Outputs
 dist/
-coverage/
-.DS_Store
-*.log
+dist-ssr/
+build/
+out/
+.vite/
+.vite-temp/
+.cache/
+.turbo/
+*.tsbuildinfo
+
+# Environment & Secret Files
 .env*
 !.env.example
-storage/
 
+# Local Document Storage & Temporary Directories
+storage/
+uploads/
+temp/
+tmp/
+
+# Testing, Coverage & CI Artifacts
+coverage/
+.nyc_output/
+release-gate/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# IDEs, Editors & Workspaces
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+*.swo
+*~
+
+# Operating System Files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
