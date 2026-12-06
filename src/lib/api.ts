@@ -1,11 +1,23 @@
 import { auth } from './firebase';
 
+export type ApiErrorCode =
+  | 'AUTH_REQUIRED'
+  | 'SESSION_REVOKED'
+  | 'ACCOUNT_DEACTIVATED'
+  | 'EMAIL_NOT_VERIFIED'
+  | 'TOKEN_REFRESH_FAILED'
+  | 'NETWORK_TIMEOUT'
+  | 'NETWORK_ERROR'
+  | 'REQUEST_ABORTED'
+  | 'SERVER_UNAVAILABLE'
+  | string;
+
 export class ApiError extends Error {
   status: number;
-  code?: string;
+  code: ApiErrorCode;
   payload?: unknown;
 
-  constructor(message: string, status: number, code?: string, payload?: unknown) {
+  constructor(message: string, status: number, code: ApiErrorCode = 'NETWORK_ERROR', payload?: unknown) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
@@ -14,11 +26,54 @@ export class ApiError extends Error {
   }
 }
 
+export const TERMINAL_AUTH_CODES = new Set<string>([
+  'SESSION_REVOKED',
+  'ACCOUNT_DEACTIVATED',
+  'ACCOUNT_DISABLED',
+  'ACCOUNT_DELETED',
+  'EMAIL_NOT_VERIFIED',
+  'TOKEN_REFRESH_FAILED',
+  'IDENTITY_EMAIL_CONFLICT',
+]);
+
+export function isTerminalAuthError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const err = error as { code?: string; status?: number };
+  if (err.code && TERMINAL_AUTH_CODES.has(err.code)) {
+    return true;
+  }
+  return false;
+}
+
+export type SessionErrorListener = (error: ApiError) => void;
+
+let globalSessionErrorListener: SessionErrorListener | null = null;
+let isHandlingTerminalSessionError = false;
+
+export function setGlobalSessionErrorListener(listener: SessionErrorListener | null): void {
+  globalSessionErrorListener = listener;
+}
+
+export function resetTerminalSessionErrorFlag(): void {
+  isHandlingTerminalSessionError = false;
+}
+
+export function notifyTerminalSessionError(error: ApiError): void {
+  if (isHandlingTerminalSessionError) return;
+  isHandlingTerminalSessionError = true;
+  try {
+    globalSessionErrorListener?.(error);
+  } catch {
+    // Non-blocking error handler safety
+  }
+}
+
 export const DEFAULT_API_TIMEOUT_MS = 60_000;
 export const SHORT_API_TIMEOUT_MS = 10_000;
 
 export interface ApiFetchOptions extends RequestInit {
   timeoutMs?: number;
+  isIdempotent?: boolean;
 }
 
 function resolveDefaultTimeoutMs(input: string): number {
@@ -69,18 +124,34 @@ export async function parseApiJson<T = Record<string, unknown>>(
 
   const record =
     parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
-  const code = record && typeof record.code === 'string' ? record.code : undefined;
+  let code = record && typeof record.code === 'string' ? record.code : undefined;
 
   if (!res.ok) {
+    if (res.status === 401 && !code) {
+      code = 'AUTH_REQUIRED';
+    } else if (res.status === 408 && !code) {
+      code = 'NETWORK_TIMEOUT';
+    } else if ((res.status === 502 || res.status === 503 || res.status === 504) && !code) {
+      code = 'SERVER_UNAVAILABLE';
+    }
+
     const serverMsg =
       record && typeof record.error === 'string' && record.error.trim()
         ? record.error
         : record && typeof record.message === 'string' && record.message.trim()
           ? record.message
           : null;
+
+    const errorMessage = serverMsg || `${fallbackError} (HTTP ${res.status})`;
+
+    if (code && isTerminalAuthError({ code, status: res.status })) {
+      const apiErr = new ApiError(errorMessage, res.status, code, parsed);
+      notifyTerminalSessionError(apiErr);
+    }
+
     return {
       data: (parsed as T) ?? null,
-      errorMessage: serverMsg || `${fallbackError} (HTTP ${res.status})`,
+      errorMessage,
       code,
     };
   }
@@ -90,7 +161,7 @@ export async function parseApiJson<T = Record<string, unknown>>(
       data: null,
       errorMessage:
         'Le service est temporairement indisponible. Veuillez réessayer dans quelques instants.',
-      code: 'SERVICE_UNAVAILABLE',
+      code: 'SERVER_UNAVAILABLE',
     };
   }
 
@@ -136,11 +207,13 @@ export async function apiFetch(input: string, init: ApiFetchOptions = {}): Promi
     } catch (err) {
       clearTimeout(timer);
       if (callerSignal) callerSignal.removeEventListener('abort', onCallerAbort);
-      throw new ApiError(
+      const refreshErr = new ApiError(
         err instanceof Error ? err.message : 'Session expirée. Veuillez vous reconnecter.',
         401,
         'TOKEN_REFRESH_FAILED'
       );
+      notifyTerminalSessionError(refreshErr);
+      throw refreshErr;
     }
   }
 
@@ -154,6 +227,12 @@ export async function apiFetch(input: string, init: ApiFetchOptions = {}): Promi
       headers,
       signal: controller.signal,
     });
+
+    if (res.status === 401 || res.status === 403) {
+      const cloned = res.clone();
+      void parseApiJson(cloned).catch(() => {});
+    }
+
     return res;
   } catch (err) {
     if (err instanceof ApiError) {
@@ -192,6 +271,51 @@ export async function apiFetch(input: string, init: ApiFetchOptions = {}): Promi
   }
 }
 
+export interface RetryOptions {
+  maxRetries?: number;
+  initialDelayMs?: number;
+  forceRetry?: boolean;
+  isIdempotent?: boolean;
+}
+
+export async function apiFetchWithRetry(
+  input: string,
+  init: ApiFetchOptions = {},
+  retryOptions: RetryOptions = {}
+): Promise<Response> {
+  const maxRetries = retryOptions.maxRetries ?? 2;
+  const initialDelayMs = retryOptions.initialDelayMs ?? 300;
+  const method = (init.method || 'GET').toUpperCase();
+  const isIdempotentMethod = method === 'GET' || method === 'HEAD' || method === 'OPTIONS';
+  const canRetry = isIdempotentMethod || init.isIdempotent || retryOptions.isIdempotent || retryOptions.forceRetry;
+
+  let attempt = 0;
+  while (true) {
+    try {
+      const res = await apiFetch(input, init);
+      if (canRetry && (res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxRetries) {
+        attempt += 1;
+        const delay = initialDelayMs * Math.pow(2, attempt - 1);
+        await new Promise((r) => setTimeout(r, delay));
+        continue;
+      }
+      return res;
+    } catch (err) {
+      const isRetryableError =
+        err instanceof ApiError &&
+        (err.code === 'NETWORK_TIMEOUT' || err.code === 'NETWORK_ERROR' || err.code === 'SERVER_UNAVAILABLE');
+
+      if (canRetry && isRetryableError && attempt < maxRetries && !init.signal?.aborted) {
+        attempt += 1;
+        const delay = initialDelayMs * Math.pow(2, attempt - 1);
+        await new Promise((r) => setTimeout(r, delay));
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
 export async function apiJson<T = Record<string, unknown>>(
   input: string,
   init: ApiFetchOptions = {},
@@ -200,10 +324,10 @@ export async function apiJson<T = Record<string, unknown>>(
   const res = await apiFetch(input, init);
   const { data, errorMessage, code } = await parseApiJson<T>(res, fallbackError);
   if (errorMessage) {
-    throw new ApiError(errorMessage, res.status, code, data);
+    throw new ApiError(errorMessage, res.status, code || 'SERVER_ERROR', data);
   }
   if (data === null) {
-    throw new ApiError(fallbackError, res.status, code);
+    throw new ApiError(fallbackError, res.status, code || 'EMPTY_RESPONSE');
   }
   return data;
 }

@@ -1,7 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { auth, googleAuthProvider } from '../lib/firebase';
-import { apiFetch, parseApiJson } from '../lib/api';
+import {
+  apiFetch,
+  parseApiJson,
+  resetTerminalSessionErrorFlag,
+  setGlobalSessionErrorListener,
+} from '../lib/api';
 import { computeAiQuotaPercent, localizePlanMeta } from '../lib/i18n';
 import { subscribeStudyProgressUpdated } from '../lib/studyProgressEvents';
 import { EducationLevel, PlanTier, StudentProfile, UiLang, UserRole } from '../types';
@@ -142,8 +147,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     mountedRef.current = true;
+
+    setGlobalSessionErrorListener((error) => {
+      if (!mountedRef.current) return;
+
+      const userMsg =
+        error.code === 'ACCOUNT_DEACTIVATED'
+          ? 'Votre compte a été désactivé par l’administration.'
+          : error.code === 'EMAIL_NOT_VERIFIED'
+            ? 'Votre adresse e-mail n’est pas vérifiée.'
+            : 'Votre session a expiré ou a été révoquée. Veuillez vous reconnecter.';
+
+      setAuthError(userMsg);
+      setAccount(null);
+      setAiUsage(null);
+
+      void signOut(auth).catch(() => {});
+    });
+
     return () => {
       mountedRef.current = false;
+      setGlobalSessionErrorListener(null);
     };
   }, []);
 
@@ -223,6 +247,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       setFirebaseUser(user);
       if (!user) {
+        resetTerminalSessionErrorFlag();
         setAccount(null);
         setAiUsage(null);
         setLoading(false);
@@ -268,6 +293,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [hydrateAccount]);
 
   const signInWithGoogle = useCallback(async () => {
+    resetTerminalSessionErrorFlag();
     setAuthError(null);
     try {
       const credential = await signInWithPopup(auth, googleAuthProvider);
@@ -288,6 +314,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [hydrateAccount]);
 
   const logout = useCallback(async () => {
+    resetTerminalSessionErrorFlag();
     setAuthError(null);
     try {
       await signOut(auth);

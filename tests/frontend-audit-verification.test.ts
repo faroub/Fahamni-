@@ -20,9 +20,15 @@ import {
 import {
   ApiError,
   apiFetch,
+  apiFetchWithRetry,
   DEFAULT_API_TIMEOUT_MS,
+  isTerminalAuthError,
+  notifyTerminalSessionError,
   parseApiJson,
+  resetTerminalSessionErrorFlag,
+  setGlobalSessionErrorListener,
   SHORT_API_TIMEOUT_MS,
+  TERMINAL_AUTH_CODES,
 } from '../src/lib/api.ts';
 
 let passed = 0;
@@ -239,7 +245,7 @@ async function main() {
     });
     const html200Parsed = await parseApiJson(html200ProxyRes, 'Server error (200)');
     assert.equal(html200Parsed.data, null);
-    assert.equal(html200Parsed.code, 'SERVICE_UNAVAILABLE');
+    assert.equal(html200Parsed.code, 'SERVER_UNAVAILABLE');
     assert.ok(
       html200Parsed.errorMessage && !html200Parsed.errorMessage.includes('200'),
       'HTML 200 proxy interception must return a clear unavailability message instead of Server error (200)'
@@ -312,6 +318,91 @@ async function main() {
 
       const okRes = await apiFetch('/api/test-ok');
       assert.equal(okRes.status, 200);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  await runTest('Global session error listener handles terminal auth errors once, ignores temporary errors, and enforces retry policy', async () => {
+    // 1. Terminal error classifier
+    assert.equal(isTerminalAuthError({ code: 'SESSION_REVOKED' }), true);
+    assert.equal(isTerminalAuthError({ code: 'ACCOUNT_DEACTIVATED' }), true);
+    assert.equal(isTerminalAuthError({ code: 'EMAIL_NOT_VERIFIED' }), true);
+    assert.equal(isTerminalAuthError({ code: 'TOKEN_REFRESH_FAILED' }), true);
+    assert.equal(isTerminalAuthError({ code: 'SERVER_UNAVAILABLE' }), false);
+    assert.equal(isTerminalAuthError({ code: 'NETWORK_TIMEOUT' }), false);
+    assert.equal(isTerminalAuthError({ code: 'REQUEST_ABORTED' }), false);
+
+    // 2. Single global listener & concurrent 401 response de-duplication
+    resetTerminalSessionErrorFlag();
+    let listenerCallCount = 0;
+    let lastNotifiedError: ApiError | null = null;
+
+    setGlobalSessionErrorListener((err) => {
+      listenerCallCount += 1;
+      lastNotifiedError = err;
+    });
+
+    const err1 = new ApiError('Session revoked', 401, 'SESSION_REVOKED');
+    const err2 = new ApiError('Account deactivated', 403, 'ACCOUNT_DEACTIVATED');
+
+    // Simulate 5 simultaneous concurrent terminal 401/403 responses
+    notifyTerminalSessionError(err1);
+    notifyTerminalSessionError(err2);
+    notifyTerminalSessionError(err1);
+    notifyTerminalSessionError(err2);
+    notifyTerminalSessionError(err1);
+
+    assert.equal(listenerCallCount, 1, 'Global session error listener must execute exactly ONCE per session lifetime');
+    assert.equal(lastNotifiedError?.code, 'SESSION_REVOKED');
+
+    // Reset listener flag for cleanup
+    resetTerminalSessionErrorFlag();
+    setGlobalSessionErrorListener(null);
+
+    // 3. Retry policy: GET retries on temporary 503 outage and succeeds; mutating POST does not retry automatically
+    const origFetch = globalThis.fetch;
+    try {
+      let getAttempts = 0;
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : String(input);
+        if (url.includes('/api/retry-get')) {
+          getAttempts += 1;
+          if (getAttempts === 1) {
+            return new Response(JSON.stringify({ error: 'Gateway timeout', code: 'SERVER_UNAVAILABLE' }), {
+              status: 503,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+          return new Response(JSON.stringify({ ok: true, attempt: getAttempts }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (url.includes('/api/retry-post')) {
+          return new Response(JSON.stringify({ error: 'Server error', code: 'SERVER_UNAVAILABLE' }), {
+            status: 503,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }) as typeof fetch;
+
+      // GET automatically retries and succeeds on attempt 2
+      const retryGetRes = await apiFetchWithRetry('/api/retry-get', {}, { maxRetries: 2, initialDelayMs: 10 });
+      assert.equal(retryGetRes.status, 200);
+      assert.equal(getAttempts, 2, 'GET request must retry on 503 and succeed on attempt 2');
+
+      // Non-idempotent POST does NOT automatically retry on 503
+      let postAttempts = 0;
+      globalThis.fetch = (async () => {
+        postAttempts += 1;
+        return new Response(JSON.stringify({ error: 'Server error' }), { status: 503 });
+      }) as typeof fetch;
+
+      const postRes = await apiFetchWithRetry('/api/retry-post', { method: 'POST', body: JSON.stringify({ a: 1 }) }, { maxRetries: 2, initialDelayMs: 10 });
+      assert.equal(postRes.status, 503);
+      assert.equal(postAttempts, 1, 'Non-idempotent POST must NOT automatically retry on 503');
     } finally {
       globalThis.fetch = origFetch;
     }
