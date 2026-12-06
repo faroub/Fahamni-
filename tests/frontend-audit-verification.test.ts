@@ -354,7 +354,7 @@ async function main() {
     notifyTerminalSessionError(err1);
 
     assert.equal(listenerCallCount, 1, 'Global session error listener must execute exactly ONCE per session lifetime');
-    assert.equal(lastNotifiedError?.code, 'SESSION_REVOKED');
+    assert.equal((lastNotifiedError as ApiError | null)?.code, 'SESSION_REVOKED');
 
     // Reset listener flag for cleanup
     resetTerminalSessionErrorFlag();

@@ -5,6 +5,7 @@ import { AuthGateView } from './components/AuthGateView';
 import { OnboardingView } from './components/OnboardingView';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
+import { ViewErrorBoundary } from './components/ViewErrorBoundary';
 import { DashboardView } from './views/DashboardView';
 import type { PendingTutorRequest } from './views/AITutorView';
 import { EXAM_ARCHIVE_PAPERS } from './data/curriculumData';
@@ -334,191 +335,193 @@ function FahamniWorkspace() {
             </div>
           )}
 
-          {currentRoute.pageId === 'dashboard' && (
-            <DashboardView
-              profile={profile}
-              uiLang={uiLang}
-              onNavigate={handleNavigate}
-              onOpenExam={handleOpenExam}
-              onAskTutorTopic={(prompt, subj) => handleCreateTutorSession(prompt, subj)}
-              onOpenUpgrade={() => setUpgradeModalOpen(true)}
-              onStartSimulator={() => {
-                setSimulatorInitialSubject('Mathématiques');
-                setSimulatorModalOpen(true);
-              }}
-              onGoalUpdated={refreshAccount}
-            />
-          )}
-
-          {currentRoute.pageId === 'not-found' && (
-            <div className="p-8 max-w-xl mx-auto mt-12 bg-surface-container-lowest rounded-2xl border border-outline-variant/30 text-center space-y-4">
-              <AlertTriangle className="w-10 h-10 text-error mx-auto" />
-              <h2 className="font-display-heading text-xl font-bold text-on-surface">
-                {uiLang === 'ar'
-                  ? 'الصفحة غير موجودة (404)'
-                  : uiLang === 'fr'
-                    ? 'Page introuvable (404)'
-                    : 'Page Not Found (404)'}
-              </h2>
-              <p className="text-xs text-on-surface-variant leading-relaxed">
-                {uiLang === 'ar'
-                  ? 'العنوان الذي طلتبته غير موجود أو تم نقله. يرجى العودة إلى الصفحة الرئيسية.'
-                  : uiLang === 'fr'
-                    ? 'L’adresse demandée n’existe pas ou a été déplacée. Revenez au tableau de bord.'
-                    : 'The requested address does not exist or has been moved. Return to the dashboard.'}
-              </p>
-              <button
-                type="button"
-                onClick={() => navigateToPage('dashboard')}
-                aria-label={uiLang === 'ar' ? 'العودة للرئيسية' : uiLang === 'fr' ? 'Retour au tableau de bord' : 'Return to Dashboard'}
-                className="px-5 py-2.5 rounded-xl bg-primary-container text-on-primary text-xs font-bold shadow-xs hover:bg-primary transition-colors cursor-pointer"
-              >
-                {uiLang === 'ar'
-                  ? 'العودة إلى لوحة التحكم'
-                  : uiLang === 'fr'
-                    ? 'Retour au tableau de bord'
-                    : 'Return to Dashboard'}
-              </button>
-            </div>
-          )}
-
-          <Suspense
-            fallback={
-              <div
-                role="status"
-                aria-live="polite"
-                className="min-h-[60vh] flex flex-col items-center justify-center gap-3 text-on-surface-variant"
-              >
-                <Loader2 className="w-6 h-6 animate-spin text-primary" />
-                <p className="text-xs font-medium">
-                  {uiLang === 'ar'
-                    ? 'جاري تحميل القسم...'
-                    : uiLang === 'fr'
-                      ? 'Chargement du module...'
-                      : 'Loading view...'}
-                </p>
-              </div>
-            }
-          >
-            {currentRoute.pageId === 'ai-tutor' && (
-              <AITutorView
+          <ViewErrorBoundary uiLang={uiLang} viewName={currentRoute.pageId}>
+            {currentRoute.pageId === 'dashboard' && (
+              <DashboardView
                 profile={profile}
-                pendingRequest={pendingTutorRequest}
-                onConsumePendingRequest={handleConsumePendingRequest}
-                onOpenExamArchive={() => handleNavigate('exam-archive')}
-                onOpenUpgrade={() => setUpgradeModalOpen(true)}
-              />
-            )}
-
-            {currentRoute.pageId === 'exam-archive' && (
-              <ExamArchiveView
+                uiLang={uiLang}
+                onNavigate={handleNavigate}
                 onOpenExam={handleOpenExam}
-                masteredPaperIds={masteredPaperIds}
-              />
-            )}
-
-            {currentRoute.pageId === 'pdf-viewer' && (
-              <SideBySideViewerView
-                paperId={selectedPaperId}
-                initialMode={viewerInitialMode}
-                isMastered={masteredPaperIds.includes(selectedPaperId)}
-                isAdmin={account.role === 'ADMIN'}
-                onToggleMastered={handleToggleMastered}
-                onBackToArchive={() => handleNavigate('exam-archive')}
-                onSelectRelatedExam={(slug) => handleOpenExam(slug, 'split')}
-                onOpenSimulatorForSubject={(subj) => {
-                  setSimulatorInitialSubject(subj);
-                  setSimulatorModalOpen(true);
-                }}
-              />
-            )}
-
-            {currentRoute.pageId === 'practice-center' && (
-              <PracticeCenterView
-                onLaunchSimulatorModal={() => {
+                onAskTutorTopic={(prompt, subj) => handleCreateTutorSession(prompt, subj)}
+                onOpenUpgrade={() => setUpgradeModalOpen(true)}
+                onStartSimulator={() => {
                   setSimulatorInitialSubject('Mathématiques');
                   setSimulatorModalOpen(true);
                 }}
-                onAskTutorTopic={(prompt, subj) => handleCreateTutorSession(prompt, subj)}
+                onGoalUpdated={refreshAccount}
               />
             )}
 
-            {currentRoute.pageId === 'active-exam' && (
-              activeSimConfig ? (
-                <ActiveExamSessionView
-                  config={activeSimConfig}
+            {currentRoute.pageId === 'not-found' && (
+              <div className="p-8 max-w-xl mx-auto mt-12 bg-surface-container-lowest rounded-2xl border border-outline-variant/30 text-center space-y-4">
+                <AlertTriangle className="w-10 h-10 text-error mx-auto" />
+                <h2 className="font-display-heading text-xl font-bold text-on-surface">
+                  {uiLang === 'ar'
+                    ? 'الصفحة غير موجودة (404)'
+                    : uiLang === 'fr'
+                      ? 'Page introuvable (404)'
+                      : 'Page Not Found (404)'}
+                </h2>
+                <p className="text-xs text-on-surface-variant leading-relaxed">
+                  {uiLang === 'ar'
+                    ? 'العنوان الذي طلتبته غير موجود أو تم نقله. يرجى العودة إلى الصفحة الرئيسية.'
+                    : uiLang === 'fr'
+                      ? 'L’adresse demandée n’existe pas ou a été déplacée. Revenez au tableau de bord.'
+                      : 'The requested address does not exist or has been moved. Return to the dashboard.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigateToPage('dashboard')}
+                  aria-label={uiLang === 'ar' ? 'العودة للرئيسية' : uiLang === 'fr' ? 'Retour au tableau de bord' : 'Return to Dashboard'}
+                  className="px-5 py-2.5 rounded-xl bg-primary-container text-on-primary text-xs font-bold shadow-xs hover:bg-primary transition-colors cursor-pointer"
+                >
+                  {uiLang === 'ar'
+                    ? 'العودة إلى لوحة التحكم'
+                    : uiLang === 'fr'
+                      ? 'Retour au tableau de bord'
+                      : 'Return to Dashboard'}
+                </button>
+              </div>
+            )}
+
+            <Suspense
+              fallback={
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="min-h-[60vh] flex flex-col items-center justify-center gap-3 text-on-surface-variant"
+                >
+                  <Loader2 className="w-6 h-6 animate-spin text-primary" />
+                  <p className="text-xs font-medium">
+                    {uiLang === 'ar'
+                      ? 'جاري تحميل القسم...'
+                      : uiLang === 'fr'
+                        ? 'Chargement du module...'
+                        : 'Loading view...'}
+                  </p>
+                </div>
+              }
+            >
+              {currentRoute.pageId === 'ai-tutor' && (
+                <AITutorView
                   profile={profile}
-                  onExitSession={() => {
-                    clearActiveSimConfig();
-                    setActiveSimConfig(null);
-                    handleNavigate('practice-center');
+                  pendingRequest={pendingTutorRequest}
+                  onConsumePendingRequest={handleConsumePendingRequest}
+                  onOpenExamArchive={() => handleNavigate('exam-archive')}
+                  onOpenUpgrade={() => setUpgradeModalOpen(true)}
+                />
+              )}
+
+              {currentRoute.pageId === 'exam-archive' && (
+                <ExamArchiveView
+                  onOpenExam={handleOpenExam}
+                  masteredPaperIds={masteredPaperIds}
+                />
+              )}
+
+              {currentRoute.pageId === 'pdf-viewer' && (
+                <SideBySideViewerView
+                  paperId={selectedPaperId}
+                  initialMode={viewerInitialMode}
+                  isMastered={masteredPaperIds.includes(selectedPaperId)}
+                  isAdmin={account.role === 'ADMIN'}
+                  onToggleMastered={handleToggleMastered}
+                  onBackToArchive={() => handleNavigate('exam-archive')}
+                  onSelectRelatedExam={(slug) => handleOpenExam(slug, 'split')}
+                  onOpenSimulatorForSubject={(subj) => {
+                    setSimulatorInitialSubject(subj);
+                    setSimulatorModalOpen(true);
                   }}
                 />
-              ) : (
-                <div className="p-8 max-w-xl mx-auto mt-10 bg-surface-container-lowest rounded-2xl border border-outline-variant/30 text-center space-y-4">
-                  <h2 className="font-display-heading text-lg font-bold text-on-surface">
-                    {uiLang === 'ar'
-                      ? 'لم يتم اختيار موضوع المحاكاة بعد'
-                      : uiLang === 'fr'
-                        ? 'Aucune session d’examen active'
-                        : 'No active exam simulation selected'}
-                  </h2>
-                  <p className="text-xs text-on-surface-variant">
-                    {uiLang === 'ar'
-                      ? 'يرجى تهيئة جلسة محاكاة جديدة أو العودة إلى مركز التمارين.'
-                      : uiLang === 'fr'
-                        ? 'Configurez une nouvelle simulation Wilaya ou revenez au centre d’exercices.'
-                        : 'Configure a new Wilaya simulation or return to the practice center.'}
-                  </p>
-                  <div className="flex items-center justify-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setSimulatorModalOpen(true)}
-                      className="px-4 py-2 rounded-xl bg-primary-container text-on-primary text-xs font-bold cursor-pointer"
-                    >
-                      {uiLang === 'ar' ? 'إطلاق محاكاة' : uiLang === 'fr' ? 'Lancer le Simulateur' : 'Launch Simulator'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleNavigate('practice-center')}
-                      className="px-4 py-2 rounded-xl bg-surface-container text-on-surface text-xs font-bold cursor-pointer"
-                    >
-                      {uiLang === 'ar' ? 'مركز التمارين' : uiLang === 'fr' ? 'Centre d’exercices' : 'Practice Center'}
-                    </button>
+              )}
+
+              {currentRoute.pageId === 'practice-center' && (
+                <PracticeCenterView
+                  onLaunchSimulatorModal={() => {
+                    setSimulatorInitialSubject('Mathématiques');
+                    setSimulatorModalOpen(true);
+                  }}
+                  onAskTutorTopic={(prompt, subj) => handleCreateTutorSession(prompt, subj)}
+                />
+              )}
+
+              {currentRoute.pageId === 'active-exam' && (
+                activeSimConfig ? (
+                  <ActiveExamSessionView
+                    config={activeSimConfig}
+                    profile={profile}
+                    onExitSession={() => {
+                      clearActiveSimConfig();
+                      setActiveSimConfig(null);
+                      handleNavigate('practice-center');
+                    }}
+                  />
+                ) : (
+                  <div className="p-8 max-w-xl mx-auto mt-10 bg-surface-container-lowest rounded-2xl border border-outline-variant/30 text-center space-y-4">
+                    <h2 className="font-display-heading text-lg font-bold text-on-surface">
+                      {uiLang === 'ar'
+                        ? 'لم يتم اختيار موضوع المحاكاة بعد'
+                        : uiLang === 'fr'
+                          ? 'Aucune session d’examen active'
+                          : 'No active exam simulation selected'}
+                    </h2>
+                    <p className="text-xs text-on-surface-variant">
+                      {uiLang === 'ar'
+                        ? 'يرجى تهيئة جلسة محاكاة جديدة أو العودة إلى مركز التمارين.'
+                        : uiLang === 'fr'
+                          ? 'Configurez une nouvelle simulation Wilaya ou revenez au centre d’exercices.'
+                          : 'Configure a new Wilaya simulation or return to the practice center.'}
+                    </p>
+                    <div className="flex items-center justify-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setSimulatorModalOpen(true)}
+                        className="px-4 py-2 rounded-xl bg-primary-container text-on-primary text-xs font-bold cursor-pointer"
+                      >
+                        {uiLang === 'ar' ? 'إطلاق محاكاة' : uiLang === 'fr' ? 'Lancer le Simulateur' : 'Launch Simulator'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleNavigate('practice-center')}
+                        className="px-4 py-2 rounded-xl bg-surface-container text-on-surface text-xs font-bold cursor-pointer"
+                      >
+                        {uiLang === 'ar' ? 'مركز التمارين' : uiLang === 'fr' ? 'Centre d’exercices' : 'Practice Center'}
+                      </button>
+                    </div>
                   </div>
-                </div>
-              )
-            )}
+                )
+              )}
 
-            {currentRoute.pageId === 'my-learning' && (
-              <LearningRoadmapView
-                onAskTutorTopic={(prompt, subj) => handleCreateTutorSession(prompt, subj)}
-                onNavigate={handleNavigate}
-                onGoalsUpdated={refreshAccount}
-              />
-            )}
+              {currentRoute.pageId === 'my-learning' && (
+                <LearningRoadmapView
+                  onAskTutorTopic={(prompt, subj) => handleCreateTutorSession(prompt, subj)}
+                  onNavigate={handleNavigate}
+                  onGoalsUpdated={refreshAccount}
+                />
+              )}
 
-            {currentRoute.pageId === 'my-progress' && (
-              <ProgressAnalyticsView onNavigateToPractice={() => handleNavigate('practice-center')} />
-            )}
+              {currentRoute.pageId === 'my-progress' && (
+                <ProgressAnalyticsView onNavigateToPractice={() => handleNavigate('practice-center')} />
+              )}
 
-            {currentRoute.pageId === 'achievements' && (
-              <AchievementsView onNavigate={handleNavigate} />
-            )}
+              {currentRoute.pageId === 'achievements' && (
+                <AchievementsView onNavigate={handleNavigate} />
+              )}
 
-            {currentRoute.pageId === 'profile-settings' && (
-              <ProfileSettingsView
-                profile={profile}
-                onSaveProfile={handleSaveProfileToDb}
-                onOpenRechargeModal={() => setUpgradeModalOpen(true)}
-                onLogout={handleLogout}
-              />
-            )}
+              {currentRoute.pageId === 'profile-settings' && (
+                <ProfileSettingsView
+                  profile={profile}
+                  onSaveProfile={handleSaveProfileToDb}
+                  onOpenRechargeModal={() => setUpgradeModalOpen(true)}
+                  onLogout={handleLogout}
+                />
+              )}
 
-            {currentRoute.pageId === 'admin-dashboard' && account.role === 'ADMIN' && (
-              <AdminDashboardView />
-            )}
-          </Suspense>
+              {currentRoute.pageId === 'admin-dashboard' && account.role === 'ADMIN' && (
+                <AdminDashboardView />
+              )}
+            </Suspense>
+          </ViewErrorBoundary>
         </main>
       </div>
 

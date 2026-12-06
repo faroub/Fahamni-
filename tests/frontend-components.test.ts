@@ -12,6 +12,7 @@ import { DailyGoalTrendsModal } from '../src/components/DailyGoalTrendsModal.tsx
 import { SubscriptionModal } from '../src/components/SubscriptionModal.tsx';
 import { WilayaSimulatorModal } from '../src/views/WilayaSimulatorModal.tsx';
 import { ProfileSettingsView } from '../src/views/ProfileSettingsView.tsx';
+import { ViewErrorBoundary, isChunkLoadError } from '../src/components/ViewErrorBoundary.tsx';
 import type { ServerUserAccount } from '../src/context/AuthContext.tsx';
 import type { StudentProfile } from '../src/types.ts';
 
@@ -724,6 +725,75 @@ async function main() {
       }
     );
     return 'Verified ExamArchiveView taxonomy & exam catalog render and Solve-with-AI open callback';
+  });
+
+  await runComponentTest('UI 12 — ViewErrorBoundary fallback UI, Retry, Reload, Return to Dashboard & chunk error detection', () => {
+    // 1. Chunk load error classifier
+    assert.equal(isChunkLoadError(new Error('Failed to fetch dynamically imported module: /src/views/AITutorView.js')), true);
+    assert.equal(isChunkLoadError(new Error('Loading chunk 12 failed')), true);
+    assert.equal(isChunkLoadError(new Error('Standard render exception')), false);
+
+    // 2. Render error boundary catching child view exception
+    let resetCalled = false;
+    let dashboardCalled = false;
+
+    const ThrowingView = ({ shouldThrow }: { shouldThrow: boolean }) => {
+      if (shouldThrow) {
+        throw new Error('Simulated view crash with secret token=abc123secret and path=/src/views/AITutorView.tsx');
+      }
+      return React.createElement('div', null, 'Child View Rendered');
+    };
+
+    const { rerender } = render(
+      React.createElement(
+        ViewErrorBoundary,
+        {
+          children: React.createElement(ThrowingView, { shouldThrow: true }),
+          uiLang: 'fr',
+          viewName: 'test_view',
+          onReset: () => {
+            resetCalled = true;
+          },
+          onReturnToDashboard: () => {
+            dashboardCalled = true;
+          },
+        }
+      )
+    );
+
+    // Boundary catches error and displays friendly fallback UI without stack traces or secret tokens
+    const alertEl = screen.getByRole('alert');
+    assert.ok(alertEl);
+    assert.ok(screen.getByText('Un problème est survenu dans ce module'));
+    assert.equal(screen.queryByText(/abc123secret/i), null, 'Secret tokens must NOT be rendered in UI');
+    assert.equal(screen.queryByText(/\/src\/views\/AITutorView/i), null, 'File paths must NOT be rendered in UI');
+
+    // Test "Retour au tableau de bord" button
+    const dashboardBtn = screen.getByRole('button', { name: /Retour au tableau de bord/i });
+    fireEvent.click(dashboardBtn);
+    assert.equal(dashboardCalled, true, 'Return to dashboard callback must be invoked');
+
+    // Re-render with non-throwing child, then click "Réessayer" to reset boundary
+    rerender(
+      React.createElement(
+        ViewErrorBoundary,
+        {
+          children: React.createElement(ThrowingView, { shouldThrow: false }),
+          uiLang: 'fr',
+          viewName: 'test_view',
+          onReset: () => {
+            resetCalled = true;
+          },
+        }
+      )
+    );
+
+    const retryBtn = screen.getByRole('button', { name: 'Réessayer' });
+    fireEvent.click(retryBtn);
+    assert.equal(resetCalled, true, 'Retry callback must be invoked');
+    assert.ok(screen.getByText('Child View Rendered'));
+
+    return 'Verified ViewErrorBoundary fallback UI, secret redaction, Retry, and Return to Dashboard callbacks';
   });
 
   console.log(`\nALL ${results.length} FRONTEND COMPONENT TESTS PASSED.`);
