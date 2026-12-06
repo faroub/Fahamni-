@@ -63,7 +63,7 @@ export const StudyCompanionWidget: React.FC<StudyCompanionWidgetProps> = ({
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(
     aiConfigured === false
-      ? 'AI Study Companion is currently unavailable. Please configure your Gemini API key in Settings > Secrets.'
+      ? 'AI Study Companion is currently unavailable. Please try again later.'
       : null
   );
   const hasDataRef = useRef(false);
@@ -125,7 +125,7 @@ export const StudyCompanionWidget: React.FC<StudyCompanionWidgetProps> = ({
       serviceUnavailableRef.current = true;
       setLoading(false);
       setError(
-        'AI Study Companion is currently unavailable. Please check your Gemini API key in Settings > Secrets.'
+        'AI Study Companion is currently unavailable. Please try again later.'
       );
       return;
     }

@@ -44,7 +44,7 @@ export async function ensureStarterNotifications(uid: string) {
       profileUid: uid,
       category: 'SYSTEM',
       title: 'Bienvenue sur FAHAMNI AI (فهمني)',
-      body: 'Votre espace 100% IA pour le BAC, BEM et l’Université est configuré. Lancez une question avec le Tuteur Gemini ou explorez les annales officielles.',
+      body: 'Votre espace 100% IA pour le BAC, BEM et l’Université est configuré. Lancez une question avec le Tuteur IA ou explorez les annales officielles.',
       linkPage: 'ai-tutor',
       isRead: false,
     },

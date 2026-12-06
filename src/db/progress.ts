@@ -440,7 +440,7 @@ export async function getStudentProgressAnalytics(
       {
         id: 'ai-scholar',
         title: 'Dialogue Pédagogique IA',
-        description: 'Réaliser au moins 3 échanges réels avec le Tuteur Gemini FAHAMNI.',
+        description: 'Réaliser au moins 3 échanges réels avec le Tuteur FAHAMNI AI.',
         unlocked: allTimeAiActivity.exchangeCount >= 3,
         progressLabel: `${Math.min(3, allTimeAiActivity.exchangeCount)}/3`,
       },

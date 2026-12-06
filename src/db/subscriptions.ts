@@ -47,7 +47,7 @@ export const PLAN_CATALOG: PlanCatalogItem[] = [
     yearlyPriceDzd: 0,
     aiDailyLimit: 15,
     features: [
-      '15 messages Tuteur Gemini AI / jour',
+      '15 messages Tuteur FAHAMNI AI / jour',
       'Accès complet à l’Archive BAC, BEM & Université',
       'Exercices QCM & Vrai/Faux corrigés',
       'Suivi de progression de base',
@@ -63,7 +63,7 @@ export const PLAN_CATALOG: PlanCatalogItem[] = [
     aiDailyLimit: 100,
     recommended: true,
     features: [
-      '100 messages Tuteur Gemini AI / jour (Arabe, Darija, FR, EN)',
+      '100 messages Tuteur FAHAMNI AI / jour (Arabe, Darija, FR, EN)',
       'Analyse d’images manuscrites (OCR) & PDF complets',
       'Correction IA barème ONEC au 0.25 pt (BAC Blancs)',
       'Générateur de Quiz, Plans 4 semaines & Planning 7 jours',
@@ -79,7 +79,7 @@ export const PLAN_CATALOG: PlanCatalogItem[] = [
     yearlyPriceDzd: 33600,
     aiDailyLimit: 500,
     features: [
-      '500 messages Tuteur Gemini AI / jour haute priorité',
+      '500 messages Tuteur FAHAMNI AI / jour haute priorité',
       'Diagnostics avancés multi-matières & remédiation illimitée',
       'Accès intégral Annales Universitaires (LMD) & Corrigés',
       'Simulations inter-wilayas illimitées + Rapports ONEC détaillés',

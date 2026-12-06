@@ -1684,7 +1684,7 @@ export function toSafeAiErrorResponse(err: unknown): SafeErrorResponse {
       statusCode: 503,
       headers: {},
       body: {
-        error: 'AI service is temporarily unavailable. Please check your Gemini API key in Settings > Secrets.',
+        error: 'AI service is temporarily unavailable. Please try again later.',
         code: 'AI_SERVICE_UNAVAILABLE',
       },
     };
