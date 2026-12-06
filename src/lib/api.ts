@@ -14,6 +14,27 @@ export class ApiError extends Error {
   }
 }
 
+export const DEFAULT_API_TIMEOUT_MS = 60_000;
+export const SHORT_API_TIMEOUT_MS = 10_000;
+
+export interface ApiFetchOptions extends RequestInit {
+  timeoutMs?: number;
+}
+
+function resolveDefaultTimeoutMs(input: string): number {
+  const urlPath = typeof input === 'string' ? input.split('?')[0] : '';
+  if (
+    urlPath === '/api/health' ||
+    urlPath === '/api/ready' ||
+    urlPath === '/healthz' ||
+    urlPath === '/readyz' ||
+    urlPath === '/api/admin/bootstrap/status'
+  ) {
+    return SHORT_API_TIMEOUT_MS;
+  }
+  return DEFAULT_API_TIMEOUT_MS;
+}
+
 export async function parseApiJson<T = Record<string, unknown>>(
   res: Response,
   fallbackError = 'Une erreur serveur est survenue.'
@@ -80,15 +101,41 @@ export async function parseApiJson<T = Record<string, unknown>>(
   };
 }
 
-export async function apiFetch(input: string, init: RequestInit = {}): Promise<Response> {
+export async function apiFetch(input: string, init: ApiFetchOptions = {}): Promise<Response> {
+  const { timeoutMs: customTimeoutMs, signal: callerSignal, ...fetchInit } = init;
+  const timeoutMs = customTimeoutMs ?? resolveDefaultTimeoutMs(input);
+
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onCallerAbort = () => {
+    controller.abort(callerSignal?.reason);
+  };
+
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      controller.abort(callerSignal.reason);
+    } else {
+      callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+    }
+  }
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  timer.unref?.();
+
   const user = auth.currentUser;
-  const headers = new Headers(init.headers ?? {});
+  const headers = new Headers(fetchInit.headers ?? {});
 
   if (user) {
     try {
       const token = await user.getIdToken();
       headers.set('Authorization', `Bearer ${token}`);
     } catch (err) {
+      clearTimeout(timer);
+      if (callerSignal) callerSignal.removeEventListener('abort', onCallerAbort);
       throw new ApiError(
         err instanceof Error ? err.message : 'Session expirée. Veuillez vous reconnecter.',
         401,
@@ -97,19 +144,57 @@ export async function apiFetch(input: string, init: RequestInit = {}): Promise<R
     }
   }
 
-  if (!headers.has('Content-Type') && init.body && !(init.body instanceof FormData)) {
+  if (!headers.has('Content-Type') && fetchInit.body && !(fetchInit.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }
 
-  return fetch(input, {
-    ...init,
-    headers,
-  });
+  try {
+    const res = await fetch(input, {
+      ...fetchInit,
+      headers,
+      signal: controller.signal,
+    });
+    return res;
+  } catch (err) {
+    if (err instanceof ApiError) {
+      throw err;
+    }
+
+    if (timedOut) {
+      throw new ApiError(
+        'La demande a expiré. Veuillez vérifier votre connexion et réessayer.',
+        408,
+        'NETWORK_TIMEOUT'
+      );
+    }
+
+    if (callerSignal?.aborted) {
+      throw new ApiError('La demande a été annulée.', 499, 'REQUEST_ABORTED');
+    }
+
+    if (
+      err instanceof Error &&
+      (err.name === 'AbortError' || err.message.toLowerCase().includes('aborted'))
+    ) {
+      throw new ApiError('La demande a été annulée.', 499, 'REQUEST_ABORTED');
+    }
+
+    throw new ApiError(
+      err instanceof Error ? err.message : 'Erreur réseau ou serveur.',
+      0,
+      'NETWORK_ERROR'
+    );
+  } finally {
+    clearTimeout(timer);
+    if (callerSignal) {
+      callerSignal.removeEventListener('abort', onCallerAbort);
+    }
+  }
 }
 
 export async function apiJson<T = Record<string, unknown>>(
   input: string,
-  init: RequestInit = {},
+  init: ApiFetchOptions = {},
   fallbackError = 'Erreur réseau ou serveur.'
 ): Promise<T> {
   const res = await apiFetch(input, init);

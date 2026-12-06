@@ -17,7 +17,13 @@ import {
   getLocaleTag,
   localizePlanMeta,
 } from '../src/lib/i18n.ts';
-import { ApiError, parseApiJson } from '../src/lib/api.ts';
+import {
+  ApiError,
+  apiFetch,
+  DEFAULT_API_TIMEOUT_MS,
+  parseApiJson,
+  SHORT_API_TIMEOUT_MS,
+} from '../src/lib/api.ts';
 
 let passed = 0;
 
@@ -242,6 +248,73 @@ async function main() {
     const errInstance = new ApiError('Denied', 403, 'FORBIDDEN');
     assert.equal(errInstance.status, 403);
     assert.equal(errInstance.code, 'FORBIDDEN');
+  });
+
+  await runTest('apiFetch enforces request timeouts and composes caller AbortSignal cancellation', async () => {
+    assert.equal(DEFAULT_API_TIMEOUT_MS, 60000);
+    assert.equal(SHORT_API_TIMEOUT_MS, 10000);
+
+    const origFetch = globalThis.fetch;
+    try {
+      // 1. Timeout test: fetch hangs past timeoutMs -> throws ApiError 408 NETWORK_TIMEOUT
+      globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            const err = new Error('The operation was aborted');
+            err.name = 'AbortError';
+            reject(err);
+          });
+        });
+      }) as typeof fetch;
+
+      await assert.rejects(
+        () => apiFetch('/api/test-timeout', { timeoutMs: 50 }),
+        (err: unknown) =>
+          err instanceof ApiError &&
+          err.status === 408 &&
+          err.code === 'NETWORK_TIMEOUT'
+      );
+
+      // 2. Caller cancellation test: caller signal aborted before or during fetch -> throws ApiError 499 REQUEST_ABORTED
+      const controller = new AbortController();
+      const fetchPromise = apiFetch('/api/test-cancel', {
+        signal: controller.signal,
+        timeoutMs: 5000,
+      });
+      controller.abort();
+
+      await assert.rejects(
+        () => fetchPromise,
+        (err: unknown) =>
+          err instanceof ApiError &&
+          err.status === 499 &&
+          err.code === 'REQUEST_ABORTED'
+      );
+
+      // 3. Pre-aborted signal test
+      const preAborted = new AbortController();
+      preAborted.abort();
+      await assert.rejects(
+        () => apiFetch('/api/test-pre-aborted', { signal: preAborted.signal }),
+        (err: unknown) =>
+          err instanceof ApiError &&
+          err.status === 499 &&
+          err.code === 'REQUEST_ABORTED'
+      );
+
+      // 4. Successful request passes through cleanly
+      globalThis.fetch = (async () => {
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }) as typeof fetch;
+
+      const okRes = await apiFetch('/api/test-ok');
+      assert.equal(okRes.status, 200);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 
   await runTest('Frontend sources contain no fabricated fallback metrics, raw client res.json(), or model name leakage', () => {
