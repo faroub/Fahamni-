@@ -6,7 +6,7 @@ import path from 'node:path';
 import http from 'node:http';
 import express from 'express';
 import { DecodedIdToken } from 'firebase-admin/auth';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../src/db/index.ts';
 import { apiRateLimitBuckets, auditLogs, profiles, studentProfiles } from '../src/db/schema.ts';
 import { ADMIN_BOOTSTRAP_RATE_LIMIT_USER } from '../src/services/aiSecurityService.ts';
@@ -806,6 +806,9 @@ async function main() {
       const attacker = await createEphemeralUser({ role: 'STUDENT' });
       const attackerToken = `tok-boot-rl-${crypto.randomUUID()}`;
       const decodedAttacker = makeDecodedToken({ uid: attacker.uid, email: attacker.email });
+
+      // Reset rate limit buckets before testing bootstrap rate limits
+      await db.execute(sql`DELETE FROM api_rate_limit_buckets`);
 
       process.env.ADMIN_BOOTSTRAP_EMAIL = attacker.email;
       process.env.ADMIN_BOOTSTRAP_TOKEN = crypto.randomBytes(24).toString('hex');

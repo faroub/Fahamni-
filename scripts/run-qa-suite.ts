@@ -148,10 +148,13 @@ async function main() {
       const childEnv: NodeJS.ProcessEnv = {
         ...process.env,
         NODE_ENV: 'test',
-        SQL_DB_NAME: targetTestDb,
+        SQL_HOST: process.env.SQL_HOST || '127.0.0.1',
+        SQL_USER: process.env.SQL_USER || 'postgres',
         SQL_PASSWORD: process.env.SQL_PASSWORD || 'postgres_test_password',
+        SQL_ADMIN_USER: process.env.SQL_ADMIN_USER || process.env.SQL_USER || 'postgres',
         SQL_ADMIN_PASSWORD:
           process.env.SQL_ADMIN_PASSWORD || process.env.SQL_PASSWORD || 'postgres_test_password',
+        SQL_DB_NAME: targetTestDb,
         SCHEDULER_ENABLED: 'false',
         DOCUMENT_STORAGE_ROOT: docRoot,
         GEMINI_API_KEY: process.env.GEMINI_API_KEY || 'qa-mock-gemini-key',

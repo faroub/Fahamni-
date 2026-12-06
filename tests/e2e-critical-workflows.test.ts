@@ -1,7 +1,6 @@
 import 'dotenv/config';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
-import { eq, inArray, or, like } from 'drizzle-orm';
+import { eq, inArray, or, like, sql } from 'drizzle-orm';
 import { db } from '../src/db/index.ts';
 import {
   courses,
@@ -134,6 +133,9 @@ async function main() {
     let e2eLessonId = 0;
     let e2eMcqId = 0;
     let e2eProblemId = 0;
+
+    // Reset rate limit buckets before testing admin bootstrap workflow
+    await db.execute(sql`DELETE FROM api_rate_limit_buckets`);
 
     // WORKFLOW 1: Administrator Bootstrap & Content Management
     await runWorkflow('E2E 01 — Admin Bootstrap & Content Management', async () => {

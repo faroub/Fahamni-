@@ -332,6 +332,7 @@ async function seedDeterministicTaxonomy(testDbName: string): Promise<void> {
       DELETE FROM profiles
       WHERE email LIKE '%.test' OR email LIKE '%.local' OR email LIKE 'qa-%';
     `);
+    await pool.query(`DELETE FROM api_rate_limit_buckets;`);
 
     // 1. Education levels
     const levelSeeds = [
