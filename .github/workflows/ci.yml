@@ -67,6 +67,9 @@ jobs:
       - name: "[Security Check] Verify no server secrets exposed in dist bundle"
         run: npm run verify:secrets
 
+      - name: "[Performance Gate] Enforce main entry bundle size budget (index-*.js <= 450 KB)"
+        run: npm run verify:bundle-budget
+
       - name: "[Security Check] Audit dependencies (fail on unapproved high/critical advisories or expired exceptions)"
         run: npm run audit:deps
 
