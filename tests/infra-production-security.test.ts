@@ -64,6 +64,9 @@ import { scanDistDirectoryForSecrets } from '../scripts/verify-bundle-secrets.ts
 import {
   DOCUMENTED_AUDIT_EXCEPTIONS,
   evaluateDependencyAuditReport,
+  normalizeNpmAuditJson,
+  parseNpmAuditOutput,
+  runLiveAuditJson,
   runLiveBunAuditJson,
   verifyLockfileIntegrity,
 } from '../scripts/audit-dependencies.ts';
@@ -692,8 +695,10 @@ async function main() {
       }
 
       // 6. Live repository dependency audit passes with zero unapproved high/moderate and ZERO stale exceptions
-      const liveAuditJson = runLiveBunAuditJson(process.cwd());
-      const liveEvaluation = evaluateDependencyAuditReport(liveAuditJson, {
+      const { rawReport, toolUsed } = runLiveAuditJson(process.cwd());
+      assert(toolUsed === 'bun' || toolUsed === 'npm');
+
+      const liveEvaluation = evaluateDependencyAuditReport(rawReport, {
         exceptions: DOCUMENTED_AUDIT_EXCEPTIONS,
         now: new Date('2026-12-03T12:00:00.000Z'),
         failOnUnapprovedModerate: true,
@@ -709,6 +714,32 @@ async function main() {
         0,
         `Stale exceptions must be removed: ${JSON.stringify(liveEvaluation.staleExceptions)}`
       );
+
+      // 7. Npm audit normalization test
+      const fakeNpmOutput = {
+        auditReportVersion: 2,
+        vulnerabilities: {
+          'test-pkg': {
+            name: 'test-pkg',
+            severity: 'high',
+            via: [
+              {
+                source: 999111,
+                name: 'test-pkg',
+                title: 'Synthetic npm test advisory',
+                url: 'https://github.com/advisories/GHSA-m9gg-hp2v-232j',
+                severity: 'high',
+                range: '<1.13.6',
+              },
+            ],
+          },
+        },
+      };
+      const normalizedNpm = normalizeNpmAuditJson(fakeNpmOutput);
+      assert.ok(normalizedNpm['test-pkg']);
+      assert.equal(normalizedNpm['test-pkg'][0]?.url, 'https://github.com/advisories/GHSA-m9gg-hp2v-232j');
+      assert.equal(normalizedNpm['test-pkg'][0]?.severity, 'high');
+      assert.equal(parseNpmAuditOutput(JSON.stringify(fakeNpmOutput))?.['test-pkg']?.[0]?.id, 999111);
     });
 
     await runTest('10. Scheduler lease heartbeat renewal, ownership loss guard, execution deadline & in-flight request draining', async () => {

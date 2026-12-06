@@ -43,6 +43,17 @@ npm run audit:deps
 npm run test
 ```
 
+### Dependency Audit & Vulnerability Gate
+
+```bash
+npm run audit:deps
+```
+
+- **Primary Audit Runner**: Runs `bun audit --json` when `bun` is available on `PATH`.
+- **Fallback Audit Runner**: Automatically falls back to `npm audit --json` when `bun` is unavailable.
+- **Policy Normalization**: Outputs from both audit runners are normalized into a single advisory model and evaluated against identical severity gates, unapproved vulnerability blocks, and documented exception policies (`DOCUMENTED_AUDIT_EXCEPTIONS`).
+- **Structured Error Handling**: If neither `bun` nor `npm` is available on `PATH`, a clean, structured JSON error is emitted without raw `ENOENT` process spawn stack traces.
+
 ---
 
 ## Dependency Graph & Peer Resolution Architecture
