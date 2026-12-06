@@ -52,7 +52,7 @@ jobs:
 
       - name: "[CI Check] Reject --legacy-peer-deps and verify clean npm dependency graph"
         run: |
-          if grep -ri "legacy-peer-deps" .github/ scripts/ package.json; then
+          if grep -ri "legacy-peer-deps" --exclude="ci.yml" .github/ scripts/ package.json; then
             echo "::error::Use of --legacy-peer-deps is strictly prohibited."
             exit 1
           fi
