@@ -43,6 +43,41 @@ npm run audit:deps
 npm run test
 ```
 
+### QA Test Suite & Database Setup
+
+The QA test suite runs against an isolated PostgreSQL database (`SQL_DB_NAME` ending in `_test`, e.g. `fahamni_test`). It **refuses** to execute against non-`_test` database names to prevent accidental mutation of development or production data.
+
+#### 1. Start PostgreSQL Test Container (Quickest)
+
+```bash
+# Starts local PostgreSQL test container on port 5432
+npm run test:db:start
+```
+
+#### 2. Run Test Suites
+
+```bash
+# Run complete 14-file QA suite
+npm test
+
+# Run individual test tiers
+npm run test:frontend   # In-memory React & JSDOM tests (no PostgreSQL required)
+npm run test:unit       # Domain security & repository unit tests
+npm run test:api        # Express API integration tests
+npm run test:e2e        # End-to-end critical workflow tests
+npm run test:coverage   # Full QA suite with c8 V8 coverage reports
+```
+
+#### 3. Stop PostgreSQL Test Container
+
+```bash
+npm run test:db:stop
+```
+
+> [!NOTE]
+> **PostgreSQL Preflight & Safety Guards**  
+> If PostgreSQL is stopped when running database tests, `npm test` prints clear, copy-ready start commands instead of emitting raw connection stack traces.
+
 ### Dependency Audit & Vulnerability Gate
 
 ```bash

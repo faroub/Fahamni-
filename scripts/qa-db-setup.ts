@@ -4,7 +4,23 @@ import path from 'node:path';
 import { Pool } from 'pg';
 import { runDatabaseMigrations } from './migrate.ts';
 
-function resolveIsolatedTestDbName(): string {
+export function parseSqlHostAndPort(rawHost: string, defaultPort = 5432): { host: string; port: number } {
+  const hostTrimmed = rawHost.trim();
+  if (process.env.SQL_PORT) {
+    const p = Number(process.env.SQL_PORT);
+    if (Number.isInteger(p) && p > 0) return { host: hostTrimmed, port: p };
+  }
+  if (!hostTrimmed.startsWith('/') && hostTrimmed.includes(':')) {
+    const parts = hostTrimmed.split(':');
+    const p = Number(parts[parts.length - 1]);
+    if (Number.isInteger(p) && p > 0) {
+      return { host: parts.slice(0, -1).join(':'), port: p };
+    }
+  }
+  return { host: hostTrimmed, port: defaultPort };
+}
+
+export function resolveIsolatedTestDbName(): string {
   const fromEnv = (process.env.SQL_DB_NAME || '').trim();
   const explicitTest = (process.env.SQL_DB_NAME_TEST || '').trim();
   const candidate = explicitTest || (fromEnv.endsWith('_test') ? fromEnv : 'fahamni_test');
@@ -17,9 +33,10 @@ function resolveIsolatedTestDbName(): string {
   return candidate;
 }
 
-function createPgPool(database: string, useAdminCreds: boolean): Pool {
-  const sqlHost = (process.env.SQL_HOST || '127.0.0.1').trim();
-  const isUnixSocketHost = sqlHost.startsWith('/');
+export function createPgPool(database: string, useAdminCreds: boolean): Pool {
+  const rawHost = (process.env.SQL_HOST || '127.0.0.1').trim();
+  const { host, port } = parseSqlHostAndPort(rawHost);
+  const isUnixSocketHost = host.startsWith('/');
   const rawSsl = (process.env.SQL_SSL || 'disable').trim().toLowerCase();
   const useSsl = !isUnixSocketHost && (rawSsl === 'require' || rawSsl === 'true');
 
@@ -27,11 +44,12 @@ function createPgPool(database: string, useAdminCreds: boolean): Pool {
     ? (process.env.SQL_ADMIN_USER || process.env.SQL_USER || 'postgres').trim()
     : (process.env.SQL_USER || 'postgres').trim();
   const password = useAdminCreds
-    ? (process.env.SQL_ADMIN_PASSWORD ?? process.env.SQL_PASSWORD ?? '')
-    : (process.env.SQL_PASSWORD ?? '');
+    ? (process.env.SQL_ADMIN_PASSWORD || process.env.SQL_PASSWORD || 'postgres_test_password').trim()
+    : (process.env.SQL_PASSWORD || 'postgres_test_password').trim();
 
   return new Pool({
-    host: sqlHost,
+    host,
+    port,
     user,
     password,
     database,
@@ -39,6 +57,185 @@ function createPgPool(database: string, useAdminCreds: boolean): Pool {
     connectionTimeoutMillis: 10_000,
     ...(useSsl ? { ssl: { rejectUnauthorized: true } } : {}),
   });
+}
+
+export interface PostgresPreflightResult {
+  ok: boolean;
+  host: string;
+  port: number;
+  user: string;
+  database: string;
+  errorType?: 'ECONNREFUSED' | 'AUTH_FAILED' | 'NON_TEST_DB' | 'UNKNOWN';
+  message?: string;
+}
+
+export async function checkPostgresPreflight(targetTestDb: string): Promise<PostgresPreflightResult> {
+  const rawHost = (process.env.SQL_HOST || '127.0.0.1').trim();
+  const { host, port } = parseSqlHostAndPort(rawHost);
+  const user = (process.env.SQL_USER || 'postgres').trim();
+
+  if (!targetTestDb.endsWith('_test')) {
+    return {
+      ok: false,
+      host,
+      port,
+      user,
+      database: targetTestDb,
+      errorType: 'NON_TEST_DB',
+      message: `Database name "${targetTestDb}" does not end with "_test".`,
+    };
+  }
+
+  // Try direct connection to target test DB or maintenance DB
+  const maintenanceDb = (process.env.SQL_MAINTENANCE_DB || 'postgres').trim();
+  const testPool = createPgPool(targetTestDb, false);
+  try {
+    await testPool.query('SELECT 1');
+    return { ok: true, host, port, user, database: targetTestDb };
+  } catch (err: unknown) {
+    const errMsg = err instanceof Error ? err.message : String(err);
+    const errCode = (err as { code?: string })?.code;
+
+    if (errCode === 'ECONNREFUSED' || errCode === 'ENOTFOUND' || errMsg.includes('ECONNREFUSED')) {
+      return {
+        ok: false,
+        host,
+        port,
+        user,
+        database: targetTestDb,
+        errorType: 'ECONNREFUSED',
+        message: `Connection refused at ${host}:${port}`,
+      };
+    }
+
+    if (errCode === '28P01' || errMsg.includes('password authentication failed')) {
+      return {
+        ok: false,
+        host,
+        port,
+        user,
+        database: targetTestDb,
+        errorType: 'AUTH_FAILED',
+        message: errMsg,
+      };
+    }
+
+    // Try maintenance DB as fallback check
+    const adminPool = createPgPool(maintenanceDb, true);
+    try {
+      await adminPool.query('SELECT 1');
+      return { ok: true, host, port, user, database: targetTestDb };
+    } catch (maintErr: unknown) {
+      const maintMsg = maintErr instanceof Error ? maintErr.message : String(maintErr);
+      const maintCode = (maintErr as { code?: string })?.code;
+
+      if (maintCode === 'ECONNREFUSED' || maintCode === 'ENOTFOUND' || maintMsg.includes('ECONNREFUSED')) {
+        return {
+          ok: false,
+          host,
+          port,
+          user,
+          database: targetTestDb,
+          errorType: 'ECONNREFUSED',
+          message: `Connection refused at ${host}:${port}`,
+        };
+      }
+      if (maintCode === '28P01' || maintMsg.includes('password authentication failed')) {
+        return {
+          ok: false,
+          host,
+          port,
+          user,
+          database: targetTestDb,
+          errorType: 'AUTH_FAILED',
+          message: maintMsg,
+        };
+      }
+      return {
+        ok: false,
+        host,
+        port,
+        user,
+        database: targetTestDb,
+        errorType: 'UNKNOWN',
+        message: maintMsg,
+      };
+    } finally {
+      await adminPool.end().catch(() => undefined);
+    }
+  } finally {
+    await testPool.end().catch(() => undefined);
+  }
+}
+
+export function formatPreflightFailureMessage(preflight: PostgresPreflightResult): string {
+  if (preflight.errorType === 'NON_TEST_DB') {
+    return `
+================================================================================
+[FAHAMNI QA SUITE] Refusing Non-Test Database
+================================================================================
+
+Target database "${preflight.database}" does NOT end with "_test".
+To prevent accidental mutation or data loss in development/production databases,
+the QA test suite ONLY executes against database names ending in "_test".
+
+How to fix:
+  Set SQL_DB_NAME_TEST or SQL_DB_NAME to a test database name (e.g. "fahamni_test").
+================================================================================
+`;
+  }
+
+  if (preflight.errorType === 'AUTH_FAILED') {
+    return `
+================================================================================
+[FAHAMNI QA SUITE] PostgreSQL Authentication Failed
+================================================================================
+
+Unable to authenticate to PostgreSQL instance:
+  Host:      ${preflight.host}:${preflight.port}
+  User:      ${preflight.user}
+  Target DB: ${preflight.database}
+  Error:     ${preflight.message || 'Authentication failed'}
+
+How to fix:
+  Verify your PostgreSQL credentials in .env or environment variables:
+    SQL_HOST=${preflight.host}
+    SQL_PORT=${preflight.port}
+    SQL_USER=${preflight.user}
+    SQL_PASSWORD=your_password
+================================================================================
+`;
+  }
+
+  return `
+================================================================================
+[FAHAMNI QA SUITE] PostgreSQL Test Database Connection Failed
+================================================================================
+
+Unable to connect to PostgreSQL test instance:
+  Host:      ${preflight.host}:${preflight.port}
+  Target DB: ${preflight.database} (verified ends with _test)
+  Error:     ${preflight.message || 'Connection refused'}
+
+--------------------------------------------------------------------------------
+Copy-Ready Instructions to Start the PostgreSQL Test Instance:
+--------------------------------------------------------------------------------
+
+Option 1: Using Docker NPM Script (Quickest)
+  npm run test:db:start
+
+Option 2: Using Docker CLI Directly
+  docker run -d --name fahamni_test_db -p 5432:5432 -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres_test_password -e POSTGRES_DB=fahamni_test postgres:16-alpine
+
+Option 3: Using Local PostgreSQL Service (Linux / macOS)
+  sudo service postgresql start
+  # or
+  brew services start postgresql@16
+
+After starting PostgreSQL, re-run:
+  npm test
+================================================================================
+`;
 }
 
 async function ensureIsolatedDatabaseExists(testDbName: string): Promise<void> {
@@ -101,9 +298,12 @@ function pushDrizzleSchema(testDbName: string): void {
     stdio: 'inherit',
     env: {
       ...process.env,
+      SQL_HOST: process.env.SQL_HOST || '127.0.0.1',
       SQL_DB_NAME: testDbName,
+      SQL_USER: process.env.SQL_USER || 'postgres',
+      SQL_PASSWORD: process.env.SQL_PASSWORD || 'postgres_test_password',
       SQL_ADMIN_USER: process.env.SQL_ADMIN_USER || process.env.SQL_USER || 'postgres',
-      SQL_ADMIN_PASSWORD: process.env.SQL_ADMIN_PASSWORD ?? process.env.SQL_PASSWORD ?? '',
+      SQL_ADMIN_PASSWORD: process.env.SQL_ADMIN_PASSWORD || process.env.SQL_PASSWORD || 'postgres_test_password',
     },
   });
 }
@@ -335,6 +535,12 @@ async function seedDeterministicTaxonomy(testDbName: string): Promise<void> {
 
 export async function setupIsolatedQaDatabase(): Promise<string> {
   const testDbName = resolveIsolatedTestDbName();
+  const preflight = await checkPostgresPreflight(testDbName);
+  if (!preflight.ok) {
+    console.error(formatPreflightFailureMessage(preflight));
+    process.exit(1);
+  }
+
   await ensureIsolatedDatabaseExists(testDbName);
   pushDrizzleSchema(testDbName);
   await applySqlMigrations(testDbName);

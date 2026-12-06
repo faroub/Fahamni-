@@ -33,17 +33,38 @@ const configuredStatementTimeoutMs = parseBoundedInt(
   300_000
 );
 
+function parseSqlHostAndPort(rawHost: string, defaultPort = 5432): { host: string; port: number } {
+  const hostTrimmed = rawHost.trim();
+  if (process.env.SQL_PORT) {
+    const p = Number(process.env.SQL_PORT);
+    if (Number.isInteger(p) && p > 0) return { host: hostTrimmed, port: p };
+  }
+  if (!hostTrimmed.startsWith('/') && hostTrimmed.includes(':')) {
+    const parts = hostTrimmed.split(':');
+    const p = Number(parts[parts.length - 1]);
+    if (Number.isInteger(p) && p > 0) {
+      return { host: parts.slice(0, -1).join(':'), port: p };
+    }
+  }
+  return { host: hostTrimmed, port: defaultPort };
+}
+
 function buildPgConnectionConfig() {
-  const sqlHost = (process.env.SQL_HOST || '').trim();
-  const isUnixSocketHost = sqlHost.startsWith('/');
+  const rawHost = (process.env.SQL_HOST || '127.0.0.1').trim();
+  const { host, port } = parseSqlHostAndPort(rawHost);
+  const isUnixSocketHost = host.startsWith('/');
   const rawSsl = (process.env.SQL_SSL || 'disable').trim().toLowerCase();
   // Cloud SQL Auth Proxy Unix sockets encrypt traffic at the proxy layer and do not accept pg TLS.
   const useSsl = !isUnixSocketHost && (rawSsl === 'require' || rawSsl === 'true');
 
+  const user = (process.env.SQL_USER || 'postgres').trim();
+  const password = process.env.SQL_PASSWORD ?? '';
+
   return {
-    host: process.env.SQL_HOST,
-    user: process.env.SQL_USER,
-    password: process.env.SQL_PASSWORD,
+    host,
+    port,
+    user,
+    password,
     database: process.env.SQL_DB_NAME,
     connectionTimeoutMillis: configuredConnectionTimeoutMs,
     ...(useSsl ? { ssl: { rejectUnauthorized: true } } : {}),

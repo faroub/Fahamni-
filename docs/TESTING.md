@@ -9,17 +9,23 @@ This document defines the automated testing architecture, isolated test database
 All automated tests run against the isolated **`fahamni_test`** PostgreSQL database (`SQL_DB_NAME=fahamni_test`) and temporary filesystem storage directories so development/production data in `fahamni` is never modified.
 
 ```bash
+# Start local PostgreSQL test container on port 5432
+npm run test:db:start
+
 # Run the complete 14-suite QA pipeline (provisions fahamni_test + runs unit, api, e2e & frontend suites)
 npm test
 
 # Run individual test tiers
-npm run test:unit       # 10 unit/domain security & persistence suites (74 checks)
-npm run test:api        # Express API integration + DB helper suite (9 checks)
-npm run test:e2e        # All 12 critical student & administrator E2E workflows (12 checks)
-npm run test:frontend   # Static frontend audit + JSDOM React Testing Library suite (16 checks)
+npm run test:unit       # 10 unit/domain security & persistence suites
+npm run test:api        # Express API integration + DB helper suite
+npm run test:e2e        # All 12 critical student & administrator E2E workflows
+npm run test:frontend   # Static frontend audit + JSDOM React Testing Library suite (no PostgreSQL required)
 
 # Run full QA suite with V8 code coverage (c8) -> writes coverage/qa-report.json, coverage-summary.json & lcov.info
 npm run test:coverage
+
+# Stop local PostgreSQL test container
+npm run test:db:stop
 
 # Full local CI gate (typecheck + production build + bundle secret scan + full QA suite with coverage)
 npm run ci
@@ -35,14 +41,16 @@ SQL_DB_NAME=fahamni_test NODE_ENV=test SCHEDULER_ENABLED=false GEMINI_API_KEY=qa
 
 ## 2. Isolated Test Database & Data Hygiene
 
-### Database Isolation Guard (`assertIsolatedTestDatabase`)
-- Every database-backed test calls `assertIsolatedTestDatabase()` from `tests/helpers/qaFixtures.ts` (or equivalent DB guard) before executing any query.
+### Database Isolation Guard & Preflight Check (`checkPostgresPreflight`)
+- `scripts/run-qa-suite.ts` executes `checkPostgresPreflight(targetTestDb)` before initiating DB setup.
+- If PostgreSQL is unreachable or credentials fail, `npm test` outputs clear, copy-ready start instructions instead of emitting raw `ECONNREFUSED` process stack traces.
 - The guard verifies that the active PostgreSQL database (`SELECT current_database()`) ends with `_test` (default: `fahamni_test`) and aborts immediately if pointed at `fahamni` or any non-test database.
-- `scripts/qa-db-setup.ts` automatically:
-  1. Connects to the `postgres` maintenance database and creates `fahamni_test` if missing.
-  2. Pushes the Drizzle schema (`src/db/schema.ts`) via `drizzle-kit push --config=src/db/drizzle.config.ts`.
-  3. Applies idempotent SQL constraint & index migrations (`migrations/0004` through `migrations/0009`).
-  4. Purges only synthetic test profiles (`email LIKE '%.test'`, `email LIKE '%.local'`, `uid LIKE 'qa-%'`) and seeds deterministic Algerian ONEC academic taxonomy (`BAC`, `BEM`, `UNIVERSITY`, `MATH`, `PHY`, `SNV`, `3AS`, `4AM`, `L1`, `USTHB`, baseline published course & lesson).
+- `scripts/qa-db-setup.ts` automatically executes five deterministic setup stages:
+  1. **Preflight Connection Check**: Validates `SQL_HOST`, `SQL_PORT`, `SQL_USER`, `SQL_PASSWORD`, and target `_test` database reachability.
+  2. **Database Provisioning**: Connects to maintenance DB (`postgres`) and creates `fahamni_test` if missing.
+  3. **Schema Sync**: Pushes Drizzle schema (`src/db/schema.ts`) via `drizzle-kit push --config=src/db/drizzle.config.ts`.
+  4. **SQL Migrations**: Applies idempotent SQL constraint & index migrations (`migrations/0004_...sql` through `0011_...sql`).
+  5. **Taxonomy Seeding**: Purges synthetic QA test profiles (`email LIKE '%.test'`, `email LIKE '%.local'`, `uid LIKE 'qa-%'`) and seeds deterministic Algerian ONEC taxonomy (`BAC`, `BEM`, `UNIVERSITY`, `MATH`, `PHY`, `SNV`, `3AS`, `4AM`, `L1`, `USTHB`, baseline course & lesson).
 - Zero production customer data is ever read, copied, or mutated by tests.
 
 ### Isolated Document Storage (`createTempDocStorageRoot`)

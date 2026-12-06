@@ -104,9 +104,12 @@ export function discoverMigrationFiles(
   return discovered;
 }
 
+import { parseSqlHostAndPort } from './qa-db-setup.ts';
+
 function createMigrationPgPool(database: string, useAdminCreds = true): Pool {
-  const sqlHost = (process.env.SQL_HOST || '127.0.0.1').trim();
-  const isUnixSocketHost = sqlHost.startsWith('/');
+  const rawHost = (process.env.SQL_HOST || '127.0.0.1').trim();
+  const { host, port } = parseSqlHostAndPort(rawHost);
+  const isUnixSocketHost = host.startsWith('/');
   const rawSsl = (process.env.SQL_SSL || 'disable').trim().toLowerCase();
   const useSsl = !isUnixSocketHost && (rawSsl === 'require' || rawSsl === 'true');
 
@@ -114,11 +117,12 @@ function createMigrationPgPool(database: string, useAdminCreds = true): Pool {
     ? (process.env.SQL_ADMIN_USER || process.env.SQL_USER || 'postgres').trim()
     : (process.env.SQL_USER || 'postgres').trim();
   const password = useAdminCreds
-    ? (process.env.SQL_ADMIN_PASSWORD ?? process.env.SQL_PASSWORD ?? '')
-    : (process.env.SQL_PASSWORD ?? '');
+    ? (process.env.SQL_ADMIN_PASSWORD || process.env.SQL_PASSWORD || 'postgres_test_password').trim()
+    : (process.env.SQL_PASSWORD || 'postgres_test_password').trim();
 
   return new Pool({
-    host: sqlHost,
+    host,
+    port,
     user,
     password,
     database,

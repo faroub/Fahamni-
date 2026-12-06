@@ -3,7 +3,11 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { setupIsolatedQaDatabase } from './qa-db-setup.ts';
+import {
+  checkPostgresPreflight,
+  formatPreflightFailureMessage,
+  setupIsolatedQaDatabase,
+} from './qa-db-setup.ts';
 
 type SuiteKey = 'unit' | 'api' | 'e2e' | 'frontend' | 'all';
 
@@ -92,17 +96,40 @@ async function main() {
       : 'fahamni_test');
 
   if (!targetTestDb.endsWith('_test')) {
-    throw new Error(`Refusing to run QA suite against non-test DB "${targetTestDb}".`);
+    console.error(
+      formatPreflightFailureMessage({
+        ok: false,
+        host: process.env.SQL_HOST || '127.0.0.1',
+        port: 5432,
+        user: process.env.SQL_USER || 'postgres',
+        database: targetTestDb,
+        errorType: 'NON_TEST_DB',
+      })
+    );
+    process.exit(1);
   }
 
   const selected = ALL_SUITES.filter((entry) => suite === 'all' || entry.suite === suite);
-  console.log(
-    `[qa-runner] Running suite="${suite}" (${selected.length} test files) on isolated DB="${targetTestDb}"${coverage ? ' with c8 V8 coverage' : ''}...`
-  );
 
-  if (!skipDbSetup && suite !== 'frontend') {
-    process.env.SQL_DB_NAME = targetTestDb;
-    await setupIsolatedQaDatabase();
+  if (suite === 'frontend') {
+    console.log(
+      `[qa-runner] Running suite="frontend" (${selected.length} test files) in-memory (no PostgreSQL required)...`
+    );
+  } else {
+    console.log(
+      `[qa-runner] Running suite="${suite}" (${selected.length} test files) on isolated DB="${targetTestDb}"${coverage ? ' with c8 V8 coverage' : ''}...`
+    );
+
+    if (!skipDbSetup) {
+      const preflight = await checkPostgresPreflight(targetTestDb);
+      if (!preflight.ok) {
+        console.error(formatPreflightFailureMessage(preflight));
+        process.exit(1);
+      }
+
+      process.env.SQL_DB_NAME = targetTestDb;
+      await setupIsolatedQaDatabase();
+    }
   }
 
   const docRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'fahamni-qa-suite-docs-'));
@@ -122,6 +149,9 @@ async function main() {
         ...process.env,
         NODE_ENV: 'test',
         SQL_DB_NAME: targetTestDb,
+        SQL_PASSWORD: process.env.SQL_PASSWORD || 'postgres_test_password',
+        SQL_ADMIN_PASSWORD:
+          process.env.SQL_ADMIN_PASSWORD || process.env.SQL_PASSWORD || 'postgres_test_password',
         SCHEDULER_ENABLED: 'false',
         DOCUMENT_STORAGE_ROOT: docRoot,
         GEMINI_API_KEY: process.env.GEMINI_API_KEY || 'qa-mock-gemini-key',
