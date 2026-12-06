@@ -344,31 +344,167 @@ export function verifyLockfileIntegrity(rootDir: string = process.cwd()): {
   };
 }
 
-export function runLiveBunAuditJson(rootDir: string = process.cwd()): RawBunAuditJson {
-  let stdout = '';
+export function parseAuditJsonOutput(stdout: string): RawBunAuditJson | null {
+  const trimmed = stdout.trim();
+  if (!trimmed) return {};
+  const firstBrace = trimmed.indexOf('{');
+  if (firstBrace < 0) return null;
   try {
-    stdout = execFileSync('bun', ['audit', '--json'], {
+    const jsonSlice = trimmed.slice(firstBrace);
+    return JSON.parse(jsonSlice) as RawBunAuditJson;
+  } catch {
+    return null;
+  }
+}
+
+export function normalizeNpmAuditJson(npmReport: Record<string, unknown>): RawBunAuditJson {
+  const result: RawBunAuditJson = {};
+
+  const vulns = npmReport.vulnerabilities;
+  if (!vulns || typeof vulns !== 'object') return result;
+
+  for (const [topPkgName, vulnData] of Object.entries(vulns as Record<string, unknown>)) {
+    if (!vulnData || typeof vulnData !== 'object') continue;
+    const v = vulnData as { name?: string; severity?: string; via?: unknown[] };
+
+    const viaList = Array.isArray(v.via) ? v.via : [];
+    for (const item of viaList) {
+      if (typeof item === 'object' && item !== null) {
+        const adv = item as {
+          source?: number;
+          name?: string;
+          title?: string;
+          url?: string;
+          severity?: string;
+          range?: string;
+          vulnerable_versions?: string;
+        };
+        const targetPkg = adv.name || topPkgName;
+        const advisoryObj: BunAuditAdvisory = {
+          id: typeof adv.source === 'number' ? adv.source : 0,
+          url: typeof adv.url === 'string' ? adv.url : '',
+          title: typeof adv.title === 'string' ? adv.title : `${targetPkg} vulnerability`,
+          severity: (typeof adv.severity === 'string' &&
+          ['low', 'moderate', 'high', 'critical'].includes(adv.severity)
+            ? adv.severity
+            : typeof v.severity === 'string' &&
+              ['low', 'moderate', 'high', 'critical'].includes(v.severity)
+              ? v.severity
+              : 'high') as AdvisorySeverity,
+          vulnerable_versions:
+            typeof adv.range === 'string'
+              ? adv.range
+              : typeof adv.vulnerable_versions === 'string'
+                ? adv.vulnerable_versions
+                : '',
+        };
+
+        if (!result[targetPkg]) {
+          result[targetPkg] = [];
+        }
+        if (
+          !result[targetPkg].some(
+            (existing) =>
+              (existing.url && advisoryObj.url && existing.url === advisoryObj.url) ||
+              (existing.id && advisoryObj.id && existing.id === advisoryObj.id)
+          )
+        ) {
+          result[targetPkg].push(advisoryObj);
+        }
+      }
+    }
+  }
+
+  return result;
+}
+
+export function parseNpmAuditOutput(stdout: string): RawBunAuditJson | null {
+  const trimmed = stdout.trim();
+  if (!trimmed) return {};
+  const firstBrace = trimmed.indexOf('{');
+  if (firstBrace < 0) return null;
+  try {
+    const jsonSlice = trimmed.slice(firstBrace);
+    const parsed = JSON.parse(jsonSlice) as Record<string, unknown>;
+    return normalizeNpmAuditJson(parsed);
+  } catch {
+    return null;
+  }
+}
+
+export function runLiveAuditJson(rootDir: string = process.cwd()): {
+  rawReport: RawBunAuditJson;
+  toolUsed: 'bun' | 'npm';
+} {
+  // 1. Prefer bun audit when bun is available on PATH
+  try {
+    const stdout = execFileSync('bun', ['audit', '--json'], {
       cwd: rootDir,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-  } catch (err) {
-    // bun audit exits non-zero when advisories exist while still writing JSON to stdout
-    const execErr = err as { stdout?: string | Buffer };
-    if (execErr && execErr.stdout) {
-      stdout = Buffer.isBuffer(execErr.stdout)
+    const parsed = parseAuditJsonOutput(stdout);
+    if (parsed) {
+      return { rawReport: parsed, toolUsed: 'bun' };
+    }
+  } catch (err: unknown) {
+    const execErr = err as { code?: string; stdout?: string | Buffer };
+    if (execErr && execErr.code !== 'ENOENT' && execErr.stdout) {
+      const stdout = Buffer.isBuffer(execErr.stdout)
         ? execErr.stdout.toString('utf8')
         : String(execErr.stdout);
-    } else {
-      throw err;
+      const parsed = parseAuditJsonOutput(stdout);
+      if (parsed) {
+        return { rawReport: parsed, toolUsed: 'bun' };
+      }
+    }
+    // Bun is not installed (ENOENT) or failed to produce JSON; fallback to npm audit
+  }
+
+  // 2. Fall back to npm audit --json when bun is unavailable
+  try {
+    const stdout = execFileSync('npm', ['audit', '--json'], {
+      cwd: rootDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const parsed = parseNpmAuditOutput(stdout);
+    if (parsed) {
+      return { rawReport: parsed, toolUsed: 'npm' };
+    }
+  } catch (err: unknown) {
+    const execErr = err as { code?: string; stdout?: string | Buffer };
+    if (execErr && execErr.code !== 'ENOENT' && execErr.stdout) {
+      const stdout = Buffer.isBuffer(execErr.stdout)
+        ? execErr.stdout.toString('utf8')
+        : String(execErr.stdout);
+      const parsed = parseNpmAuditOutput(stdout);
+      if (parsed) {
+        return { rawReport: parsed, toolUsed: 'npm' };
+      }
+    }
+    if (execErr && execErr.code === 'ENOENT') {
+      console.error(
+        JSON.stringify({
+          event: 'dependency_audit_runner_not_found',
+          error: 'Neither Bun nor npm executable was found on PATH to execute dependency audit.',
+        })
+      );
+      process.exit(1);
     }
   }
 
-  const trimmed = stdout.trim();
-  if (!trimmed) return {};
-  const firstBrace = trimmed.indexOf('{');
-  const jsonSlice = firstBrace >= 0 ? trimmed.slice(firstBrace) : trimmed;
-  return JSON.parse(jsonSlice) as RawBunAuditJson;
+  console.error(
+    JSON.stringify({
+      event: 'dependency_audit_runner_failed',
+      error: 'Dependency audit tools (bun/npm) were unable to produce valid audit JSON.',
+    })
+  );
+  process.exit(1);
+}
+
+export function runLiveBunAuditJson(rootDir: string = process.cwd()): RawBunAuditJson {
+  return runLiveAuditJson(rootDir).rawReport;
 }
 
 const isDirectExecution =
@@ -386,7 +522,7 @@ if (isDirectExecution) {
     process.exit(1);
   }
 
-  const rawReport = runLiveBunAuditJson();
+  const { rawReport, toolUsed } = runLiveAuditJson();
   const evaluation = evaluateDependencyAuditReport(rawReport, {
     failOnUnapprovedModerate: true,
     failOnStaleExceptions: true,
@@ -395,6 +531,7 @@ if (isDirectExecution) {
   console.log(
     JSON.stringify({
       event: evaluation.ok ? 'dependency_audit_gate_passed' : 'dependency_audit_gate_failed',
+      toolUsed,
       totalAdvisories: evaluation.totalAdvisories,
       countsBySeverity: evaluation.countsBySeverity,
       blockedCount: evaluation.blockedAdvisories.length,
