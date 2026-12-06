@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Loader2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react';
 import { AuthProvider, accountToStudentProfile, useAuth } from './context/AuthContext';
 import { AuthGateView } from './components/AuthGateView';
 import { OnboardingView } from './components/OnboardingView';
@@ -10,6 +10,17 @@ import type { PendingTutorRequest } from './views/AITutorView';
 import { EXAM_ARCHIVE_PAPERS } from './data/curriculumData';
 import { apiFetch, parseApiJson } from './lib/api';
 import { subscribeStudyProgressUpdated } from './lib/studyProgressEvents';
+import {
+  clearActiveSimConfig,
+  clearPendingTutorRequest,
+  loadActiveSimConfig,
+  loadPendingTutorRequest,
+  navigateTo,
+  navigateToPage,
+  saveActiveSimConfig,
+  savePendingTutorRequest,
+  useCurrentRoute,
+} from './lib/router';
 import {
   PageId,
   SimulationConfig,
@@ -67,19 +78,26 @@ function FahamniWorkspace() {
     saveStudentProfile,
   } = useAuth();
 
-  const [activePage, setActivePage] = useState<PageId>('dashboard');
+  const currentRoute = useCurrentRoute();
+
   const [uiLang, setUiLang] = useState<UiLang>('ar');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const [pendingTutorRequest, setPendingTutorRequest] = useState<PendingTutorRequest | null>(null);
+  const [pendingTutorRequest, setPendingTutorRequest] = useState<PendingTutorRequest | null>(
+    () => loadPendingTutorRequest()
+  );
 
-  const [selectedPaperId, setSelectedPaperId] = useState<string>(EXAM_ARCHIVE_PAPERS[0].id);
+  const [selectedPaperId, setSelectedPaperId] = useState<string>(
+    () => currentRoute.paperId || EXAM_ARCHIVE_PAPERS[0].id
+  );
   const [viewerInitialMode, setViewerInitialMode] = useState<'split' | 'pdf' | 'ai'>('split');
   const [masteredPaperIds, setMasteredPaperIds] = useState<string[]>([]);
 
   const [simulatorModalOpen, setSimulatorModalOpen] = useState(false);
   const [simulatorInitialSubject, setSimulatorInitialSubject] = useState('Mathématiques');
-  const [activeSimConfig, setActiveSimConfig] = useState<SimulationConfig | null>(null);
+  const [activeSimConfig, setActiveSimConfig] = useState<SimulationConfig | null>(
+    () => loadActiveSimConfig()
+  );
 
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
   const [statusToast, setStatusToast] = useState<string | null>(null);
@@ -114,6 +132,32 @@ function FahamniWorkspace() {
     document.documentElement.dir = uiLang === 'ar' ? 'rtl' : 'ltr';
     document.documentElement.lang = uiLang;
   }, [uiLang]);
+
+  // Sync selectedPaperId if URL points to /exams/:paperId
+  useEffect(() => {
+    if (currentRoute.pageId === 'pdf-viewer' && currentRoute.paperId) {
+      setSelectedPaperId(currentRoute.paperId);
+    }
+  }, [currentRoute.pageId, currentRoute.paperId]);
+
+  // Guard /admin route for non-admin accounts
+  useEffect(() => {
+    if (account && account.role !== 'ADMIN' && currentRoute.pageId === 'admin-dashboard') {
+      navigateToPage('dashboard', undefined, { replace: true });
+    }
+  }, [account, currentRoute.pageId]);
+
+  // Guard /practice/active-exam if no valid simulation session exists
+  useEffect(() => {
+    if (currentRoute.pageId === 'active-exam') {
+      const config = activeSimConfig || loadActiveSimConfig();
+      if (!config) {
+        navigateToPage('practice-center', undefined, { replace: true });
+      } else if (!activeSimConfig) {
+        setActiveSimConfig(config);
+      }
+    }
+  }, [currentRoute.pageId, activeSimConfig]);
 
   const syncMasteredPapers = useCallback(async () => {
     if (!account) {
@@ -161,10 +205,56 @@ function FahamniWorkspace() {
 
   const handleNavigate = (page: PageId) => {
     if (page === 'admin-dashboard' && account?.role !== 'ADMIN') {
-      setActivePage('dashboard');
+      navigateToPage('dashboard', undefined, { replace: true });
       return;
     }
-    setActivePage(page);
+    navigateToPage(page);
+  };
+
+  const handleOpenExam = (paperId: string, mode: 'split' | 'pdf' | 'ai' = 'split') => {
+    setSelectedPaperId(paperId);
+    setViewerInitialMode(mode);
+    navigateToPage('pdf-viewer', paperId);
+  };
+
+  const handleToggleMastered = (paperId: string) => {
+    setMasteredPaperIds((prev) =>
+      prev.includes(paperId) ? prev.filter((id) => id !== paperId) : [...prev, paperId]
+    );
+  };
+
+  const handleCreateTutorSession = (initialPrompt?: string, subject = 'Maths (رياضيات)') => {
+    if (initialPrompt) {
+      const req = { prompt: initialPrompt, subject };
+      savePendingTutorRequest(req);
+      setPendingTutorRequest(req);
+    }
+    navigateToPage('ai-tutor');
+  };
+
+  const handleConsumePendingRequest = () => {
+    clearPendingTutorRequest();
+    setPendingTutorRequest(null);
+  };
+
+  const handleSaveProfileToDb = async (updated: StudentProfile) => {
+    await saveStudentProfile(updated, uiLang);
+    showToast(
+      uiLang === 'ar'
+        ? 'تم حفظ ملفك الشخصي في قاعدة البيانات بنجاح.'
+        : uiLang === 'fr'
+          ? 'Profil enregistré avec succès.'
+          : 'Profile saved successfully.'
+    );
+  };
+
+  const handleLogout = async () => {
+    clearActiveSimConfig();
+    clearPendingTutorRequest();
+    setPendingTutorRequest(null);
+    setActiveSimConfig(null);
+    await logout();
+    navigateTo('/', { replace: true });
   };
 
   if (loading) {
@@ -200,50 +290,22 @@ function FahamniWorkspace() {
         uiLang={uiLang}
         onChangeLang={setUiLang}
         onComplete={completeOnboarding}
-        onLogout={logout}
+        onLogout={handleLogout}
       />
     );
   }
 
-  const handleOpenExam = (paperId: string, mode: 'split' | 'pdf' | 'ai' = 'split') => {
-    setSelectedPaperId(paperId);
-    setViewerInitialMode(mode);
-    setActivePage('pdf-viewer');
-  };
-
-  const handleToggleMastered = (paperId: string) => {
-    setMasteredPaperIds((prev) =>
-      prev.includes(paperId) ? prev.filter((id) => id !== paperId) : [...prev, paperId]
-    );
-  };
-
-  const handleCreateTutorSession = (initialPrompt?: string, subject = 'Maths (رياضيات)') => {
-    if (initialPrompt) {
-      setPendingTutorRequest({ prompt: initialPrompt, subject });
-    }
-    setActivePage('ai-tutor');
-  };
-
-  const handleSaveProfileToDb = async (updated: StudentProfile) => {
-    await saveStudentProfile(updated, uiLang);
-    showToast(
-      uiLang === 'ar'
-        ? 'تم حفظ ملفك الشخصي في قاعدة البيانات بنجاح.'
-        : uiLang === 'fr'
-          ? 'Profil enregistré avec succès.'
-          : 'Profile saved successfully.'
-    );
-  };
+  const activePageKey = currentRoute.pageId === 'not-found' ? 'dashboard' : currentRoute.pageId;
 
   return (
     <div className="min-h-screen bg-background text-on-surface">
       <Sidebar
-        activePage={activePage}
+        activePage={activePageKey}
         uiLang={uiLang}
         onChangeLang={handleChangeLang}
         onNavigate={handleNavigate}
         onOpenUpgrade={() => setUpgradeModalOpen(true)}
-        onLogout={logout}
+        onLogout={handleLogout}
         profile={profile}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
@@ -272,7 +334,7 @@ function FahamniWorkspace() {
             </div>
           )}
 
-          {activePage === 'dashboard' && (
+          {currentRoute.pageId === 'dashboard' && (
             <DashboardView
               profile={profile}
               uiLang={uiLang}
@@ -286,6 +348,38 @@ function FahamniWorkspace() {
               }}
               onGoalUpdated={refreshAccount}
             />
+          )}
+
+          {currentRoute.pageId === 'not-found' && (
+            <div className="p-8 max-w-xl mx-auto mt-12 bg-surface-container-lowest rounded-2xl border border-outline-variant/30 text-center space-y-4">
+              <AlertTriangle className="w-10 h-10 text-error mx-auto" />
+              <h2 className="font-display-heading text-xl font-bold text-on-surface">
+                {uiLang === 'ar'
+                  ? 'الصفحة غير موجودة (404)'
+                  : uiLang === 'fr'
+                    ? 'Page introuvable (404)'
+                    : 'Page Not Found (404)'}
+              </h2>
+              <p className="text-xs text-on-surface-variant leading-relaxed">
+                {uiLang === 'ar'
+                  ? 'العنوان الذي طلتبته غير موجود أو تم نقله. يرجى العودة إلى الصفحة الرئيسية.'
+                  : uiLang === 'fr'
+                    ? 'L’adresse demandée n’existe pas ou a été déplacée. Revenez au tableau de bord.'
+                    : 'The requested address does not exist or has been moved. Return to the dashboard.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => navigateToPage('dashboard')}
+                aria-label={uiLang === 'ar' ? 'العودة للرئيسية' : uiLang === 'fr' ? 'Retour au tableau de bord' : 'Return to Dashboard'}
+                className="px-5 py-2.5 rounded-xl bg-primary-container text-on-primary text-xs font-bold shadow-xs hover:bg-primary transition-colors cursor-pointer"
+              >
+                {uiLang === 'ar'
+                  ? 'العودة إلى لوحة التحكم'
+                  : uiLang === 'fr'
+                    ? 'Retour au tableau de bord'
+                    : 'Return to Dashboard'}
+              </button>
+            </div>
           )}
 
           <Suspense
@@ -306,24 +400,24 @@ function FahamniWorkspace() {
               </div>
             }
           >
-            {activePage === 'ai-tutor' && (
+            {currentRoute.pageId === 'ai-tutor' && (
               <AITutorView
                 profile={profile}
                 pendingRequest={pendingTutorRequest}
-                onConsumePendingRequest={() => setPendingTutorRequest(null)}
+                onConsumePendingRequest={handleConsumePendingRequest}
                 onOpenExamArchive={() => handleNavigate('exam-archive')}
                 onOpenUpgrade={() => setUpgradeModalOpen(true)}
               />
             )}
 
-            {activePage === 'exam-archive' && (
+            {currentRoute.pageId === 'exam-archive' && (
               <ExamArchiveView
                 onOpenExam={handleOpenExam}
                 masteredPaperIds={masteredPaperIds}
               />
             )}
 
-            {activePage === 'pdf-viewer' && (
+            {currentRoute.pageId === 'pdf-viewer' && (
               <SideBySideViewerView
                 paperId={selectedPaperId}
                 initialMode={viewerInitialMode}
@@ -339,7 +433,7 @@ function FahamniWorkspace() {
               />
             )}
 
-            {activePage === 'practice-center' && (
+            {currentRoute.pageId === 'practice-center' && (
               <PracticeCenterView
                 onLaunchSimulatorModal={() => {
                   setSimulatorInitialSubject('Mathématiques');
@@ -349,12 +443,16 @@ function FahamniWorkspace() {
               />
             )}
 
-            {activePage === 'active-exam' && (
+            {currentRoute.pageId === 'active-exam' && (
               activeSimConfig ? (
                 <ActiveExamSessionView
                   config={activeSimConfig}
                   profile={profile}
-                  onExitSession={() => handleNavigate('practice-center')}
+                  onExitSession={() => {
+                    clearActiveSimConfig();
+                    setActiveSimConfig(null);
+                    handleNavigate('practice-center');
+                  }}
                 />
               ) : (
                 <div className="p-8 max-w-xl mx-auto mt-10 bg-surface-container-lowest rounded-2xl border border-outline-variant/30 text-center space-y-4">
@@ -392,7 +490,7 @@ function FahamniWorkspace() {
               )
             )}
 
-            {activePage === 'my-learning' && (
+            {currentRoute.pageId === 'my-learning' && (
               <LearningRoadmapView
                 onAskTutorTopic={(prompt, subj) => handleCreateTutorSession(prompt, subj)}
                 onNavigate={handleNavigate}
@@ -400,24 +498,24 @@ function FahamniWorkspace() {
               />
             )}
 
-            {activePage === 'my-progress' && (
+            {currentRoute.pageId === 'my-progress' && (
               <ProgressAnalyticsView onNavigateToPractice={() => handleNavigate('practice-center')} />
             )}
 
-            {activePage === 'achievements' && (
+            {currentRoute.pageId === 'achievements' && (
               <AchievementsView onNavigate={handleNavigate} />
             )}
 
-            {activePage === 'profile-settings' && (
+            {currentRoute.pageId === 'profile-settings' && (
               <ProfileSettingsView
                 profile={profile}
                 onSaveProfile={handleSaveProfileToDb}
                 onOpenRechargeModal={() => setUpgradeModalOpen(true)}
-                onLogout={logout}
+                onLogout={handleLogout}
               />
             )}
 
-            {activePage === 'admin-dashboard' && account.role === 'ADMIN' && (
+            {currentRoute.pageId === 'admin-dashboard' && account.role === 'ADMIN' && (
               <AdminDashboardView />
             )}
           </Suspense>
@@ -432,8 +530,9 @@ function FahamniWorkspace() {
             onClose={() => setSimulatorModalOpen(false)}
             onStartExam={(cfg) => {
               setActiveSimConfig(cfg);
+              saveActiveSimConfig(cfg);
               setSimulatorModalOpen(false);
-              setActivePage('active-exam');
+              navigateToPage('active-exam');
             }}
           />
         )}

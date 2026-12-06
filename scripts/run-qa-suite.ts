@@ -31,6 +31,7 @@ const ALL_SUITES: SuiteEntry[] = [
   { suite: 'e2e', file: 'tests/e2e-critical-workflows.test.ts' },
   { suite: 'frontend', file: 'tests/frontend-audit-verification.test.ts' },
   { suite: 'frontend', file: 'tests/frontend-components.test.ts' },
+  { suite: 'frontend', file: 'tests/frontend-routing.test.ts' },
 ];
 
 interface FileReport {
