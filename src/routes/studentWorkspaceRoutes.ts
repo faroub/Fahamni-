@@ -65,6 +65,7 @@ import {
   saveDailyStudyGoalConfig,
   toggleDailyStudyTask,
 } from '../services/studyGoalService.ts';
+import { handleApiRouteError } from './routeErrorHandler.ts';
 import {
   createRequestAbortSignal,
   extractAiIdempotencyKey,
@@ -92,13 +93,12 @@ export function registerStudentDashboardAndExamRoutes(
 ): void {
   const { requireAuth, aiClientOption } = deps;
 
-  app.get('/api/catalog/taxonomy', requireAuth, async (_req: AuthRequest, res) => {
+  app.get('/api/catalog/taxonomy', requireAuth, async (req: AuthRequest, res) => {
     try {
       const taxonomy = await getAcademicTaxonomy();
       return res.json(taxonomy);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to load academic taxonomy.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Failed to load academic taxonomy.');
     }
   });
 
@@ -110,8 +110,7 @@ export function registerStudentDashboardAndExamRoutes(
         aiConfigured: Boolean(aiClientOption) || isGeminiApiKeyConfigured(),
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to load dashboard data.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Failed to load dashboard data.');
     }
   });
 
@@ -120,9 +119,12 @@ export function registerStudentDashboardAndExamRoutes(
       const dailyGoalProgress = await getDailyStudyGoalSnapshot(req.account!.uid);
       return res.json({ dailyGoalProgress });
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Failed to load daily study goal progress.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Failed to load daily study goal progress.'
+      );
     }
   });
 
@@ -133,9 +135,12 @@ export function registerStudentDashboardAndExamRoutes(
       const trends = await getDailyStudyGoalTrends(req.account!.uid, days);
       return res.json(trends);
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Failed to load 30-day study goal trends.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Failed to load 30-day study goal trends.'
+      );
     }
   });
 
@@ -145,9 +150,12 @@ export function registerStudentDashboardAndExamRoutes(
       const achievements = await getStudentAchievements(req.account!.uid, tzOffsetMinutes);
       return res.json(achievements);
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Failed to load student achievements.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Failed to load student achievements.'
+      );
     }
   });
 
@@ -170,9 +178,12 @@ export function registerStudentDashboardAndExamRoutes(
       });
       return res.json(leaderboard);
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Failed to load weekly leaderboard.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Failed to load weekly leaderboard.'
+      );
     }
   });
 
@@ -181,9 +192,12 @@ export function registerStudentDashboardAndExamRoutes(
       const payload = await getGlobalLearningStreaksLeaderboard(req.account!.uid);
       return res.json(payload);
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Failed to load global learning streaks.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Failed to load global learning streaks.'
+      );
     }
   });
 
@@ -252,9 +266,12 @@ export function registerStudentDashboardAndExamRoutes(
       });
       return res.json(result);
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Unable to save daily study goal configuration.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Unable to save daily study goal configuration.'
+      );
     }
   });
 
@@ -332,12 +349,12 @@ export function registerStudentDashboardAndExamRoutes(
       });
       return res.status(201).json(persisted);
     } catch (error) {
-      if (error instanceof AssessmentError) {
-        return res.status(error.statusCode).json({ error: error.message, code: error.code });
-      }
-      const message =
-        error instanceof Error ? error.message : 'Unable to persist study goal progress.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Unable to persist study goal progress.'
+      );
     }
   });
 
@@ -361,11 +378,7 @@ export function registerStudentDashboardAndExamRoutes(
       });
       return res.status(201).json(persisted);
     } catch (error) {
-      if (error instanceof AssessmentError) {
-        return res.status(error.statusCode).json({ error: error.message, code: error.code });
-      }
-      const message = error instanceof Error ? error.message : 'Unable to save study session.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Unable to save study session.');
     }
   });
 
@@ -386,11 +399,12 @@ export function registerStudentDashboardAndExamRoutes(
       });
       return res.status(201).json(result);
     } catch (error) {
-      if (error instanceof AssessmentError) {
-        return res.status(error.statusCode).json({ error: error.message, code: error.code });
-      }
-      const message = error instanceof Error ? error.message : 'Unable to create daily study task.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Unable to create daily study task.'
+      );
     }
   });
 
@@ -417,11 +431,12 @@ export function registerStudentDashboardAndExamRoutes(
       }
       return res.json(result);
     } catch (error) {
-      if (error instanceof AssessmentError) {
-        return res.status(error.statusCode).json({ error: error.message, code: error.code });
-      }
-      const message = error instanceof Error ? error.message : 'Unable to update daily study task.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Unable to update daily study task.'
+      );
     }
   });
 
@@ -441,8 +456,12 @@ export function registerStudentDashboardAndExamRoutes(
       }
       return res.json(result);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to delete daily study task.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Unable to delete daily study task.'
+      );
     }
   });
 
@@ -477,8 +496,7 @@ export function registerStudentDashboardAndExamRoutes(
 
       return res.json({ exams: items, total: items.length });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to load exams.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Failed to load exams.');
     }
   });
 
@@ -496,8 +514,7 @@ export function registerStudentDashboardAndExamRoutes(
       }
       return res.json(detail);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to load exam details.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Failed to load exam details.');
     }
   });
 
@@ -513,8 +530,7 @@ export function registerStudentDashboardAndExamRoutes(
       }
       return res.json({ examId, isFavorite });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to update favorite.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Failed to update favorite.');
     }
   });
 
@@ -530,8 +546,7 @@ export function registerStudentDashboardAndExamRoutes(
       }
       return res.json({ examId, isBookmarked });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to update bookmark.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Failed to update bookmark.');
     }
   });
 
@@ -547,8 +562,7 @@ export function registerStudentDashboardAndExamRoutes(
       }
       return res.json({ examId, isMastered });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to update mastery status.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Failed to update mastery status.');
     }
   });
 }
@@ -568,9 +582,12 @@ export function registerLearningSubscriptionAndNotificationRoutes(
       const analytics = await getStudentProgressAnalytics(req.account!, timeframe);
       return res.json(analytics);
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Unable to compute progress analytics.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Unable to compute progress analytics.'
+      );
     }
   });
 
@@ -579,8 +596,12 @@ export function registerLearningSubscriptionAndNotificationRoutes(
       const workspace = await getLearningWorkspace(req.account!);
       return res.json(workspace);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to load learning roadmap.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Unable to load learning roadmap.'
+      );
     }
   });
 
@@ -618,9 +639,12 @@ export function registerLearningSubscriptionAndNotificationRoutes(
         }).catch(() => {});
         return res.json({ progress: updated });
       } catch (error) {
-        const message =
-          error instanceof Error ? error.message : 'Unable to update lesson progress.';
-        return res.status(500).json({ error: message });
+        return handleApiRouteError(
+          res,
+          req,
+          error,
+          'Unable to update lesson progress.'
+        );
       }
     }
   );
@@ -648,8 +672,12 @@ export function registerLearningSubscriptionAndNotificationRoutes(
         targetGrade: updated.targetGrade,
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to update learning goals.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Unable to update learning goals.'
+      );
     }
   });
 
@@ -658,8 +686,12 @@ export function registerLearningSubscriptionAndNotificationRoutes(
       const overview = await getSubscriptionOverview(req.account!);
       return res.json(overview);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to load subscription data.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Unable to load subscription data.'
+      );
     }
   });
 
@@ -692,16 +724,12 @@ export function registerLearningSubscriptionAndNotificationRoutes(
           : 201;
       return res.status(statusCode).json(result);
     } catch (err) {
-      if (err instanceof FinancialError) {
-        return res.status(err.statusCode).json({ error: err.message, code: err.code });
-      }
-      if (err instanceof Error && (err as Error & { statusCode?: number }).statusCode) {
-        return res
-          .status((err as Error & { statusCode?: number }).statusCode!)
-          .json({ error: err.message });
-      }
-      const message = err instanceof Error ? err.message : 'Unable to process subscription change.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        err,
+        'Unable to process subscription change.'
+      );
     }
   });
 
@@ -728,11 +756,12 @@ export function registerLearningSubscriptionAndNotificationRoutes(
       });
       return res.status(result.idempotentReplay ? 200 : 202).json(result);
     } catch (error) {
-      if (error instanceof FinancialError) {
-        return res.status(error.statusCode).json({ error: error.message, code: error.code });
-      }
-      const message = error instanceof Error ? error.message : 'Unable to initiate wallet top-up.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Unable to initiate wallet top-up.'
+      );
     }
   });
 
@@ -752,12 +781,12 @@ export function registerLearningSubscriptionAndNotificationRoutes(
         });
         return res.json(result);
       } catch (error) {
-        if (error instanceof FinancialError) {
-          return res.status(error.statusCode).json({ error: error.message, code: error.code });
-        }
-        const message =
-          error instanceof Error ? error.message : 'Unable to cancel pending payment.';
-        return res.status(500).json({ error: message });
+        return handleApiRouteError(
+          res,
+          req,
+          error,
+          'Unable to cancel pending payment.'
+        );
       }
     }
   );
@@ -808,11 +837,12 @@ export function registerLearningSubscriptionAndNotificationRoutes(
       }
       return res.status(200).json(outcome);
     } catch (error) {
-      if (error instanceof FinancialError) {
-        return res.status(error.statusCode).json({ error: error.message, code: error.code });
-      }
-      console.error('Error processing verified payment webhook:', error);
-      return res.status(500).json({ error: 'Unable to process payment settlement webhook.' });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Unable to process payment settlement webhook.'
+      );
     }
   });
 
@@ -834,8 +864,12 @@ export function registerLearningSubscriptionAndNotificationRoutes(
         smartReminderTriggered: evalResult?.notificationCreated ?? false,
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to fetch notifications.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Unable to fetch notifications.'
+      );
     }
   });
 
@@ -848,9 +882,12 @@ export function registerLearningSubscriptionAndNotificationRoutes(
       }
       return res.json({ insight });
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Unable to analyze peak study window.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Unable to analyze peak study window.'
+      );
     }
   });
 
@@ -872,9 +909,12 @@ export function registerLearningSubscriptionAndNotificationRoutes(
         unreadCount: list.unreadCount,
       });
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Unable to evaluate smart reminders.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Unable to evaluate smart reminders.'
+      );
     }
   });
 
@@ -890,8 +930,26 @@ export function registerLearningSubscriptionAndNotificationRoutes(
       }
       return res.json({ notification: updated });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to update notification.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Unable to update notification.'
+      );
+    }
+  });
+
+  app.post('/api/notifications/read-all', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      await markAllNotificationsRead(req.account!.uid);
+      return res.json({ ok: true });
+    } catch (error) {
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Unable to mark notifications read.'
+      );
     }
   });
 

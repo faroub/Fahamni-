@@ -68,6 +68,7 @@ import {
 import { AssessmentError } from '../services/gradingValidation.ts';
 import { persistStudyGoalProgress } from '../services/studyGoalService.ts';
 import { generateTutorConversationPdfBuffer } from '../services/tutorPdfExportService.ts';
+import { handleApiRouteError } from './routeErrorHandler.ts';
 import {
   createRequestAbortSignal,
   extractAiIdempotencyKey,
@@ -96,8 +97,7 @@ export function registerTutorAndPracticeRoutes(
       const usage = await getDailyAiUsage(req.account!);
       return res.json({ usage });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to fetch AI usage.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Unable to fetch AI usage.');
     }
   });
 
@@ -135,8 +135,7 @@ export function registerTutorAndPracticeRoutes(
         usage,
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to load conversations.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Unable to load conversations.');
     }
   });
 
@@ -157,11 +156,7 @@ export function registerTutorAndPracticeRoutes(
       });
       return res.status(201).json(result);
     } catch (error) {
-      if (error instanceof TutorPersistenceError) {
-        return res.status(error.statusCode).json({ error: error.message, code: error.code });
-      }
-      const message = error instanceof Error ? error.message : 'Unable to create conversation.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Unable to create conversation.');
     }
   });
 
@@ -193,8 +188,7 @@ export function registerTutorAndPracticeRoutes(
       }
       return res.json(data);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to load conversation.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Unable to load conversation.');
     }
   });
 
@@ -231,9 +225,12 @@ export function registerTutorAndPracticeRoutes(
         });
         return res.send(pdfBuffer);
       } catch (error) {
-        const message =
-          error instanceof Error ? error.message : 'Unable to export conversation as PDF.';
-        return res.status(500).json({ error: message });
+        return handleApiRouteError(
+          res,
+          req,
+          error,
+          'Unable to export conversation as PDF.'
+        );
       }
     }
   );
@@ -258,8 +255,7 @@ export function registerTutorAndPracticeRoutes(
       }
       return res.json({ conversation: updated });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to update conversation.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Unable to update conversation.');
     }
   });
 
@@ -276,8 +272,7 @@ export function registerTutorAndPracticeRoutes(
       }
       return res.json({ deleted: true, id: convId });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to delete conversation.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Unable to delete conversation.');
     }
   });
 
@@ -302,8 +297,7 @@ export function registerTutorAndPracticeRoutes(
         }
         return res.json({ message: updated });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unable to save feedback.';
-        return res.status(500).json({ error: message });
+        return handleApiRouteError(res, req, error, 'Unable to save feedback.');
       }
     }
   );
@@ -974,9 +968,12 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
         recentAttempts,
       });
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Unable to load practice exercises.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Unable to load practice exercises.'
+      );
     }
   });
 
@@ -992,8 +989,12 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
       }
       return res.json({ exercise });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to load practice exercise.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Unable to load practice exercise.'
+      );
     }
   });
 
@@ -1229,12 +1230,12 @@ ${wrapUntrustedContent('STUDENT_SOLUTION', cleanAnswer, nonce)}`;
       });
       return res.status(201).json({ session });
     } catch (error) {
-      if (error instanceof AssessmentError) {
-        return res.status(error.statusCode).json({ error: error.message, code: error.code });
-      }
-      const message =
-        error instanceof Error ? error.message : 'Unable to start mock exam session.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Unable to start mock exam session.'
+      );
     }
   });
 
@@ -1258,12 +1259,12 @@ ${wrapUntrustedContent('STUDENT_SOLUTION', cleanAnswer, nonce)}`;
         });
         return res.json({ session });
       } catch (error) {
-        if (error instanceof AssessmentError) {
-          return res.status(error.statusCode).json({ error: error.message, code: error.code });
-        }
-        const message =
-          error instanceof Error ? error.message : 'Unable to update mock session sujet.';
-        return res.status(500).json({ error: message });
+        return handleApiRouteError(
+          res,
+          req,
+          error,
+          'Unable to update mock session sujet.'
+        );
       }
     }
   );
@@ -1311,12 +1312,12 @@ ${wrapUntrustedContent('STUDENT_SOLUTION', cleanAnswer, nonce)}`;
 
       return res.status(outcome.idempotentReplay ? 200 : 201).json(outcome);
     } catch (error) {
-      if (error instanceof AssessmentError) {
-        return res.status(error.statusCode).json({ error: error.message, code: error.code });
-      }
-      const message =
-        error instanceof Error ? error.message : 'Failed to save mock exam attempt.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Failed to save mock exam attempt.'
+      );
     }
   });
 

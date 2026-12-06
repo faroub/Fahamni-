@@ -38,6 +38,8 @@ import {
   schedulerLeases,
   studentProfiles,
 } from '../src/db/schema.ts';
+import { IdentityError } from '../src/db/users.ts';
+import { handleApiRouteError } from '../src/routes/routeErrorHandler.ts';
 import {
   abortAllActiveSchedulerJobs,
   finalizeDistributedLease,
@@ -1285,6 +1287,111 @@ async function main() {
         } finally {
           await db.delete(schedulerLeases).where(eq(schedulerLeases.jobName, jobNameA));
           await db.delete(schedulerLeases).where(eq(schedulerLeases.jobName, jobNameB));
+        }
+      }
+    );
+
+    await runTest(
+      '15. Route error handler (handleApiRouteError) sanitizes unexpected 500 errors, strips secret markers/SQL/paths & preserves correlation IDs',
+      async () => {
+        const app = express();
+        app.use(correlationIdMiddleware);
+
+        app.get('/api/test/db-secret-leak', (req, res) => {
+          try {
+            const fakeDbErr = Object.assign(
+              new Error(
+                "SELECT * FROM users WHERE password = 'SECRET_MARKER_SQL_INJECTION_EXPOSED' AND token = 'SECRET_TOKEN_MARKER';"
+              ),
+              { code: '42P01', table: 'users' }
+            );
+            throw fakeDbErr;
+          } catch (err) {
+            return handleApiRouteError(res, req, err, 'Unable to query user profile.');
+          }
+        });
+
+        app.get('/api/test/fs-path-leak', (req, res) => {
+          try {
+            throw new Error(
+              "ENOENT: no such file or directory, open '/var/data/fahamni/storage/secret_keys_SECRET_MARKER_PATH_EXPOSED.pem'"
+            );
+          } catch (err) {
+            return handleApiRouteError(res, req, err, 'Unable to access document storage.');
+          }
+        });
+
+        app.get('/api/test/safe-domain-4xx', (req, res) => {
+          try {
+            throw new IdentityError(400, 'USER_EXISTS', 'Email address is already in use.');
+          } catch (err) {
+            return handleApiRouteError(res, req, err, 'Fallback message');
+          }
+        });
+
+        const { server, baseUrl } = await listenEphemeral(app);
+        try {
+          // 1. Synthetic DB error with secret marker -> 500 with sanitized message & preserved correlation ID
+          const dbRes = await fetch(`${baseUrl}/api/test/db-secret-leak`, {
+            headers: { 'X-Correlation-Id': 'corr-secret-test-111' },
+          });
+          assert.equal(dbRes.status, 500);
+          assert.equal(dbRes.headers.get('x-correlation-id'), 'corr-secret-test-111');
+          const dbJson = (await dbRes.json()) as { error: string; code: string; correlationId: string };
+          assert.equal(dbJson.error, 'Unable to query user profile.');
+          assert.equal(dbJson.code, 'INTERNAL_SERVER_ERROR');
+          assert.equal(dbJson.correlationId, 'corr-secret-test-111');
+
+          const dbRawText = JSON.stringify(dbJson);
+          assert.equal(
+            dbRawText.includes('SECRET_MARKER_SQL_INJECTION_EXPOSED'),
+            false,
+            '500 response body MUST NOT expose SQL query or secret marker'
+          );
+          assert.equal(
+            dbRawText.includes('SECRET_TOKEN_MARKER'),
+            false,
+            '500 response body MUST NOT expose secret token marker'
+          );
+          assert.equal(
+            dbRawText.includes('SELECT * FROM'),
+            false,
+            '500 response body MUST NOT expose raw SQL statement'
+          );
+
+          // 2. Synthetic filesystem path error with secret marker -> 500 with sanitized message
+          const fsRes = await fetch(`${baseUrl}/api/test/fs-path-leak`, {
+            headers: { 'X-Correlation-Id': 'corr-secret-test-222' },
+          });
+          assert.equal(fsRes.status, 500);
+          const fsJson = (await fsRes.json()) as { error: string; code: string; correlationId: string };
+          assert.equal(fsJson.error, 'Unable to access document storage.');
+          assert.equal(fsJson.code, 'INTERNAL_SERVER_ERROR');
+          assert.equal(fsJson.correlationId, 'corr-secret-test-222');
+
+          const fsRawText = JSON.stringify(fsJson);
+          assert.equal(
+            fsRawText.includes('SECRET_MARKER_PATH_EXPOSED'),
+            false,
+            '500 response body MUST NOT expose file path or secret marker'
+          );
+          assert.equal(
+            fsRawText.includes('/var/data/fahamni'),
+            false,
+            '500 response body MUST NOT expose internal file directory'
+          );
+
+          // 3. Safe domain 4xx error -> 400 with intentional domain error message & code preserved
+          const domainRes = await fetch(`${baseUrl}/api/test/safe-domain-4xx`, {
+            headers: { 'X-Correlation-Id': 'corr-secret-test-333' },
+          });
+          assert.equal(domainRes.status, 400);
+          const domainJson = (await domainRes.json()) as { error: string; code: string; correlationId: string };
+          assert.equal(domainJson.error, 'Email address is already in use.');
+          assert.equal(domainJson.code, 'USER_EXISTS');
+          assert.equal(domainJson.correlationId, 'corr-secret-test-333');
+        } finally {
+          await closeHttpServer(server);
         }
       }
     );

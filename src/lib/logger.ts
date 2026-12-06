@@ -15,7 +15,7 @@ const requestContextStorage = new AsyncLocalStorage<RequestLogContext>();
 
 const SAFE_CORRELATION_ID_RE = /^[A-Za-z0-9._-]{8,64}$/;
 const SENSITIVE_KEY_RE =
-  /^(authorization|cookie|set-cookie|password|sql_password|sql_admin_password|token|idtoken|accesstoken|refreshtoken|secret|apikey|api_key|gemini_api_key|chargily_api_key|chargily_webhook_secret|payment_webhook_secret|admin_bootstrap_token|x-admin-confirm|x-chargily-signature|filebase64|attachmentbase64|dataurl|rawbody)$/i;
+  /^(authorization|cookie|set-cookie|password|sql_password|sql_admin_password|token|idtoken|accesstoken|refreshtoken|secret|apikey|api_key|gemini_api_key|chargily_api_key|chargily_webhook_secret|payment_webhook_secret|admin_bootstrap_token|x-admin-confirm|x-chargily-signature|filebase64|attachmentbase64|dataurl|rawbody|prompt|prompttext|tutorprompt|userprompt|pdfbuffer|pdfbytes|privatekey|credentials)$/i;
 
 const LEVEL_RANK: Record<LogLevel, number> = {
   debug: 10,

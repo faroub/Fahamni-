@@ -52,6 +52,7 @@ import {
   syncExamArchiveFromManifest,
 } from '../services/examArchiveSyncService.ts';
 import { broadcastDailyGoalUpdate } from '../services/studyGoalService.ts';
+import { handleApiRouteError } from './routeErrorHandler.ts';
 import {
   handleAiRouteError,
   type RouteDependencies,
@@ -116,11 +117,7 @@ export function registerAccountAndBootstrapRoutes(
       const updated = await completeStudentOnboarding(req.account!.uid, parsed.data);
       return res.json({ account: updated });
     } catch (error) {
-      if (error instanceof IdentityError) {
-        return res.status(error.statusCode).json({ error: error.message, code: error.code });
-      }
-      const message = error instanceof Error ? error.message : 'Failed to save onboarding.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Failed to save onboarding.');
     }
   });
 
@@ -157,22 +154,22 @@ export function registerAccountAndBootstrapRoutes(
       }
       return res.json({ account: updated });
     } catch (error) {
-      if (error instanceof IdentityError) {
-        return res.status(error.statusCode).json({ error: error.message, code: error.code });
-      }
-      const message = error instanceof Error ? error.message : 'Failed to update profile.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Failed to update profile.');
     }
   });
 
   // Explicit, auditable one-time first-administrator bootstrap endpoints (fail-closed)
-  app.get('/api/admin/bootstrap/status', requireAuth, async (_req: AuthRequest, res) => {
+  app.get('/api/admin/bootstrap/status', requireAuth, async (req: AuthRequest, res) => {
     try {
       const status = await getAdminBootstrapStatus();
       return res.json(status);
     } catch (error) {
-      console.error('Failed to read admin bootstrap status:', error);
-      return res.status(500).json({ error: 'Unable to check administrator bootstrap status.' });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Unable to check administrator bootstrap status.'
+      );
     }
   });
 
@@ -225,12 +222,12 @@ export function registerAccountAndBootstrapRoutes(
       });
       return res.status(200).json({ account, bootstrapped: true });
     } catch (error) {
-      if (error instanceof IdentityError) {
-        return res.status(error.statusCode).json({ error: error.message, code: error.code });
-      }
-      const message =
-        error instanceof Error ? error.message : 'Unable to complete administrator bootstrap.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Unable to complete administrator bootstrap.'
+      );
     }
   });
 }
@@ -349,15 +346,7 @@ export function registerAdminAndDocumentRoutes(
       });
       return res.send(pdfBuffer);
     } catch (error) {
-      if (error instanceof DocumentStorageError) {
-        return res.status(error.statusCode).json({ error: error.message, code: error.code });
-      }
-      const status =
-        error instanceof Error && (error as Error & { statusCode?: number }).statusCode === 403
-          ? 403
-          : 500;
-      const message = error instanceof Error ? error.message : 'Unable to stream exam PDF.';
-      return res.status(status).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Unable to stream exam PDF.');
     }
   });
 
@@ -383,15 +372,7 @@ export function registerAdminAndDocumentRoutes(
       });
       return pipeConfinedPdfStream(res, result.createReadStream);
     } catch (error) {
-      if (error instanceof DocumentStorageError) {
-        return res.status(error.statusCode).json({ error: error.message, code: error.code });
-      }
-      const status =
-        error instanceof Error && (error as Error & { statusCode?: number }).statusCode === 403
-          ? 403
-          : 500;
-      const message = error instanceof Error ? error.message : 'Unable to retrieve document.';
-      return res.status(status).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Unable to retrieve document.');
     }
   });
 
@@ -444,35 +425,33 @@ export function registerAdminAndDocumentRoutes(
           idempotentReplay,
         });
       } catch (error) {
-        if (error instanceof DocumentStorageError) {
-          if (error.statusCode === 400 || error.statusCode === 413) {
-            void recordAuditLog({
-              actorUid: req.account!.uid,
-              action: 'ADMIN_UPLOAD_PDF_REJECTED',
-              entityType: 'exam_document',
-              entityId: String(examId),
-              metadata: {
-                code: error.code,
-                reason: error.message,
-                filename: sanitizePdfFilename(parsed.data.filename),
-              },
-            });
-          }
-          return res.status(error.statusCode).json({ error: error.message, code: error.code });
+        if (
+          error instanceof DocumentStorageError &&
+          (error.statusCode === 400 || error.statusCode === 413)
+        ) {
+          void recordAuditLog({
+            actorUid: req.account!.uid,
+            action: 'ADMIN_UPLOAD_PDF_REJECTED',
+            entityType: 'exam_document',
+            entityId: String(examId),
+            metadata: {
+              code: error.code,
+              reason: error.message,
+              filename: sanitizePdfFilename(parsed.data.filename),
+            },
+          });
         }
-        const message = error instanceof Error ? error.message : 'Failed to upload PDF.';
-        return res.status(500).json({ error: message });
+        return handleApiRouteError(res, req, error, 'Failed to upload PDF.');
       }
     }
   );
 
-  app.get('/api/admin/documents', requireAuth, requireAdmin, async (_req: AuthRequest, res) => {
+  app.get('/api/admin/documents', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
     try {
       const data = await listDocumentsForAdmin();
       return res.json(data);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to load admin documents.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Unable to load admin documents.');
     }
   });
 
@@ -489,9 +468,7 @@ export function registerAdminAndDocumentRoutes(
         });
         return res.json(result);
       } catch (error) {
-        const message =
-          error instanceof Error ? error.message : 'Unable to reconcile document storage.';
-        return res.status(500).json({ error: message });
+        return handleApiRouteError(res, req, error, 'Unable to reconcile document storage.');
       }
     }
   );
@@ -514,20 +491,22 @@ export function registerAdminAndDocumentRoutes(
         }
         return res.json({ deleted: true, docId });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to delete document.';
-        return res.status(500).json({ error: message });
+        return handleApiRouteError(res, req, error, 'Failed to delete document.');
       }
     }
   );
 
-  app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req: AuthRequest, res) => {
+  app.get('/api/admin/overview', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
     try {
       const overview = await getAdminAnalyticsOverview();
       return res.json(overview);
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Unable to load administrator overview.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Unable to load administrator overview.'
+      );
     }
   });
 
@@ -559,20 +538,7 @@ export function registerAdminAndDocumentRoutes(
         if (!result) return res.status(404).json({ error: 'User not found.' });
         return res.json(result);
       } catch (err) {
-        const typedErr = err as Error & { statusCode?: number; code?: string };
-        if (
-          typedErr instanceof Error &&
-          typedErr.statusCode &&
-          typedErr.statusCode >= 400 &&
-          typedErr.statusCode < 500
-        ) {
-          return res.status(typedErr.statusCode).json({
-            error: typedErr.message,
-            ...(typedErr.code ? { code: typedErr.code } : {}),
-          });
-        }
-        const message = err instanceof Error ? err.message : 'Unable to update user.';
-        return res.status(500).json({ error: message });
+        return handleApiRouteError(res, req, err, 'Unable to update user.');
       }
     }
   );
@@ -590,7 +556,7 @@ export function registerAdminAndDocumentRoutes(
         const result = await getAdminAiQuotaOverride(targetUid);
         return res.json(result);
       } catch (err) {
-        return handleAiRouteError(res, err, 'Unable to load AI quota override.');
+        return handleApiRouteError(res, req, err, 'Unable to load AI quota override.');
       }
     }
   );
@@ -622,18 +588,17 @@ export function registerAdminAndDocumentRoutes(
         });
         return res.json(result);
       } catch (err) {
-        return handleAiRouteError(res, err, 'Unable to update AI quota override.');
+        return handleApiRouteError(res, req, err, 'Unable to update AI quota override.');
       }
     }
   );
 
-  app.get('/api/admin/content', requireAuth, requireAdmin, async (_req: AuthRequest, res) => {
+  app.get('/api/admin/content', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
     try {
       const catalog = await listAdminContentCatalog();
       return res.json(catalog);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to load content catalog.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Unable to load content catalog.');
     }
   });
 
@@ -651,8 +616,7 @@ export function registerAdminAndDocumentRoutes(
       });
       return res.status(201).json({ exam: created });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to create exam.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Unable to create exam.');
     }
   });
 
@@ -680,8 +644,7 @@ export function registerAdminAndDocumentRoutes(
         if (!updated) return res.status(404).json({ error: 'Exam not found.' });
         return res.json({ exam: updated });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unable to update exam.';
-        return res.status(500).json({ error: message });
+        return handleApiRouteError(res, req, error, 'Unable to update exam.');
       }
     }
   );
@@ -710,15 +673,10 @@ export function registerAdminAndDocumentRoutes(
         });
         return res.status(200).json(result);
       } catch (error) {
-        if (error instanceof ArchiveSyncError || error instanceof DocumentStorageError) {
-          return res.status(error.statusCode).json({
-            error: error.message,
-            code: error.code,
-          });
-        }
-        const message =
-          error instanceof Error ? error.message : 'Unable to synchronize exam archive.';
-        return res.status(500).json({ error: message, code: 'ARCHIVE_SYNC_FAILED' });
+        return handleApiRouteError(res, req, error, {
+          fallbackMessage: 'Unable to synchronize exam archive.',
+          fallbackCode: 'ARCHIVE_SYNC_FAILED',
+        });
       }
     }
   );
@@ -737,8 +695,7 @@ export function registerAdminAndDocumentRoutes(
       });
       return res.status(201).json({ course: created });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to create course.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Unable to create course.');
     }
   });
 
@@ -756,8 +713,7 @@ export function registerAdminAndDocumentRoutes(
       });
       return res.status(201).json({ lesson: created });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to create lesson.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Unable to create lesson.');
     }
   });
 
@@ -775,8 +731,7 @@ export function registerAdminAndDocumentRoutes(
       });
       return res.status(201).json({ exercise: created });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to create exercise.';
-      return res.status(500).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Unable to create exercise.');
     }
   });
 
@@ -794,8 +749,7 @@ export function registerAdminAndDocumentRoutes(
       });
       return res.status(201).json({ subject: created });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to create subject.';
-      return res.status(400).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Unable to create subject.');
     }
   });
 
@@ -813,8 +767,7 @@ export function registerAdminAndDocumentRoutes(
       });
       return res.status(201).json({ branch: created });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to create branch.';
-      return res.status(400).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Unable to create branch.');
     }
   });
 
@@ -832,8 +785,7 @@ export function registerAdminAndDocumentRoutes(
       });
       return res.status(201).json({ university: created });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to create university.';
-      return res.status(400).json({ error: message });
+      return handleApiRouteError(res, req, error, 'Unable to create university.');
     }
   });
 }
