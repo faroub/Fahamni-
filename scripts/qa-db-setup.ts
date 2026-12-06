@@ -295,7 +295,7 @@ function pushDrizzleSchema(testDbName: string): void {
   console.log(`[qa-db-setup] Pushing Drizzle schema to "${testDbName}"...`);
   execFileSync('npx', ['drizzle-kit', 'push', '--force', '--config=src/db/drizzle.config.ts'], {
     cwd: process.cwd(),
-    stdio: 'inherit',
+    stdio: ['ignore', 'inherit', 'inherit'],
     env: {
       ...process.env,
       SQL_HOST: process.env.SQL_HOST || '127.0.0.1',

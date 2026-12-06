@@ -79,7 +79,7 @@ export const studentProfiles = pgTable(
     notificationsJson: jsonb('notifications_json')
       .$type<NotificationPrefs>()
       .notNull()
-      .default(DEFAULT_NOTIFICATION_PREFS),
+      .default(sql`'{"onecDates":true,"weeklyAnalytics":true,"ebbinghausReminders":true,"wilayaRankings":false}'::jsonb`),
     creditsDzd: integer('credits_dzd').notNull().default(1250),
     planTier: text('plan_tier').notNull().default('FREE'), // 'FREE' | 'STUDENT_PRO' | 'PREMIUM'
     onboardingCompleted: boolean('onboarding_completed').notNull().default(false),
