@@ -1,6 +1,6 @@
 import React from 'react';
 import { Activity, BookOpen, Layers, Sparkles, Users, Wallet } from 'lucide-react';
-import { AdminOverviewData, formatBytes } from './adminTypes';
+import { AdminOverviewData } from './adminTypes';
 
 interface AdminOverviewTabProps {
   overview: AdminOverviewData;
@@ -80,7 +80,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ overview }) 
               <Sparkles className="w-4 h-4 text-primary" />
               <span>Activité Tuteur IA & Quotas</span>
             </h3>
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-primary-container text-on-primary font-bold">
+            <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary font-bold">
               24h : {overview.aiAnalytics.repliesLast24h} réponses
             </span>
           </div>
