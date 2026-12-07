@@ -247,6 +247,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       setFirebaseUser(user);
       if (!user) {
+        if (typeof window !== 'undefined' && (window as any).__E2E_MOCK_BEARER_TOKEN__) {
+          const mockToken = String((window as any).__E2E_MOCK_BEARER_TOKEN__);
+          const mockUid = String((window as any).__E2E_MOCK_UID__ || 'qa-e2e-student');
+          (auth as any).currentUser = {
+            uid: mockUid,
+            email: `${mockUid}@fahamni.test`,
+            getIdToken: async () => mockToken,
+          };
+          setFirebaseUser((auth as any).currentUser);
+          setLoading(true);
+          try {
+            await hydrateAccount();
+          } catch (err) {
+            if (!mountedRef.current || seq !== authSeqRef.current) return;
+            const typedErr = err as Error & { code?: string; status?: number };
+            setAuthError(typedErr instanceof Error ? typedErr.message : 'Unable to load account.');
+            setAccount(null);
+            setAiUsage(null);
+          } finally {
+            if (mountedRef.current && seq === authSeqRef.current) {
+              setLoading(false);
+            }
+          }
+          return;
+        }
+
         resetTerminalSessionErrorFlag();
         setAccount(null);
         setAiUsage(null);
@@ -296,6 +322,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     resetTerminalSessionErrorFlag();
     setAuthError(null);
     try {
+      if (typeof window !== 'undefined' && (window as any).__E2E_MOCK_BEARER_TOKEN__) {
+        const mockToken = String((window as any).__E2E_MOCK_BEARER_TOKEN__);
+        const mockUid = String((window as any).__E2E_MOCK_UID__ || 'qa-e2e-student');
+        (auth as any).currentUser = {
+          uid: mockUid,
+          email: `${mockUid}@fahamni.test`,
+          getIdToken: async () => mockToken,
+        };
+        setFirebaseUser((auth as any).currentUser);
+        await hydrateAccount();
+        return;
+      }
+
       const credential = await signInWithPopup(auth, googleAuthProvider);
       if (credential.user) {
         await credential.user.getIdToken(true);
@@ -316,6 +355,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = useCallback(async () => {
     resetTerminalSessionErrorFlag();
     setAuthError(null);
+    if (typeof window !== 'undefined' && (window as any).__E2E_MOCK_BEARER_TOKEN__) {
+      delete (window as any).__E2E_MOCK_BEARER_TOKEN__;
+      delete (window as any).__E2E_MOCK_UID__;
+      (auth as any).currentUser = null;
+    }
     try {
       await signOut(auth);
     } catch (err) {
@@ -323,6 +367,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setAccount(null);
       setAiUsage(null);
+      setFirebaseUser(null);
     }
   }, []);
 

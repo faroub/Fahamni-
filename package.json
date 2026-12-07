@@ -22,6 +22,7 @@
     "test:api": "tsx scripts/run-qa-suite.ts --suite=api",
     "test:e2e": "tsx scripts/run-qa-suite.ts --suite=e2e",
     "test:frontend": "tsx scripts/run-qa-suite.ts --suite=frontend",
+    "test:browser": "tsx scripts/run-browser-e2e.ts",
     "test:coverage": "tsx scripts/run-qa-suite.ts --suite=all --coverage",
     "ci": "npm run lint && npm run build && npm run verify:secrets && npm run verify:bundle-budget && npm run audit:deps && npm run test:coverage"
   },
@@ -50,6 +51,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@types/express": "^4.17.21",

@@ -433,17 +433,19 @@ export async function startRealQaServer(options?: {
   };
   const runtimeConfig = validateStartupEnvironment(mergedEnv, { requireDistIndex: false });
 
+  const mountFrontend = options?.envOverrides?.MOUNT_FRONTEND === 'true';
+
   const { app } = await createApp({
     runtimeConfig,
     verifyIdToken: tokens.verifyIdToken,
     aiClient: gemini,
     isShuttingDown: options?.isShuttingDown,
-    mountFrontend: false,
+    mountFrontend,
   });
 
   const server = http.createServer(app);
   await new Promise<void>((resolve) => {
-    server.listen(0, '127.0.0.1', () => resolve());
+    server.listen(0, '0.0.0.0', () => resolve());
   });
   const addr = server.address() as { port: number };
 

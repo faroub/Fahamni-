@@ -389,14 +389,11 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
 
       if (data.usage) {
         setUsage(data.usage);
-        notifyStudyProgressUpdated({
-          source: 'ai_quota',
-          aiUsage: {
-            usedToday: data.usage.usedToday,
-            dailyLimit: data.usage.dailyLimit,
-            remaining: data.usage.remaining,
-            isUnlimited: data.usage.isUnlimited,
-          },
+        notifyStudyProgressUpdated('ai_quota', undefined, {
+          usedToday: data.usage.usedToday,
+          dailyLimit: data.usage.dailyLimit,
+          remaining: data.usage.remaining,
+          isUnlimited: data.usage.isUnlimited,
         });
       }
 

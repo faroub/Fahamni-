@@ -218,7 +218,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<{
         ...(correlationId ? { correlationId } : {}),
       });
     });
-  } else if (!runtimeConfig.isProduction) {
+  } else if (!runtimeConfig.isProduction && process.env.SERVE_STATIC_DIST !== 'true') {
     // Ensure unmatched /api/* endpoints return structured JSON 404 even in dev mode
     app.all('/api/*', (_req, res) => {
       const correlationId = getCorrelationId();

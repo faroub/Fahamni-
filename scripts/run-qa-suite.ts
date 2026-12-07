@@ -9,10 +9,10 @@ import {
   setupIsolatedQaDatabase,
 } from './qa-db-setup.ts';
 
-type SuiteKey = 'unit' | 'api' | 'e2e' | 'frontend' | 'all';
+type SuiteKey = 'unit' | 'api' | 'e2e' | 'frontend' | 'browser' | 'all';
 
 interface SuiteEntry {
-  suite: Exclude<SuiteKey, 'all'>;
+  suite: Exclude<SuiteKey, 'all' | 'browser'>;
   file: string;
 }
 
@@ -53,10 +53,10 @@ function parseArgs(): { suite: SuiteKey; coverage: boolean; skipDbSetup: boolean
   for (const arg of args) {
     if (arg.startsWith('--suite=')) {
       const val = arg.slice('--suite='.length).trim().toLowerCase();
-      if (val === 'unit' || val === 'api' || val === 'e2e' || val === 'frontend' || val === 'all') {
+      if (val === 'unit' || val === 'api' || val === 'e2e' || val === 'frontend' || val === 'browser' || val === 'all') {
         suite = val;
       } else {
-        throw new Error(`Unsupported --suite value "${val}". Expected unit|api|e2e|frontend|all.`);
+        throw new Error(`Unsupported --suite value "${val}". Expected unit|api|e2e|frontend|browser|all.`);
       }
     } else if (arg === '--coverage') {
       coverage = true;
@@ -108,6 +108,16 @@ async function main() {
       })
     );
     process.exit(1);
+  }
+
+  if (suite === 'browser') {
+    console.log('[qa-runner] Delegating to suite="browser" Playwright E2E suite...');
+    const result = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/run-browser-e2e.ts'], {
+      cwd: process.cwd(),
+      stdio: 'inherit',
+      env: process.env,
+    });
+    process.exit(result.status ?? 0);
   }
 
   const selected = ALL_SUITES.filter((entry) => suite === 'all' || entry.suite === suite);
