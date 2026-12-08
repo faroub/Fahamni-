@@ -185,7 +185,11 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
       </header>
 
       {/* Main Split Workspace */}
-      <main className="flex-1 w-full max-w-6xl mx-auto px-6 py-8 lg:py-14 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex-1 w-full max-w-6xl mx-auto px-6 py-8 lg:py-14 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center focus:outline-none"
+      >
         {/* Left / Narrative Column */}
         <section className="lg:col-span-7 flex flex-col gap-6">
           <p className="text-xs font-bold text-secondary tracking-wide">{t.kicker}</p>
@@ -220,7 +224,7 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
           <div className="bg-surface-container-lowest rounded-3xl p-7 sm:p-8 shadow-[0_12px_36px_rgba(2,25,67,0.08)] flex flex-col gap-6">
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center gap-2 text-primary text-xs font-bold">
-                <BookOpen className="w-4 h-4" />
+                <BookOpen className="w-4 h-4" aria-hidden="true" />
                 <span>BEM · BAC 3AS · LMD University</span>
               </div>
               <h2 className="font-display-heading text-2xl font-extrabold text-on-surface">
@@ -238,7 +242,7 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
                 role="alert"
                 className="p-3.5 rounded-xl bg-error-container text-on-error-container text-xs font-medium flex items-start gap-2.5"
               >
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>{authError}</span>
               </div>
             )}
@@ -250,9 +254,9 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
               className="w-full py-3.5 px-5 rounded-xl bg-primary-container text-on-primary font-bold text-sm hover:bg-primary transition-all shadow-[0_4px_14px_rgba(36,89,211,0.28)] disabled:opacity-60 flex items-center justify-center gap-3 cursor-pointer"
             >
               {signingIn ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
               ) : (
-                <ShieldCheck className="w-5 h-5" />
+                <ShieldCheck className="w-5 h-5" aria-hidden="true" />
               )}
               <span>{t.cta}</span>
             </button>
@@ -263,7 +267,7 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
                 onClick={() => setShowRecovery((prev) => !prev)}
                 className="text-xs font-semibold text-primary hover:underline flex items-center gap-1.5 cursor-pointer w-fit"
               >
-                <HelpCircle className="w-3.5 h-3.5" />
+                <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{t.recoveryTrigger}</span>
               </button>
 
@@ -275,7 +279,7 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
               )}
 
               <div className="flex items-start gap-2 text-[11px] text-on-surface-variant">
-                <CheckCircle2 className="w-4 h-4 text-secondary shrink-0 mt-0.5" />
+                <CheckCircle2 className="w-4 h-4 text-secondary shrink-0 mt-0.5" aria-hidden="true" />
                 <span>{t.aiOnlyNotice}</span>
               </div>
             </div>

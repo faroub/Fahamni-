@@ -322,7 +322,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
         <div className="flex flex-col gap-2 max-w-3xl">
           <div className="flex items-center gap-3 flex-wrap">
             <span className="px-3 py-1 rounded-full bg-primary-container text-on-primary text-xs font-bold uppercase tracking-wider shadow-sm flex items-center gap-1.5">
-              <Bolt className="w-3.5 h-3.5" />
+              <Bolt className="w-3.5 h-3.5" aria-hidden="true" />
               PostgreSQL Practice Engine
             </span>
             <span className="text-xs text-on-surface-variant font-semibold">
@@ -348,7 +348,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
             onClick={() => setActiveTab('weakpoints')}
             className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-on-surface-variant hover:text-on-surface text-xs font-semibold transition-colors cursor-pointer"
           >
-            <History className="w-4 h-4" />
+            <History className="w-4 h-4" aria-hidden="true" />
             Historique ({recentAttempts.length})
           </button>
           <button
@@ -356,16 +356,21 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
             onClick={onLaunchSimulatorModal}
             className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-surface-container-lowest text-primary text-xs font-bold shadow-sm transition-all cursor-pointer"
           >
-            <Sliders className="w-4 h-4 text-secondary" />
+            <Sliders className="w-4 h-4 text-secondary" aria-hidden="true" />
             Simulateur Wilaya ONEC
           </button>
         </div>
       </div>
 
       {/* Mode Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto bg-surface-container-low p-1.5 rounded-xl shadow-sm no-scrollbar">
+      <div
+        role="group"
+        aria-label="Modes d'entraînement"
+        className="flex items-center gap-2 overflow-x-auto bg-surface-container-low p-1.5 rounded-xl shadow-sm no-scrollbar"
+      >
         <button
           type="button"
+          aria-pressed={activeTab === 'diagnostic'}
           onClick={() => setActiveTab('diagnostic')}
           className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs whitespace-nowrap transition-all cursor-pointer ${
             activeTab === 'diagnostic'
@@ -373,7 +378,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
               : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container font-semibold'
           }`}
         >
-          <BarChart2 className="w-4 h-4 text-primary" />
+          <BarChart2 className="w-4 h-4 text-primary" aria-hidden="true" />
           <span>Exercices &amp; Quiz ({exercises.length})</span>
         </button>
 
@@ -382,12 +387,13 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
           onClick={onLaunchSimulatorModal}
           className="flex items-center gap-2 px-5 py-2.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container text-xs font-semibold whitespace-nowrap transition-all cursor-pointer"
         >
-          <Timer className="w-4 h-4 text-tertiary" />
+          <Timer className="w-4 h-4 text-tertiary" aria-hidden="true" />
           <span>BAC Timed Simulation (محاكاة البكالوريا)</span>
         </button>
 
         <button
           type="button"
+          aria-pressed={activeTab === 'weakpoints'}
           onClick={() => setActiveTab('weakpoints')}
           className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs whitespace-nowrap transition-all cursor-pointer ${
             activeTab === 'weakpoints'
@@ -395,7 +401,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
               : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container font-semibold'
           }`}
         >
-          <Target className="w-4 h-4" />
+          <Target className="w-4 h-4" aria-hidden="true" />
           <span>Historique &amp; Points Faibles</span>
           {detectedWeakTopics.length > 0 && (
             <span className="px-1.5 py-0.5 rounded text-[10px] bg-error-container text-on-error-container font-bold">
@@ -406,6 +412,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
 
         <button
           type="button"
+          aria-pressed={activeTab === 'flashcards'}
           onClick={() => setActiveTab('flashcards')}
           className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs whitespace-nowrap transition-all cursor-pointer ${
             activeTab === 'flashcards'
@@ -413,7 +420,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
               : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container font-semibold'
           }`}
         >
-          <Layers className="w-4 h-4" />
+          <Layers className="w-4 h-4" aria-hidden="true" />
           <span>Flashcards &amp; Formules (حفظ القوانين)</span>
         </button>
       </div>
@@ -440,6 +447,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
 
               <button
                 type="button"
+                aria-pressed={cardFlipped}
                 onClick={() => setCardFlipped((f) => !f)}
                 className="min-h-[240px] w-full rounded-2xl bg-surface-container-low hover:bg-surface-container p-8 flex flex-col items-center justify-center text-center gap-4 transition-all cursor-pointer shadow-inner"
               >
@@ -480,10 +488,11 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                 </button>
                 <button
                   type="button"
+                  aria-pressed={cardFlipped}
                   onClick={() => setCardFlipped((f) => !f)}
                   className="px-4 py-2 rounded-lg bg-primary-fixed text-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 >
-                  <RotateCw className="w-3.5 h-3.5" />
+                  <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
                   Retourner
                 </button>
                 <button
@@ -546,7 +555,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                           }
                           className="px-4 py-2 rounded-lg bg-primary-container text-on-primary text-xs font-bold hover:bg-primary flex items-center gap-1.5 cursor-pointer shrink-0"
                         >
-                          <Play className="w-3.5 h-3.5" />
+                          <Play className="w-3.5 h-3.5" aria-hidden="true" />
                           Remédier avec IA
                         </button>
                       </div>
@@ -558,7 +567,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
               {/* Persisted Attempt History */}
               <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col gap-4">
                 <h2 className="text-lg font-bold text-on-surface flex items-center gap-2">
-                  <History className="w-4 h-4 text-primary" />
+                  <History className="w-4 h-4 text-primary" aria-hidden="true" />
                   Historique Récent des Sessions (PostgreSQL)
                 </h2>
                 {recentAttempts.length === 0 ? (
@@ -606,7 +615,11 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
             <>
               {/* Exercise Type Filter Bar */}
               <div className="bg-surface-container-lowest rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-1.5 flex-wrap">
+                <div
+                  role="group"
+                  aria-label="Filtrer les exercices par format"
+                  className="flex items-center gap-1.5 flex-wrap"
+                >
                   {(
                     [
                       { id: 'ALL', label: 'Tous les Formats' },
@@ -618,6 +631,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                     <button
                       key={f.id}
                       type="button"
+                      aria-pressed={exerciseTypeFilter === f.id}
                       onClick={() => setExerciseTypeFilter(f.id)}
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                         exerciseTypeFilter === f.id
@@ -631,21 +645,28 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-surface-container-low text-on-surface">
-                  <Hourglass className="w-3.5 h-3.5 text-primary" />
+                  <Hourglass className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
                   <span className="font-code-formula text-xs font-bold">{formatChrono(secondsElapsed)}</span>
                 </div>
               </div>
 
               {loadError && (
-                <div className="p-4 rounded-2xl bg-error-container text-on-error-container text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
+                <div
+                  role="alert"
+                  className="p-4 rounded-2xl bg-error-container text-on-error-container text-xs flex items-center gap-2"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>{loadError}</span>
                 </div>
               )}
 
               {loading ? (
-                <div className="bg-surface-container-lowest rounded-2xl p-12 flex items-center justify-center gap-2 text-sm text-on-surface-variant">
-                  <Loader2 className="w-5 h-5 animate-spin text-primary" />
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="bg-surface-container-lowest rounded-2xl p-12 flex items-center justify-center gap-2 text-sm text-on-surface-variant"
+                >
+                  <Loader2 className="w-5 h-5 animate-spin text-primary" aria-hidden="true" />
                   <span>Chargement de la banque d&apos;exercices PostgreSQL...</span>
                 </div>
               ) : !currentExercise ? (
@@ -672,7 +693,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                       </div>
 
                       <span className="px-3 py-1.5 rounded-xl bg-tertiary-fixed text-on-tertiary-fixed text-xs font-bold flex items-center gap-1.5">
-                        <Gauge className="w-4 h-4" />
+                        <Gauge className="w-4 h-4" aria-hidden="true" />
                         {currentExercise.difficulty}
                       </span>
                     </div>
@@ -701,6 +722,8 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                             <button
                               key={ex.id}
                               type="button"
+                              aria-current={isCurrent ? 'true' : undefined}
+                              aria-label={`Exercice ${idx + 1}${out ? (out.isCorrect ? ' (correct)' : ' (incorrect)') : ''}${flagged ? ' (signalé)' : ''}`}
                               onClick={() => {
                                 setCurrentIdx(idx);
                                 setHintData(null);
@@ -750,11 +773,15 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                     {/* Input Area by Exercise Type */}
                     {currentExercise.exerciseType === 'PROBLEM_SOLVING' ? (
                       <div className="flex flex-col gap-2.5">
-                        <label className="text-xs font-bold text-on-surface-variant uppercase tracking-wider flex items-center gap-1.5">
-                          <PenTool className="w-3.5 h-3.5 text-primary" />
+                        <label
+                          htmlFor="practice-written-answer"
+                          className="text-xs font-bold text-on-surface-variant uppercase tracking-wider flex items-center gap-1.5"
+                        >
+                          <PenTool className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
                           Rédigez votre démonstration étape par étape (Correction IA Barème ONEC) :
                         </label>
                         <textarea
+                          id="practice-written-answer"
                           rows={5}
                           value={currentDraft}
                           onChange={(e) =>
@@ -764,11 +791,23 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                             }))
                           }
                           placeholder="Écrivez vos étapes de calcul, formules, théorèmes utilisés et conclusion finale..."
+                          aria-invalid={Boolean(submitError) && !currentDraft.trim() ? true : undefined}
+                          aria-describedby={
+                            submitError ? 'practice-submit-error' : undefined
+                          }
                           className="w-full p-4 rounded-xl bg-surface-container-low text-sm text-on-surface font-code-formula focus:outline-none focus:ring-2 focus:ring-primary/25"
                         />
                       </div>
                     ) : (
-                      <div className="flex flex-col gap-3">
+                      <div
+                        role="group"
+                        aria-label={
+                          currentExercise.exerciseType === 'TRUE_FALSE'
+                            ? 'Sélectionnez Vrai ou Faux'
+                            : 'Sélectionnez la réponse correcte'
+                        }
+                        className="flex flex-col gap-3"
+                      >
                         <span className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
                           {currentExercise.exerciseType === 'TRUE_FALSE'
                             ? 'Sélectionnez Vrai ou Faux :'
@@ -796,6 +835,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                               <button
                                 key={opt.label}
                                 type="button"
+                                aria-pressed={isSel}
                                 onClick={() =>
                                   setDraftAnswers((prev) => ({
                                     ...prev,
@@ -817,11 +857,11 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                                   </div>
                                 </div>
                                 {showResult && isRightOpt ? (
-                                  <CheckCircle2 className="w-5 h-5 shrink-0" />
+                                  <CheckCircle2 className="w-5 h-5 shrink-0" aria-hidden="true" />
                                 ) : showResult && isSel && !isRightOpt ? (
-                                  <XCircle className="w-5 h-5 shrink-0" />
+                                  <XCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
                                 ) : isSel ? (
-                                  <CheckCircle2 className="w-5 h-5 shrink-0" />
+                                  <CheckCircle2 className="w-5 h-5 shrink-0" aria-hidden="true" />
                                 ) : (
                                   <span className="w-5 h-5 rounded-full bg-surface-container-highest shrink-0" />
                                 )}
@@ -842,9 +882,9 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                           className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-surface-container-low hover:bg-surface-container-high text-primary text-xs font-bold transition-all cursor-pointer"
                         >
                           {hintLoading ? (
-                            <Loader2 className="w-4 h-4 animate-spin text-secondary" />
+                            <Loader2 className="w-4 h-4 animate-spin text-secondary" aria-hidden="true" />
                           ) : (
-                            <Lightbulb className="w-4 h-4 text-secondary" />
+                            <Lightbulb className="w-4 h-4 text-secondary" aria-hidden="true" />
                           )}
                           <span>Indice IA (sans révéler la solution)</span>
                         </button>
@@ -852,16 +892,18 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                         {currentExercise.exerciseType !== 'PROBLEM_SOLVING' && (
                           <button
                             type="button"
+                            aria-pressed={scratchpadOpen}
                             onClick={() => setScratchpadOpen((o) => !o)}
                             className="flex items-center gap-1.5 px-3 py-2.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface-variant text-xs font-semibold transition-all cursor-pointer"
                           >
-                            <Edit3 className="w-4 h-4" />
+                            <Edit3 className="w-4 h-4" aria-hidden="true" />
                             <span>Brouillon</span>
                           </button>
                         )}
 
                         <button
                           type="button"
+                          aria-pressed={Boolean(flaggedIds[currentExercise.id])}
                           onClick={() =>
                             setFlaggedIds((prev) => ({
                               ...prev,
@@ -874,7 +916,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                               : 'bg-surface-container-low text-tertiary'
                           }`}
                         >
-                          <Flag className="w-4 h-4" />
+                          <Flag className="w-4 h-4" aria-hidden="true" />
                           <span>{flaggedIds[currentExercise.id] ? 'Signalé' : 'À revoir'}</span>
                         </button>
                       </div>
@@ -886,7 +928,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                           onClick={handleSubmitAnswer}
                           className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-primary text-on-primary text-xs sm:text-sm font-bold shadow-md hover:bg-primary-container disabled:opacity-50 transition-all cursor-pointer"
                         >
-                          {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                          {submitting && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
                           <span>
                             {currentOutcome ? 'Resoumettre' : 'Valider & Corriger'}
                           </span>
@@ -905,23 +947,31 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                           className="flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-surface-container-high text-on-surface text-xs sm:text-sm font-bold hover:bg-surface-container-highest transition-all cursor-pointer"
                         >
                           <span>Suivant</span>
-                          <ArrowRight className="w-4 h-4 rtl:rotate-180" />
+                          <ArrowRight className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
                         </button>
                       </div>
                     </div>
 
                     {submitError && (
-                      <div className="p-3 rounded-xl bg-error-container text-on-error-container text-xs flex items-center gap-2">
-                        <AlertCircle className="w-4 h-4 shrink-0" />
+                      <div
+                        id="practice-submit-error"
+                        role="alert"
+                        className="p-3 rounded-xl bg-error-container text-on-error-container text-xs flex items-center gap-2"
+                      >
+                        <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                         <span>{submitError}</span>
                       </div>
                     )}
 
                     {hintData && (
-                      <div className="p-4 rounded-xl bg-secondary-container/40 border border-secondary/30 flex flex-col gap-2 text-xs">
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        className="p-4 rounded-xl bg-secondary-container/40 border border-secondary/30 flex flex-col gap-2 text-xs"
+                      >
                         <div className="flex items-center justify-between">
                           <span className="font-bold text-secondary flex items-center gap-1.5">
-                            <Sparkles className="w-4 h-4" />
+                            <Sparkles className="w-4 h-4" aria-hidden="true" />
                             Indice Socratique FAHAMNI
                           </span>
                           <span className="px-2 py-0.5 rounded bg-surface-container-lowest text-primary font-bold">
@@ -938,18 +988,25 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                     )}
 
                     {hintError && (
-                      <div className="p-3 rounded-xl bg-error-container text-on-error-container text-xs flex items-center gap-2">
-                        <AlertCircle className="w-4 h-4 shrink-0" />
+                      <div
+                        role="alert"
+                        className="p-3 rounded-xl bg-error-container text-on-error-container text-xs flex items-center gap-2"
+                      >
+                        <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                         <span>{hintError}</span>
                       </div>
                     )}
 
                     {scratchpadOpen && (
                       <div className="flex flex-col gap-2 p-4 rounded-xl bg-surface-container-low">
-                        <span className="text-xs font-bold text-on-surface">
+                        <label
+                          htmlFor="practice-scratchpad"
+                          className="text-xs font-bold text-on-surface"
+                        >
                           Brouillon Rapide (المسوّدة)
-                        </span>
+                        </label>
                         <textarea
+                          id="practice-scratchpad"
                           rows={3}
                           value={scratchpadText}
                           onChange={(e) => setScratchpadText(e.target.value)}
@@ -965,7 +1022,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                     <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col gap-4 border border-outline-variant/30">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex items-center gap-2.5">
-                          <FileCheck2 className="w-5 h-5 text-secondary" />
+                          <FileCheck2 className="w-5 h-5 text-secondary" aria-hidden="true" />
                           <div>
                             <h3 className="text-sm sm:text-base font-bold text-on-surface">
                               Correction Détaillée &amp; Enregistrement PostgreSQL
@@ -1050,14 +1107,17 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
         </div>
 
         {/* RIGHT 4 COLS: Live Session Telemetry Sidebar */}
-        <aside className="lg:col-span-4 flex flex-col gap-6">
+        <aside
+          aria-label="Télémétrie de session et recommandations"
+          className="lg:col-span-4 flex flex-col gap-6"
+        >
           <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-on-surface-variant">
                 Précision Réelle (PostgreSQL)
               </span>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[10px] font-bold">
-                <Verified className="w-3 h-3" /> Live
+                <Verified className="w-3 h-3" aria-hidden="true" /> Live
               </span>
             </div>
 
@@ -1071,7 +1131,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                 </span>
               </div>
               <span className="text-xs font-bold text-on-surface-variant flex items-center gap-1">
-                <TrendingUp className="w-4 h-4 text-secondary" /> {sessionStats.count} essai(s)
+                <TrendingUp className="w-4 h-4 text-secondary" aria-hidden="true" /> {sessionStats.count} essai(s)
               </span>
             </div>
 
@@ -1087,7 +1147,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
               onClick={onLaunchSimulatorModal}
               className="w-full py-2.5 px-4 rounded-xl bg-primary-container text-on-primary text-xs font-bold hover:bg-primary transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
             >
-              <Timer className="w-4 h-4" />
+              <Timer className="w-4 h-4" aria-hidden="true" />
               Lancer Examen Blanc (Chronométré)
             </button>
           </div>

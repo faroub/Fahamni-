@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Archive,
   Bookmark,
@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { PageId, StudentProfile, UiLang } from '../types';
 import { BRAND_LOGO_URL } from '../data/curriculumData';
+import { useMediaQuery } from '../lib/a11y';
 
 interface SidebarProps {
   activePage: PageId;
@@ -90,6 +91,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const isRtl = uiLang === 'ar';
   const [signingOut, setSigningOut] = useState(false);
+  const isMobileViewport = useMediaQuery('(max-width: 1023px)');
+
+  /*
+   * The drawer is translated off-canvas when it is closed, but it stays in the
+   * DOM. On a small viewport that would leave an invisible column of links in
+   * the tab order, so it is marked `inert` (and hidden from assistive
+   * technology) until it is opened.
+   */
+  const drawerHidden = isMobileViewport && !mobileOpen;
+
+  // Escape closes the mobile drawer, matching every other dismissible surface.
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onCloseMobile();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [mobileOpen, onCloseMobile]);
 
   const isNavItemActive = (id: PageId) => {
     if (id === 'exam-archive' && activePage === 'pdf-viewer') return true;
@@ -121,12 +143,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <>
       {mobileOpen && (
         <div
+          aria-hidden="true"
           className="fixed inset-0 bg-on-surface/40 backdrop-blur-xs z-40 lg:hidden"
           onClick={onCloseMobile}
         />
       )}
       <aside
+        id="app-sidebar"
         aria-label={uiLang === 'ar' ? 'القائمة الجانبية' : uiLang === 'fr' ? 'Navigation principale' : 'Primary navigation'}
+        aria-hidden={drawerHidden || undefined}
+        inert={drawerHidden || undefined}
         className={`fixed start-0 top-0 h-full w-72 bg-surface-container-lowest z-50 flex flex-col justify-between shadow-[0_1px_8px_rgba(2,25,67,0.04)] transition-transform duration-200 ${
           mobileOpen ? 'translate-x-0' : hiddenSlideClass
         }`}
@@ -164,7 +190,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               className="lg:hidden p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container cursor-pointer"
               aria-label={uiLang === 'ar' ? 'إغلاق القائمة' : uiLang === 'fr' ? 'Fermer le menu' : 'Close navigation'}
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
           </div>
 
@@ -181,6 +207,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     key={lang.id}
                     type="button"
+                    aria-pressed={uiLang === lang.id}
+                    lang={lang.id}
                     onClick={() => onChangeLang(lang.id)}
                     className={`flex-1 py-1.5 rounded text-center transition-colors cursor-pointer ${
                       uiLang === lang.id
@@ -195,7 +223,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           )}
 
-          <nav className="flex flex-col gap-1">
+          <nav
+            aria-label={uiLang === 'ar' ? 'أقسام المنصة' : uiLang === 'fr' ? 'Sections de la plateforme' : 'Platform sections'}
+            className="flex flex-col gap-1"
+          >
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = isNavItemActive(item.id);
@@ -243,7 +274,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }`}
                 >
                   <div className="flex items-center gap-3 truncate">
-                    <ShieldCheck className="w-5 h-5 shrink-0" />
+                    <ShieldCheck className="w-5 h-5 shrink-0" aria-hidden="true" />
                     <span className="truncate">
                       {uiLang === 'ar'
                         ? 'لوحة الإدارة'
@@ -284,7 +315,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               }}
               className="w-full py-1.5 px-3 rounded-lg bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-colors flex items-center justify-center gap-1.5 shadow-[0_2px_8px_rgba(36,89,211,0.2)] cursor-pointer whitespace-nowrap"
             >
-              <Zap className="w-3.5 h-3.5" />
+              <Zap className="w-3.5 h-3.5" aria-hidden="true" />
               <span>
                 {uiLang === 'ar' ? 'ترقية الاشتراك' : uiLang === 'fr' ? 'Changer d’offre' : 'Upgrade Plan'}
               </span>
@@ -304,7 +335,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {quotaCountLabel}
               </span>
             </div>
-            <div className="w-full h-1.5 bg-surface-container-highest rounded-full overflow-hidden">
+            <div
+              role="progressbar"
+              aria-label={
+                uiLang === 'ar'
+                  ? 'استهلاك الذكاء اليومي'
+                  : uiLang === 'fr'
+                    ? 'Utilisation quotidienne de l’IA'
+                    : 'Daily AI usage'
+              }
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={profile.aiQuotaPercent}
+              aria-valuetext={quotaCountLabel}
+              className="w-full h-1.5 bg-surface-container-highest rounded-full overflow-hidden"
+            >
               <div
                 className={`h-full rounded-full transition-all duration-500 ${
                   profile.aiQuotaPercent >= 90 ? 'bg-error' : 'bg-secondary'
@@ -320,7 +365,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={() => void handleLogoutClick()}
             className="w-full py-2 px-3 rounded-lg text-xs font-semibold text-on-surface-variant hover:text-error hover:bg-error-container/40 transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
           >
-            <LogOut className="w-4 h-4" />
+            <LogOut className="w-4 h-4" aria-hidden="true" />
             <span>
               {uiLang === 'ar' ? 'تسجيل الخروج' : uiLang === 'fr' ? 'Se déconnecter' : 'Sign Out'}
             </span>

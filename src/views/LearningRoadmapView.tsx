@@ -509,6 +509,8 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
                     step={15}
                     value={goalMinutesDraft}
                     onChange={(e) => setGoalMinutesDraft(Number(e.target.value))}
+                    aria-label="Objectif quotidien d'étude en minutes par jour"
+                    aria-valuetext={`${goalMinutesDraft} minutes par jour`}
                     className="w-full accent-primary cursor-pointer"
                   />
                   <span className="text-[11px] text-on-surface-variant">
@@ -530,6 +532,8 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
                     step={0.25}
                     value={targetGradeDraft}
                     onChange={(e) => setTargetGradeDraft(Number(e.target.value))}
+                    aria-label={`Moyenne cible (${student.educationLevel})`}
+                    aria-valuetext={`${targetGradeDraft.toFixed(2)} sur 20`}
                     className="w-full accent-secondary cursor-pointer"
                   />
                   <span className="text-[11px] text-on-surface-variant">

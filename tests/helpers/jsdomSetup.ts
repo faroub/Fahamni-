@@ -1,8 +1,14 @@
 import { JSDOM } from 'jsdom';
 
-const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
-  url: 'http://localhost:3000/',
-});
+// The document mirrors the real app shell (`index.html`): it declares the
+// document language and a non-empty title, both of which axe checks at the
+// document level.
+const dom = new JSDOM(
+  '<!doctype html><html lang="fr"><head><title>FAHAMNI — Algerian BAC & BEM AI Academic Core</title></head><body><div id="root"></div></body></html>',
+  {
+    url: 'http://localhost:3000/',
+  }
+);
 
 const g = globalThis as Record<string, unknown>;
 g.window = dom.window;

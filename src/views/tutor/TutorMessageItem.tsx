@@ -104,7 +104,7 @@ export const TutorMessageItem: React.FC<TutorMessageItemProps> = ({
                 onClick={() => void onDownloadAttachment(msg)}
                 className="p-1.5 rounded-lg hover:bg-surface-container text-primary cursor-pointer shrink-0"
               >
-                <FileDown className="w-4 h-4" />
+                <FileDown className="w-4 h-4" aria-hidden="true" />
               </button>
             )}
           </div>
@@ -116,7 +116,7 @@ export const TutorMessageItem: React.FC<TutorMessageItemProps> = ({
           <div className="bg-surface-container-low p-5 rounded-2xl border border-primary/20 space-y-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-primary flex items-center gap-1.5 uppercase tracking-wider">
-                <Sparkles className="w-4 h-4" />
+                <Sparkles className="w-4 h-4" aria-hidden="true" />
                 Artefact Pédagogique : {msg.structuredJson.artifactType}
               </span>
             </div>
@@ -157,6 +157,7 @@ export const TutorMessageItem: React.FC<TutorMessageItemProps> = ({
                               <button
                                 key={optIdx}
                                 type="button"
+                                aria-pressed={isSelected}
                                 onClick={() =>
                                   setQuizSelections((prev) => ({ ...prev, [selKey]: optIdx }))
                                 }
@@ -164,7 +165,7 @@ export const TutorMessageItem: React.FC<TutorMessageItemProps> = ({
                               >
                                 <span><MathText text={opt} /></span>
                                 {userSel !== undefined && isCorrect && (
-                                  <Check className="w-3.5 h-3.5 text-secondary shrink-0" />
+                                  <Check className="w-3.5 h-3.5 text-secondary shrink-0" aria-hidden="true" />
                                 )}
                               </button>
                             );
@@ -338,17 +339,18 @@ export const TutorMessageItem: React.FC<TutorMessageItemProps> = ({
                   }
                   className="px-3 py-1.5 rounded-lg bg-primary-fixed text-on-primary-fixed text-xs font-semibold hover:bg-primary-fixed-dim transition-colors flex items-center gap-1.5 cursor-pointer"
                 >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>{msg.structuredJson.followUpPrompt}</span>
                 </button>
                 <button
                   type="button"
+                  aria-pressed={Boolean(showCurveMap[msg.id])}
                   onClick={() =>
                     setShowCurveMap((prev) => ({ ...prev, [msg.id]: !prev[msg.id] }))
                   }
                   className="px-3 py-1.5 rounded-lg bg-surface-container text-on-surface text-xs font-semibold hover:bg-surface-container-high transition-colors flex items-center gap-1.5 cursor-pointer"
                 >
-                  <LineChart className="w-3.5 h-3.5 text-primary" />
+                  <LineChart className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
                   <span>{showCurveMap[msg.id] ? 'Masquer Courbe' : 'Tracer Courbe'}</span>
                 </button>
               </div>
@@ -367,6 +369,7 @@ export const TutorMessageItem: React.FC<TutorMessageItemProps> = ({
             <span>Cette explication vous a-t-elle aidé ?</span>
             <button
               type="button"
+              aria-pressed={msg.feedbackRating === 1}
               onClick={() => void onFeedback(msg.id, 1)}
               className={`px-2 py-1 rounded-lg flex items-center gap-1 transition-colors cursor-pointer ${
                 msg.feedbackRating === 1
@@ -374,11 +377,12 @@ export const TutorMessageItem: React.FC<TutorMessageItemProps> = ({
                   : 'bg-surface-container-low hover:bg-surface-container'
               }`}
             >
-              <ThumbsUp className="w-3 h-3" />
+              <ThumbsUp className="w-3 h-3" aria-hidden="true" />
               <span>Utile</span>
             </button>
             <button
               type="button"
+              aria-pressed={msg.feedbackRating === -1}
               onClick={() => void onFeedback(msg.id, -1)}
               className={`px-2 py-1 rounded-lg flex items-center gap-1 transition-colors cursor-pointer ${
                 msg.feedbackRating === -1
@@ -386,7 +390,7 @@ export const TutorMessageItem: React.FC<TutorMessageItemProps> = ({
                   : 'bg-surface-container-low hover:bg-surface-container'
               }`}
             >
-              <ThumbsDown className="w-3 h-3" />
+              <ThumbsDown className="w-3 h-3" aria-hidden="true" />
               <span>À améliorer</span>
             </button>
           </div>

@@ -378,7 +378,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           className="p-4 rounded-2xl bg-error-container text-on-error-container text-xs font-medium flex items-center justify-between gap-3"
         >
           <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
+            <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>{error}</span>
           </div>
           <button
@@ -386,7 +386,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             onClick={fetchDashboard}
             className="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Retry</span>
           </button>
         </div>
@@ -405,7 +405,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </span>
               <span aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1.5 font-semibold text-on-surface">
-                <Landmark className="w-3.5 h-3.5 text-primary" />
+                <Landmark className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
                 {profile.branch} · {profile.lycee.split('(')[0].trim()}
               </span>
               {profile.matricule && (
@@ -461,7 +461,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
           <div className="flex items-center gap-4 shrink-0 bg-surface-container-low px-5 py-4 rounded-xl shadow-inner min-w-[230px]">
             <div className="flex items-center justify-center w-12 h-12 rounded-lg bg-primary-container text-on-primary shrink-0">
-              <Hourglass className="w-6 h-6" />
+              <Hourglass className="w-6 h-6" aria-hidden="true" />
             </div>
             {nextMilestone ? (
               <div className="flex flex-col">
@@ -545,7 +545,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   celebratingMilestone ? 'animate-streak-flame' : ''
                 }`}
               >
-                <Flame className="w-6 h-6 fill-current" />
+                <Flame className="w-6 h-6 fill-current" aria-hidden="true" />
               </div>
             </div>
             <div className="flex flex-col flex-1 min-w-0 gap-1 relative z-10">
@@ -560,7 +560,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     title={`Replay "${reachedMilestone.title}" milestone celebration`}
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-tertiary-fixed text-on-tertiary-fixed text-[11px] font-bold font-code-formula hover:bg-tertiary-fixed-dim transition-colors cursor-pointer shrink-0"
                   >
-                    <Award className="w-3 h-3" />
+                    <Award className="w-3 h-3" aria-hidden="true" />
                     <span>{reachedMilestone.days}d</span>
                   </button>
                 )}
@@ -584,7 +584,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
           <div className="flex items-center gap-4 p-4 rounded-xl bg-surface-container-low/70">
             <div className="flex items-center justify-center w-12 h-12 rounded-full bg-secondary-container text-on-secondary-container shrink-0">
-              <Verified className="w-6 h-6" />
+              <Verified className="w-6 h-6" aria-hidden="true" />
             </div>
             <div className="flex flex-col">
               <div className="flex items-center gap-2">
@@ -644,7 +644,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <span className="w-10 h-10 rounded-xl bg-primary-container text-on-primary flex items-center justify-center">
-                <Bot className="w-5 h-5" />
+                <Bot className="w-5 h-5" aria-hidden="true" />
               </span>
               <span className="text-[11px] font-bold text-secondary">OCR &amp; Multilingual</span>
             </div>
@@ -661,7 +661,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             onClick={() => onNavigate('ai-tutor')}
             className="mt-5 w-full py-2.5 px-4 rounded-lg bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-all flex items-center justify-center gap-2 shadow-[0_2px_8px_rgba(36,89,211,0.25)] cursor-pointer whitespace-nowrap"
           >
-            <Sparkles className="w-4 h-4" />
+            <Sparkles className="w-4 h-4" aria-hidden="true" />
             <span>Launch AI Tutor</span>
           </button>
         </div>
@@ -670,7 +670,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <span className="w-10 h-10 rounded-xl bg-surface-container-high text-primary flex items-center justify-center">
-                <FolderOpen className="w-5 h-5" />
+                <FolderOpen className="w-5 h-5" aria-hidden="true" />
               </span>
               <span className="text-[11px] font-semibold font-code-formula text-on-surface-variant">
                 {typeof data?.stats.examsPublishedTotal === 'number'
@@ -692,7 +692,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             onClick={() => onNavigate('exam-archive')}
             className="mt-5 w-full py-2.5 px-4 rounded-lg bg-surface-container-low text-on-surface text-xs font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
           >
-            <SearchCheck className="w-4 h-4" />
+            <SearchCheck className="w-4 h-4" aria-hidden="true" />
             <span>Browse Exam Archive</span>
           </button>
         </div>
@@ -701,7 +701,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <span className="w-10 h-10 rounded-xl bg-secondary-container text-on-secondary-container flex items-center justify-center">
-                <Brain className="w-5 h-5" />
+                <Brain className="w-5 h-5" aria-hidden="true" />
               </span>
               <span className="text-[11px] font-bold text-secondary">Timed Modes</span>
             </div>
@@ -718,7 +718,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             onClick={() => onNavigate('practice-center')}
             className="mt-5 w-full py-2.5 px-4 rounded-lg bg-surface-container-low text-on-surface text-xs font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
           >
-            <PlayCircle className="w-4 h-4" />
+            <PlayCircle className="w-4 h-4" aria-hidden="true" />
             <span>Start Practice Drill</span>
           </button>
         </div>
@@ -727,7 +727,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <span className="w-10 h-10 rounded-xl bg-surface-container-high text-primary flex items-center justify-center">
-                <Route className="w-5 h-5" />
+                <Route className="w-5 h-5" aria-hidden="true" />
               </span>
               <span className="text-[11px] font-semibold text-on-surface-variant">Digital Paths</span>
             </div>
@@ -744,7 +744,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             onClick={() => onNavigate('my-learning')}
             className="mt-5 w-full py-2.5 px-4 rounded-lg bg-surface-container-low text-on-surface text-xs font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
           >
-            <Calendar className="w-4 h-4" />
+            <Calendar className="w-4 h-4" aria-hidden="true" />
             <span>View Study Plan</span>
           </button>
         </div>
@@ -777,13 +777,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 onClick={() => onNavigate('my-learning')}
                 className="text-xs text-primary hover:underline font-semibold flex items-center gap-1 cursor-pointer"
               >
-                Full Roadmap <ChevronRight className="w-4 h-4 rtl:rotate-180" />
+                Full Roadmap <ChevronRight className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
               </button>
             </div>
 
             {loading ? (
               <div className="rounded-2xl bg-surface-container-lowest p-8 flex items-center justify-center gap-2 text-xs text-on-surface-variant">
-                <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                <Loader2 className="w-4 h-4 animate-spin text-primary" aria-hidden="true" />
                 <span>Loading recommended courses from PostgreSQL...</span>
               </div>
             ) : (
@@ -823,7 +823,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         }
                         className="shrink-0 py-2 px-4 rounded-lg bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-all flex items-center justify-center gap-2 shadow-xs cursor-pointer whitespace-nowrap"
                       >
-                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                         <span>Study with AI</span>
                       </button>
                     </div>
@@ -848,7 +848,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
                     {course.sampleFormula && (
                       <div className="p-3 rounded-xl bg-surface-container-low flex items-center gap-2 text-xs text-on-surface overflow-x-auto">
-                        <FunctionSquare className="w-4 h-4 text-primary shrink-0" />
+                        <FunctionSquare className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
                         <MathText text={course.sampleFormula} pureLatex />
                       </div>
                     )}
@@ -893,7 +893,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 onClick={onStartSimulator}
                 className="py-2.5 px-5 rounded-lg bg-surface-container-lowest text-primary text-xs font-bold hover:bg-surface-container-low transition-all shadow-sm flex items-center gap-2 cursor-pointer whitespace-nowrap"
               >
-                <Terminal className="w-4 h-4" />
+                <Terminal className="w-4 h-4" aria-hidden="true" />
                 <span>Launch Timed Simulator</span>
               </button>
             </div>
@@ -983,7 +983,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <Bookmark className="w-4 h-4 text-primary fill-current shrink-0" />
+                <Bookmark className="w-4 h-4 text-primary fill-current shrink-0" aria-hidden="true" />
                 <h2 className="text-base font-bold text-on-surface truncate">Saved for Later</h2>
                 {(data?.savedForLaterExams?.length ?? 0) > 0 && (
                   <span className="font-code-formula text-xs font-bold text-primary tabular-nums">
@@ -1010,7 +1010,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   onClick={() => onNavigate('exam-archive')}
                   className="self-start py-1.5 px-3 rounded-lg bg-surface-container-lowest text-primary text-xs font-semibold hover:bg-surface-container transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
-                  <FolderOpen className="w-3.5 h-3.5" />
+                  <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Open Exam Archive</span>
                 </button>
               </div>
@@ -1039,9 +1039,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         className="p-1.5 rounded-lg text-primary bg-primary-fixed hover:bg-error-container/40 hover:text-error transition-colors cursor-pointer shrink-0"
                       >
                         {removingBookmarkId === item.id ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                         ) : (
-                          <Bookmark className="w-3.5 h-3.5 fill-current" />
+                          <Bookmark className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                         )}
                       </button>
                     </div>
@@ -1051,7 +1051,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         onClick={() => onOpenExam(item.slug, 'pdf')}
                         className="flex-1 py-1.5 px-2.5 rounded bg-surface-container-lowest text-on-surface text-xs font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
                       >
-                        <FileText className="w-3.5 h-3.5 shrink-0" />
+                        <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                         <span>Preview</span>
                       </button>
                       <button
@@ -1059,7 +1059,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         onClick={() => onOpenExam(item.slug, 'split')}
                         className="flex-1 py-1.5 px-2.5 rounded bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-all flex items-center justify-center gap-1 shadow-xs cursor-pointer whitespace-nowrap"
                       >
-                        <Eye className="w-3.5 h-3.5 shrink-0" />
+                        <Eye className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                         <span>AI Breakdown</span>
                       </button>
                     </div>
@@ -1111,7 +1111,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       onClick={() => onOpenExam(item.slug, 'pdf')}
                       className="flex-1 py-1.5 px-2.5 rounded bg-surface-container-lowest text-on-surface text-xs font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-1 cursor-pointer"
                     >
-                      <FileText className="w-3.5 h-3.5" />
+                      <FileText className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Preview</span>
                     </button>
                     <button
@@ -1119,7 +1119,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       onClick={() => onOpenExam(item.slug, 'split')}
                       className="flex-1 py-1.5 px-2.5 rounded bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-all flex items-center justify-center gap-1 shadow-xs cursor-pointer"
                     >
-                      <Eye className="w-3.5 h-3.5" />
+                      <Eye className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>AI Breakdown</span>
                     </button>
                   </div>
@@ -1166,7 +1166,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               onClick={() => onNavigate('my-progress')}
               className="w-full py-2 px-3 rounded-lg bg-surface-container-low text-on-surface text-xs font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <BarChart3 className="w-4 h-4" />
+              <BarChart3 className="w-4 h-4" aria-hidden="true" />
               <span>Detailed Progress Analytics</span>
             </button>
           </section>
@@ -1175,7 +1175,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <section className="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Zap className="w-4 h-4 text-primary" />
+                <Zap className="w-4 h-4 text-primary" aria-hidden="true" />
                 <h2 className="text-sm font-bold text-on-surface">{profile.planName}</h2>
               </div>
               <span className="font-code-formula text-xs font-bold text-secondary">
@@ -1183,7 +1183,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </span>
             </div>
             <div className="p-3 rounded-xl bg-surface-container-low flex items-start gap-2.5">
-              <Lightbulb className="w-4 h-4 text-secondary shrink-0 mt-0.5" />
+              <Lightbulb className="w-4 h-4 text-secondary shrink-0 mt-0.5" aria-hidden="true" />
               <p className="text-[11px] text-on-surface-variant leading-relaxed">
                 Upload handwritten photos or exam PDFs to FAHAMNI AI for structured step-by-step teaching.
               </p>

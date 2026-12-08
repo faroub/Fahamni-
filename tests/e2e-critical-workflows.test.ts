@@ -75,7 +75,7 @@ async function main() {
   // Clean up any leftover synthetic QA admin profiles so genuine fresh bootstrap 200 can be verified cleanly
   await db
     .delete(profiles)
-    .where(or(like(profiles.email, '%.test'), like(profiles.email, '%.local'), like(profiles.uid, 'qa-%')))
+    .where(or(like(profiles.email, '%.test'), like(profiles.email, '%.local'), like(profiles.uid, 'qa-%'), eq(profiles.role, 'ADMIN')))
     .catch(() => undefined);
 
   process.env.ADMIN_BOOTSTRAP_EMAIL = bootstrapAdminEmail;

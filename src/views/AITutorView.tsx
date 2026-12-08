@@ -570,12 +570,20 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
 
   return (
     <div className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 flex flex-col lg:flex-row gap-6">
+      {/* Page title for assistive technology; the visible conversation title is an h2. */}
+      <h1 className="sr-only">Tuteur Pédagogique IA</h1>
       {/* Sidebar: Conversation History & Filters */}
-      <div className="w-full lg:w-80 bg-surface-container-lowest rounded-3xl p-4 shadow-sm flex flex-col gap-4 shrink-0">
+      <aside
+        aria-labelledby="tutor-sessions-heading"
+        className="w-full lg:w-80 bg-surface-container-lowest rounded-3xl p-4 shadow-sm flex flex-col gap-4 shrink-0"
+      >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <History className="w-5 h-5 text-primary" />
-            <h2 className="font-display-heading text-base font-bold text-on-surface">
+            <History className="w-5 h-5 text-primary" aria-hidden="true" />
+            <h2
+              id="tutor-sessions-heading"
+              className="font-display-heading text-base font-bold text-on-surface"
+            >
               Sessions Tuteur IA
             </h2>
           </div>
@@ -584,7 +592,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
             onClick={() => void createNewConversation()}
             className="p-2 rounded-xl bg-primary-container text-on-primary hover:bg-primary transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-bold shadow-xs"
           >
-            <PlusCircle className="w-4 h-4" />
+            <PlusCircle className="w-4 h-4" aria-hidden="true" />
             <span>Nouvelle Session</span>
           </button>
         </div>
@@ -593,14 +601,24 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
         <div className="p-3.5 rounded-2xl bg-surface-container-low flex flex-col gap-2">
           <div className="flex justify-between items-center text-xs">
             <span className="font-bold text-on-surface flex items-center gap-1">
-              <Zap className="w-3.5 h-3.5 text-primary" />
+              <Zap className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
               Quota IA Répondant
             </span>
             <span className="font-code-formula font-bold text-primary">
               {usage ? `${usage.usedToday}/${usage.dailyLimit}` : '...'}
             </span>
           </div>
-          <div className="w-full h-2 rounded-full bg-surface-container-highest overflow-hidden">
+          <div
+            role="progressbar"
+            aria-label="Quota IA Répondant utilisé aujourd'hui"
+            aria-valuemin={0}
+            aria-valuemax={usage ? usage.dailyLimit : 0}
+            aria-valuenow={usage ? usage.usedToday : 0}
+            aria-valuetext={
+              usage ? `${usage.usedToday} sur ${usage.dailyLimit} requêtes utilisées` : 'Quota indisponible'
+            }
+            className="w-full h-2 rounded-full bg-surface-container-highest overflow-hidden"
+          >
             <div
               className="h-full bg-primary rounded-full transition-all duration-300"
               style={{
@@ -648,13 +666,17 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
         {/* Conversations List */}
         <div className="flex flex-col gap-1.5 flex-1 overflow-y-auto max-h-[480px]">
           {loadingList ? (
-            <div className="py-8 flex justify-center text-xs text-on-surface-variant gap-2">
-              <Loader2 className="w-4 h-4 animate-spin text-primary" />
+            <div
+              role="status"
+              aria-live="polite"
+              className="py-8 flex justify-center text-xs text-on-surface-variant gap-2"
+            >
+              <Loader2 className="w-4 h-4 animate-spin text-primary" aria-hidden="true" />
               <span>Chargement...</span>
             </div>
           ) : conversations.length === 0 ? (
             <div className="p-6 text-center text-xs text-on-surface-variant space-y-2">
-              <Brain className="w-8 h-8 text-outline mx-auto" />
+              <Brain className="w-8 h-8 text-outline mx-auto" aria-hidden="true" />
               <p>Aucune session pour ces critères.</p>
             </div>
           ) : (
@@ -663,48 +685,63 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
               return (
                 <div
                   key={c.id}
-                  onClick={() => {
-                    setActiveConvId(c.id);
-                    void loadMessagesForConversation(c.id);
-                  }}
-                  className={`p-3 rounded-2xl transition-all cursor-pointer flex items-start justify-between gap-2 border ${
+                  className={`p-3 rounded-2xl transition-all flex items-start justify-between gap-2 border ${
                     active
                       ? 'bg-primary-container text-on-primary border-primary/30 shadow-xs'
                       : 'bg-surface-container-low hover:bg-surface-container text-on-surface border-transparent'
                   }`}
                 >
-                  <div className="flex flex-col min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-current={active ? 'true' : undefined}
+                    onClick={() => {
+                      setActiveConvId(c.id);
+                      void loadMessagesForConversation(c.id);
+                    }}
+                    className="flex flex-col min-w-0 flex-1 text-start rounded-lg cursor-pointer"
+                  >
+                    <span className="flex items-center gap-1.5">
                       <span className="font-bold text-xs truncate">{c.title}</span>
-                      {c.isSaved && <Bookmark className="w-3.5 h-3.5 fill-current shrink-0" />}
-                    </div>
+                      {c.isSaved && (
+                        <Bookmark
+                          className="w-3.5 h-3.5 fill-current shrink-0"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </span>
                     <span className="text-[10px] opacity-80 truncate mt-0.5">
                       {c.subjectName} • {formatShortDate(c.updatedAt)}
                     </span>
-                  </div>
+                  </button>
 
                   <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
-                      aria-label="Enregistrer comme favori"
-                      onClick={(e) => {
-                        e.stopPropagation();
+                      aria-label={
+                        c.isSaved
+                          ? `Retirer ${c.title} des favoris`
+                          : `Enregistrer ${c.title} comme favori`
+                      }
+                      aria-pressed={c.isSaved}
+                      onClick={() => {
                         void handleToggleSaveConv(c);
                       }}
                       className="p-1 rounded hover:bg-surface-container-high transition-colors"
                     >
-                      <Bookmark className={`w-3.5 h-3.5 ${c.isSaved ? 'fill-current' : ''}`} />
+                      <Bookmark
+                        className={`w-3.5 h-3.5 ${c.isSaved ? 'fill-current' : ''}`}
+                        aria-hidden="true"
+                      />
                     </button>
                     <button
                       type="button"
-                      aria-label="Supprimer la session"
-                      onClick={(e) => {
-                        e.stopPropagation();
+                      aria-label={`Supprimer la session ${c.title}`}
+                      onClick={() => {
                         void handleDeleteConv(c.id);
                       }}
                       className="p-1 rounded hover:bg-error-container hover:text-error transition-colors"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                   </div>
                 </div>
@@ -712,18 +749,24 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
             })
           )}
         </div>
-      </div>
+      </aside>
 
       {/* Main Conversation Stream & Input Area */}
-      <div className="flex-1 bg-surface-container-lowest rounded-3xl p-4 sm:p-6 shadow-sm flex flex-col gap-5 min-w-0">
+      <section
+        aria-labelledby="tutor-conversation-heading"
+        className="flex-1 bg-surface-container-lowest rounded-3xl p-4 sm:p-6 shadow-sm flex flex-col gap-5 min-w-0"
+      >
         {/* Header Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-container pb-4">
           <div>
             <div className="flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-primary" />
-              <h1 className="font-display-heading text-lg font-bold text-on-surface">
+              <Sparkles className="w-5 h-5 text-primary" aria-hidden="true" />
+              <h2
+                id="tutor-conversation-heading"
+                className="font-display-heading text-lg font-bold text-on-surface"
+              >
                 {activeConversation?.title ?? 'Tuteur Pédagogique IA'}
-              </h1>
+              </h2>
             </div>
             <p className="text-xs text-on-surface-variant mt-0.5">
               {activeConversation?.subjectName ?? 'Support BAC / BEM / Université'} • Explications Socratiques étape par étape
@@ -737,7 +780,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
               onClick={() => void handleExportPdf()}
               className="px-3.5 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-xs font-bold text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
-              {exportingPdf ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4 text-primary" />}
+              {exportingPdf ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <FileDown className="w-4 h-4 text-primary" aria-hidden="true" />}
               <span>Exporter PDF</span>
             </button>
           </div>
@@ -762,16 +805,23 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
           ))}
 
           {isSending && (
-            <div className="flex items-center gap-3 p-4 rounded-2xl bg-surface-container-low text-primary text-xs font-semibold max-w-md animate-pulse">
-              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-center gap-3 p-4 rounded-2xl bg-surface-container-low text-primary text-xs font-semibold max-w-md animate-pulse"
+            >
+              <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
               <span>FAHAMNI AI prépare votre résolution pédagogique étape par étape...</span>
             </div>
           )}
 
           {apiError && (
-            <div className="p-4 rounded-xl bg-error-container text-on-error-container text-xs flex items-start justify-between gap-3">
+            <div
+              role="alert"
+              className="p-4 rounded-xl bg-error-container text-on-error-container text-xs flex items-start justify-between gap-3"
+            >
               <div className="flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                 <div>
                   <span className="font-bold block">Anomalie Tuteur IA</span>
                   <span>{apiError}</span>
@@ -783,7 +833,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
                 onClick={() => setApiError(null)}
                 className="hover:opacity-75 cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
           )}
@@ -795,7 +845,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
         <div className="space-y-3 pt-2 border-t border-surface-container">
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
             <span className="text-[10px] uppercase tracking-wider text-on-surface-variant font-bold me-1 flex items-center gap-1 shrink-0">
-              <Calculator className="w-3.5 h-3.5 text-primary" />
+              <Calculator className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
               Math Keys:
             </span>
             {MATH_SHORTCUTS.map((m) => (
@@ -811,7 +861,11 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
           </div>
 
           <div className="flex items-center gap-2 bg-surface-container-low p-2 rounded-2xl">
+            <label htmlFor="tutor-composer" className="sr-only">
+              Posez votre question au tuteur IA
+            </label>
             <input
+              id="tutor-composer"
               type="text"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
@@ -822,6 +876,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
                 }
               }}
               placeholder="Posez votre question en français, arabe ou Darija ($f(x)=...$)..."
+              aria-describedby="tutor-composer-hint"
               className="flex-1 bg-transparent px-3 text-xs sm:text-sm text-on-surface focus:outline-none"
             />
 
@@ -830,28 +885,34 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
               ref={imageInputRef}
               accept="image/*"
               className="hidden"
+              aria-label="Fichier image à joindre"
               onChange={(e) => handleFileChange(e, false)}
             />
             <button
               type="button"
               title="Joindre une photo d'exercice"
+              aria-label="Joindre une photo d'exercice"
               onClick={() => imageInputRef.current?.click()}
               className="p-2 rounded-xl hover:bg-surface-container text-on-surface-variant hover:text-on-surface cursor-pointer"
             >
-              <ImagePlus className="w-4 h-4" />
+              <ImagePlus className="w-4 h-4" aria-hidden="true" />
             </button>
 
             <button
               type="button"
+              aria-label="Envoyer le message au tuteur IA"
               disabled={isSending}
               onClick={() => void sendMessage()}
               className="p-2.5 rounded-xl bg-primary text-on-primary hover:bg-primary/90 transition-colors disabled:opacity-50 cursor-pointer shadow-xs"
             >
-              <SendHorizontal className="w-4 h-4" />
+              <SendHorizontal className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
+          <p id="tutor-composer-hint" className="sr-only">
+            Appuyez sur Entrée pour envoyer, Maj + Entrée pour passer à la ligne.
+          </p>
         </div>
-      </div>
+      </section>
 
       <TutorArtifactModal
         open={generatorOpen}

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Ban,
@@ -19,6 +19,7 @@ import { apiFetch, parseApiJson } from '../lib/api';
 import { createIdempotencyKey, formatLocalizedDate } from '../lib/i18n';
 import { notifyStudyProgressUpdated } from '../lib/studyProgressEvents';
 import { UiLang } from '../types';
+import { useBodyScrollLock, useModalFocusTrap } from '../lib/a11y';
 
 export interface SubscriptionPlanCatalogItem {
   tier: 'FREE' | 'STUDENT_PRO' | 'PREMIUM';
@@ -133,28 +134,28 @@ function renderStatusBadge(status: string) {
     case 'COMPLETED':
       return (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-secondary-container text-on-secondary-container text-[10px] font-bold">
-          <CheckCircle2 className="w-3 h-3" />
+          <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
           COMPLETED
         </span>
       );
     case 'PENDING':
       return (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
-          <Clock className="w-3 h-3" />
+          <Clock className="w-3 h-3" aria-hidden="true" />
           PENDING
         </span>
       );
     case 'FAILED':
       return (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-error-container text-on-error-container text-[10px] font-bold">
-          <AlertCircle className="w-3 h-3" />
+          <AlertCircle className="w-3 h-3" aria-hidden="true" />
           FAILED
         </span>
       );
     case 'CANCELLED':
       return (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-surface-container-high text-on-surface-variant text-[10px] font-bold">
-          <Ban className="w-3 h-3" />
+          <Ban className="w-3 h-3" aria-hidden="true" />
           CANCELLED
         </span>
       );
@@ -180,6 +181,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
   const [selectedTopUp, setSelectedTopUp] = useState<number>(1000);
 
   const [overview, setOverview] = useState<SubscriptionOverviewResponse | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState<string | null>(null);
   const [cancellingRef, setCancellingRef] = useState<string | null>(null);
@@ -227,16 +229,10 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
     }
   }, [open, fetchOverview]);
 
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [open, onClose]);
+  // Traps focus inside the dialog, closes it with Escape and restores focus
+  // to the element that opened it once the modal is dismissed.
+  useModalFocusTrap(dialogRef, open, onClose);
+  useBodyScrollLock(open);
 
   if (!open) return null;
 
@@ -399,20 +395,26 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="subscription-modal-title"
+      role="presentation"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
       className="fixed inset-0 bg-on-surface/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto"
     >
-      <div className="bg-surface-container-lowest rounded-3xl p-6 sm:p-8 max-w-4xl w-full shadow-2xl flex flex-col gap-5 my-8 max-h-[92vh] overflow-y-auto">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="subscription-modal-title"
+        aria-describedby="subscription-modal-desc"
+        tabIndex={-1}
+        className="bg-surface-container-lowest rounded-3xl p-6 sm:p-8 max-w-4xl w-full shadow-2xl flex flex-col gap-5 my-8 max-h-[92vh] overflow-y-auto focus:outline-none"
+      >
         {/* Header */}
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-primary-container text-on-primary flex items-center justify-center shrink-0">
-              <Zap className="w-5 h-5" />
+              <Zap className="w-5 h-5" aria-hidden="true" />
             </div>
             <div>
               <h2
@@ -425,7 +427,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                   'FAHAMNI Subscriptions & DZD Wallet'
                 )}
               </h2>
-              <p className="text-xs text-on-surface-variant">
+              <p id="subscription-modal-desc" className="text-xs text-on-surface-variant">
                 {tr(
                   'تسعير بالدينار الجزائري (DZD) • دفع موثق عبر الذهبية، CIB أو المحفظة',
                   'Tarification algérienne (DZD) • Règlement sécurisé et vérifié (Edahabia, CIB ou Portefeuille)',
@@ -440,7 +442,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
             aria-label={tr('إغلاق', 'Fermer', 'Close')}
             className="p-2 rounded-xl hover:bg-surface-container cursor-pointer shrink-0"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -488,7 +490,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 
         {overview && !providerConfigured && (
           <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-xs flex items-start gap-2.5">
-            <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
             <div className="flex flex-col gap-0.5">
               <span className="font-bold">
                 {tr(
@@ -513,7 +515,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
             role="alert"
             className="p-3.5 rounded-xl bg-error-container text-on-error-container text-xs font-medium flex items-center gap-2"
           >
-            <AlertCircle className="w-4 h-4 shrink-0" />
+            <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>{error}</span>
           </div>
         )}
@@ -521,7 +523,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
         {pendingNotice && (
           <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex flex-col gap-2">
             <div className="flex items-start gap-2 font-semibold">
-              <Clock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <Clock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
               <span>{pendingNotice.message}</span>
             </div>
             {isSafeExternalCheckoutUrl(pendingNotice.checkoutUrl) && (
@@ -539,7 +541,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                       'Complete payment on secure provider'
                     )}
                   </span>
-                  <ExternalLink className="w-3.5 h-3.5" />
+                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                 </a>
               </div>
             )}
@@ -548,14 +550,14 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 
         {successMsg && (
           <div className="p-3.5 rounded-xl bg-secondary-container text-on-secondary-container text-xs font-bold flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>{successMsg}</span>
           </div>
         )}
 
         {loading && !overview ? (
           <div className="py-12 flex items-center justify-center gap-2 text-xs text-on-surface-variant">
-            <Loader2 className="w-5 h-5 animate-spin text-primary" />
+            <Loader2 className="w-5 h-5 animate-spin text-primary" aria-hidden="true" />
             <span>
               {tr('جاري تحميل عروض فهمني...', 'Chargement des offres FAHAMNI...', 'Loading FAHAMNI plans...')}
             </span>
@@ -677,7 +679,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                             key={feat}
                             className="flex items-start gap-2 text-xs text-on-surface"
                           >
-                            <Check className="w-3.5 h-3.5 text-secondary shrink-0 mt-0.5" />
+                            <Check className="w-3.5 h-3.5 text-secondary shrink-0 mt-0.5" aria-hidden="true" />
                             <span>{feat}</span>
                           </li>
                         ))}
@@ -696,7 +698,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                             : 'bg-surface-container-lowest text-on-surface hover:bg-surface-container-high border border-outline-variant/40'
                       }`}
                     >
-                      {isBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      {isBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
                       <span>
                         {cycleMatch
                           ? tr('الباقة الحالية', 'Forfait Actuel', 'Current Plan')
@@ -774,7 +776,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                         : 'bg-surface-container-lowest text-on-surface-variant'
                     }`}
                   >
-                    <CreditCard className="w-3.5 h-3.5" />
+                    <CreditCard className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>{m}</span>
                   </button>
                 ))}
@@ -786,7 +788,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                 onClick={() => void handleTopUp()}
                 className="px-5 py-2.5 rounded-xl bg-secondary text-on-secondary hover:bg-secondary/90 text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-55 whitespace-nowrap"
               >
-                {submitting === 'TOPUP' && <Loader2 className="w-4 h-4 animate-spin" />}
+                {submitting === 'TOPUP' && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
                 <span>
                   {tr(
                     `بدء الشحن (+${selectedTopUp.toLocaleString('en-US')} DZD)`,

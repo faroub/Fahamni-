@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react';
 import { AuthProvider, accountToStudentProfile, useAuth } from './context/AuthContext';
 import { AuthGateView } from './components/AuthGateView';
 import { OnboardingView } from './components/OnboardingView';
+import { SkipToContent } from './components/SkipToContent';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { ViewErrorBoundary } from './components/ViewErrorBoundary';
@@ -103,6 +104,8 @@ function FahamniWorkspace() {
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
   const [statusToast, setStatusToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
+  const lastRouteRef = useRef<string | null>(null);
 
   const showToast = useCallback((message: string) => {
     setStatusToast(message);
@@ -138,6 +141,34 @@ function FahamniWorkspace() {
   useEffect(() => {
     if (currentRoute.pageId === 'pdf-viewer' && currentRoute.paperId) {
       setSelectedPaperId(currentRoute.paperId);
+    }
+  }, [currentRoute.pageId, currentRoute.paperId]);
+
+  /*
+   * Move focus to the main region whenever the route changes.
+   *
+   * The app is a single-page application, so a route swap replaces the whole
+   * view without a document load. Without this, a keyboard user keeps their
+   * focus on the navigation button they pressed and never hears that the
+   * content changed (WCAG 2.4.3 Focus Order, 4.1.3 Status Messages).
+   */
+  useEffect(() => {
+    const routeKey = `${currentRoute.pageId}:${currentRoute.paperId ?? ''}`;
+    if (lastRouteRef.current === null) {
+      lastRouteRef.current = routeKey;
+      return;
+    }
+    if (lastRouteRef.current === routeKey) return;
+    lastRouteRef.current = routeKey;
+
+    const main = mainRef.current;
+    if (main) {
+      main.focus({ preventScroll: true });
+    }
+    try {
+      window.scrollTo({ top: 0, left: 0 });
+    } catch {
+      // jsdom and some embedded webviews do not implement scrolling.
     }
   }, [currentRoute.pageId, currentRoute.paperId]);
 
@@ -260,8 +291,12 @@ function FahamniWorkspace() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-background text-on-surface flex flex-col items-center justify-center gap-3">
-        <Loader2 className="w-7 h-7 animate-spin text-primary" />
+      <div
+        role="status"
+        aria-live="polite"
+        className="min-h-screen bg-background text-on-surface flex flex-col items-center justify-center gap-3"
+      >
+        <Loader2 className="w-7 h-7 animate-spin text-primary" aria-hidden="true" />
         <p className="text-sm font-medium text-on-surface-variant">
           {uiLang === 'ar'
             ? 'جاري تحميل فضاء فهمني...'
@@ -275,24 +310,30 @@ function FahamniWorkspace() {
 
   if (!account || !profile) {
     return (
-      <AuthGateView
-        uiLang={uiLang}
-        onChangeLang={setUiLang}
-        onSignIn={signInWithGoogle}
-        authError={authError}
-      />
+      <>
+        <SkipToContent uiLang={uiLang} />
+        <AuthGateView
+          uiLang={uiLang}
+          onChangeLang={setUiLang}
+          onSignIn={signInWithGoogle}
+          authError={authError}
+        />
+      </>
     );
   }
 
   if (!account.studentProfile.onboardingCompleted) {
     return (
-      <OnboardingView
-        account={account}
-        uiLang={uiLang}
-        onChangeLang={setUiLang}
-        onComplete={completeOnboarding}
-        onLogout={handleLogout}
-      />
+      <>
+        <SkipToContent uiLang={uiLang} />
+        <OnboardingView
+          account={account}
+          uiLang={uiLang}
+          onChangeLang={setUiLang}
+          onComplete={completeOnboarding}
+          onLogout={handleLogout}
+        />
+      </>
     );
   }
 
@@ -300,6 +341,7 @@ function FahamniWorkspace() {
 
   return (
     <div className="min-h-screen bg-background text-on-surface">
+      <SkipToContent uiLang={uiLang} />
       <Sidebar
         activePage={activePageKey}
         uiLang={uiLang}
@@ -323,14 +365,19 @@ function FahamniWorkspace() {
           profile={profile}
         />
 
-        <main className="w-full pt-16 bg-background min-h-screen">
+        <main
+          id="main-content"
+          ref={mainRef}
+          tabIndex={-1}
+          className="w-full pt-16 bg-background min-h-screen focus:outline-none"
+        >
           {statusToast && (
             <div
               role="status"
               aria-live="polite"
               className="fixed bottom-6 end-6 z-50 bg-secondary text-on-secondary px-4 py-3 rounded-xl shadow-lg text-xs font-bold flex items-center gap-2 animate-toast-enter"
             >
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{statusToast}</span>
             </div>
           )}
@@ -354,14 +401,14 @@ function FahamniWorkspace() {
 
             {currentRoute.pageId === 'not-found' && (
               <div className="p-8 max-w-xl mx-auto mt-12 bg-surface-container-lowest rounded-2xl border border-outline-variant/30 text-center space-y-4">
-                <AlertTriangle className="w-10 h-10 text-error mx-auto" />
-                <h2 className="font-display-heading text-xl font-bold text-on-surface">
+                <AlertTriangle className="w-10 h-10 text-error mx-auto" aria-hidden="true" />
+                <h1 className="font-display-heading text-xl font-bold text-on-surface">
                   {uiLang === 'ar'
                     ? 'الصفحة غير موجودة (404)'
                     : uiLang === 'fr'
                       ? 'Page introuvable (404)'
                       : 'Page Not Found (404)'}
-                </h2>
+                </h1>
                 <p className="text-xs text-on-surface-variant leading-relaxed">
                   {uiLang === 'ar'
                     ? 'العنوان الذي طلتبته غير موجود أو تم نقله. يرجى العودة إلى الصفحة الرئيسية.'
@@ -391,7 +438,7 @@ function FahamniWorkspace() {
                   aria-live="polite"
                   className="min-h-[60vh] flex flex-col items-center justify-center gap-3 text-on-surface-variant"
                 >
-                  <Loader2 className="w-6 h-6 animate-spin text-primary" />
+                  <Loader2 className="w-6 h-6 animate-spin text-primary" aria-hidden="true" />
                   <p className="text-xs font-medium">
                     {uiLang === 'ar'
                       ? 'جاري تحميل القسم...'
@@ -458,13 +505,13 @@ function FahamniWorkspace() {
                   />
                 ) : (
                   <div className="p-8 max-w-xl mx-auto mt-10 bg-surface-container-lowest rounded-2xl border border-outline-variant/30 text-center space-y-4">
-                    <h2 className="font-display-heading text-lg font-bold text-on-surface">
+                    <h1 className="font-display-heading text-lg font-bold text-on-surface">
                       {uiLang === 'ar'
                         ? 'لم يتم اختيار موضوع المحاكاة بعد'
                         : uiLang === 'fr'
                           ? 'Aucune session d’examen active'
                           : 'No active exam simulation selected'}
-                    </h2>
+                    </h1>
                     <p className="text-xs text-on-surface-variant">
                       {uiLang === 'ar'
                         ? 'يرجى تهيئة جلسة محاكاة جديدة أو العودة إلى مركز التمارين.'

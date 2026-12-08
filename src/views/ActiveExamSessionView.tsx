@@ -18,6 +18,7 @@ import {
 import { SimulationConfig, StudentProfile } from '../types';
 import { MathText } from '../components/MathText';
 import { apiFetch, parseApiJson } from '../lib/api';
+import { useBodyScrollLock, useModalFocusTrap } from '../lib/a11y';
 import { createIdempotencyKey } from '../lib/i18n';
 import { notifyStudyProgressUpdated } from '../lib/studyProgressEvents';
 
@@ -131,6 +132,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
   const [mockSessionId, setMockSessionId] = useState<number | null>(null);
   const mockSessionIdRef = useRef<number | null>(null);
   const ocrInputRef = useRef<HTMLInputElement | null>(null);
+  const submitModalRef = useRef<HTMLDivElement | null>(null);
 
   const ensureMockSession = async (sujetChoice: 1 | 2): Promise<number> => {
     if (mockSessionIdRef.current) {
@@ -187,17 +189,18 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
     return () => window.clearInterval(id);
   }, []);
 
-  useEffect(() => {
-    if (!showSubmitModal) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !submittingAttempt) {
-        setSubmitError(null);
-        setShowSubmitModal(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showSubmitModal, submittingAttempt]);
+  // Traps focus inside the confirmation dialog, closes it with Escape (unless
+  // a submission is in flight) and restores focus to the trigger on dismiss.
+  useModalFocusTrap(
+    submitModalRef,
+    showSubmitModal,
+    () => {
+      if (submittingAttempt) return;
+      setSubmitError(null);
+      setShowSubmitModal(false);
+    }
+  );
+  useBodyScrollLock(showSubmitModal);
 
   const formatHMS = (sec: number) => {
     const h = Math.floor(sec / 3600);
@@ -395,11 +398,11 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
 
           <div className="flex items-center gap-3 flex-wrap">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-error text-on-error text-[11px] font-bold uppercase tracking-wider animate-pulse">
-              <Radio className="w-3.5 h-3.5" />
+              <Radio className="w-3.5 h-3.5" aria-hidden="true" />
               Mode Verrouillé ONEC Actif
             </span>
             <div className="flex items-center gap-1.5 text-secondary-fixed text-xs font-semibold">
-              <ShieldCheck className="w-4 h-4" />
+              <ShieldCheck className="w-4 h-4" aria-hidden="true" />
               <span>Surveillance Fahamni AI Active</span>
             </div>
           </div>
@@ -438,7 +441,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
           <div className="flex flex-wrap items-center gap-4">
             <div className="bg-surface-container-lowest px-4 py-2 rounded-xl shadow-xs flex items-center gap-3">
               <div className="p-2 rounded-lg bg-tertiary-fixed text-on-tertiary-fixed">
-                <Hourglass className="w-4 h-4" />
+                <Hourglass className="w-4 h-4" aria-hidden="true" />
               </div>
               <div>
                 <div className="flex items-center justify-between gap-3">
@@ -449,7 +452,19 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                     {lockedSujet ? 'Verrouillé' : formatMS(choiceSeconds)}
                   </span>
                 </div>
-                <div className="w-36 bg-surface-container h-1.5 rounded-full mt-1 overflow-hidden">
+                <div
+                  role="progressbar"
+                  aria-label="Temps restant pour choisir le sujet réglementaire"
+                  aria-valuemin={0}
+                  aria-valuemax={900}
+                  aria-valuenow={Math.max(0, 900 - choiceSeconds)}
+                  aria-valuetext={
+                    lockedSujet
+                      ? 'Sujet verrouillé'
+                      : `${formatMS(choiceSeconds)} restantes pour choisir le sujet`
+                  }
+                  className="w-36 bg-surface-container h-1.5 rounded-full mt-1 overflow-hidden"
+                >
                   <div
                     className="bg-tertiary-container h-full rounded-full transition-all"
                     style={{ width: `${Math.min(100, Math.round((choiceSeconds / 900) * 100))}%` }}
@@ -463,7 +478,12 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                 <span className="block text-[10px] text-secondary-fixed uppercase tracking-wider font-semibold">
                   Temps Restant ONEC
                 </span>
-                <span className="font-code-formula text-2xl sm:text-3xl font-bold tracking-tight text-surface-container-lowest leading-none">
+                <span
+                  role="timer"
+                  aria-live="off"
+                  aria-label={`Temps restant pour l'épreuve : ${formatHMS(examSeconds)}`}
+                  className="font-code-formula text-2xl sm:text-3xl font-bold tracking-tight text-surface-container-lowest leading-none"
+                >
                   {formatHMS(examSeconds)}
                 </span>
               </div>
@@ -491,7 +511,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
               onClick={() => setShowSubmitModal(true)}
               className="px-4 py-2.5 rounded-xl bg-secondary text-on-secondary hover:bg-secondary/90 text-xs font-bold flex items-center gap-2 shadow-sm cursor-pointer"
             >
-              <Send className="w-4 h-4" />
+              <Send className="w-4 h-4" aria-hidden="true" />
               <span>Soumettre l&apos;Épreuve</span>
             </button>
           </div>
@@ -503,7 +523,11 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
         {/* LEFT: SUJET 1 / SUJET 2 / COMPARATEUR */}
         <section className="lg:col-span-6 bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col gap-5">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-container pb-4">
-            <div className="inline-flex bg-surface-container-low p-1 rounded-xl gap-1">
+            <div
+              role="group"
+              aria-label="Choix du sujet réglementaire"
+              className="inline-flex bg-surface-container-low p-1 rounded-xl gap-1"
+            >
               {[
                 { id: 1 as const, label: 'الموضوع الأول (Sujet 1)' },
                 { id: 2 as const, label: 'الموضوع الثاني (Sujet 2)' },
@@ -512,6 +536,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                 <button
                   key={String(t.id)}
                   type="button"
+                  aria-pressed={sujetTab === t.id}
                   disabled={lockedSujet !== null && t.id !== lockedSujet && t.id !== 'compare'}
                   onClick={() => {
                     if (t.id === 1 || t.id === 2) {
@@ -539,7 +564,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
 
             {lockedSujet ? (
               <span className="px-3 py-1.5 rounded-lg bg-secondary-container text-on-secondary-container text-xs font-bold flex items-center gap-1.5">
-                <Lock className="w-3.5 h-3.5" />
+                <Lock className="w-3.5 h-3.5" aria-hidden="true" />
                 Sujet {lockedSujet} Verrouillé Officiellement
               </span>
             ) : (
@@ -558,7 +583,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                 }}
                 className="px-3.5 py-1.5 rounded-lg bg-primary-container text-on-primary text-xs font-bold hover:bg-primary flex items-center gap-1.5 cursor-pointer"
               >
-                <Lock className="w-3.5 h-3.5" />
+                <Lock className="w-3.5 h-3.5" aria-hidden="true" />
                 Verrouiller Sujet {sujetTab === 2 ? '2' : '1'}
               </button>
             )}
@@ -567,7 +592,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
           {sujetTab === 'compare' ? (
             <div className="flex flex-col gap-4">
               <div className="p-4 rounded-xl bg-primary-fixed/30 text-xs text-on-surface flex items-start gap-2.5">
-                <Sparkles className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                <Sparkles className="w-4 h-4 text-primary shrink-0 mt-0.5" aria-hidden="true" />
                 <div>
                   <strong className="block mb-1">Analyse Comparative des Deux Sujets :</strong>
                   Comparez la répartition des thèmes et les coefficients par exercice avant de verrouiller votre choix définitif pour la session.
@@ -603,6 +628,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                   <button
                     key={ex.id}
                     type="button"
+                    aria-pressed={selected}
                     onClick={() => setActiveExerciseIdx(idx)}
                     className={`p-4 rounded-2xl text-start transition-all cursor-pointer ${
                       selected
@@ -650,9 +676,14 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center bg-surface-container-low p-1 rounded-xl gap-1">
+            <div
+              role="group"
+              aria-label="Mode de saisie de la réponse"
+              className="flex items-center bg-surface-container-low p-1 rounded-xl gap-1"
+            >
               <button
                 type="button"
+                aria-pressed={inputMode === 'latex'}
                 onClick={() => setInputMode('latex')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                   inputMode === 'latex'
@@ -664,6 +695,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
               </button>
               <button
                 type="button"
+                aria-pressed={inputMode === 'ocr'}
                 onClick={() => setInputMode('ocr')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer flex items-center gap-1 ${
                   inputMode === 'ocr'
@@ -671,7 +703,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                     : 'text-on-surface-variant'
                 }`}
               >
-                <Camera className="w-3.5 h-3.5" />
+                <Camera className="w-3.5 h-3.5" aria-hidden="true" />
                 Scanner Copie (OCR)
               </button>
             </div>
@@ -697,7 +729,11 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                     </button>
                   ))}
                 </div>
+                <label htmlFor="exam-answer-input" className="sr-only">
+                  Votre réponse rédigée pour {activeEx.title}
+                </label>
                 <textarea
+                  id="exam-answer-input"
                   rows={6}
                   value={answers[activeEx.id] ?? ''}
                   onChange={(e) =>
@@ -713,6 +749,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                   ref={ocrInputRef}
                   type="file"
                   accept="image/*"
+                  aria-label="Photo de la copie manuscrite à analyser"
                   onChange={handleUploadOcr}
                   className="hidden"
                 />
@@ -737,7 +774,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                   onClick={() => ocrInputRef.current?.click()}
                   className="px-4 py-2 rounded-lg bg-primary-fixed text-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Upload className="w-4 h-4" />
+                  <Upload className="w-4 h-4" aria-hidden="true" />
                   <span>{ocrImages[activeEx.id] ? 'Remplacer la photo' : 'Importer photo copie'}</span>
                 </button>
               </div>
@@ -754,9 +791,9 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                 className="px-4 py-2 rounded-xl bg-primary-container text-on-primary text-xs font-bold hover:bg-primary disabled:opacity-50 flex items-center gap-2 cursor-pointer"
               >
                 {gradingLoading ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                 ) : (
-                  <Sparkles className="w-4 h-4" />
+                  <Sparkles className="w-4 h-4" aria-hidden="true" />
                 )}
                 <span>Vérifier avec IA (Barème ONEC)</span>
               </button>
@@ -764,8 +801,11 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
           </div>
 
           {gradingError && (
-            <div className="p-3.5 rounded-xl bg-error-container text-on-error-container text-xs flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
+            <div
+              role="alert"
+              className="p-3.5 rounded-xl bg-error-container text-on-error-container text-xs flex items-center gap-2"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{gradingError}</span>
             </div>
           )}
@@ -774,7 +814,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
             <div className="p-4 rounded-xl bg-secondary-container/30 border border-secondary/30 flex flex-col gap-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-secondary flex items-center gap-1.5">
-                  <FileCheck2 className="w-4 h-4" />
+                  <FileCheck2 className="w-4 h-4" aria-hidden="true" />
                   Grille d&apos;Évaluation ONEC — {activeEx.title.split('—')[0]}
                 </span>
                 <span className="font-code-formula text-sm font-extrabold text-primary">
@@ -818,14 +858,17 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
           className="fixed inset-0 bg-on-surface/50 backdrop-blur-sm z-50 flex items-center justify-center p-4"
         >
           <div
+            ref={submitModalRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="onec-submit-modal-title"
-            className="bg-surface-container-lowest rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl flex flex-col gap-5"
+            aria-describedby="onec-submit-modal-desc"
+            tabIndex={-1}
+            className="bg-surface-container-lowest rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl flex flex-col gap-5 focus:outline-none"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <CheckCircle2 className="w-6 h-6 text-secondary" />
+                <CheckCircle2 className="w-6 h-6 text-secondary" aria-hidden="true" />
                 <h2 id="onec-submit-modal-title" className="text-lg font-bold text-on-surface">
                   Procès-Verbal BAC Blanc ONEC
                 </h2>
@@ -840,7 +883,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                 }}
                 className="p-1.5 rounded-lg hover:bg-surface-container cursor-pointer disabled:opacity-50"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
             <div className="p-4 rounded-2xl bg-surface-container-low flex items-center justify-between gap-3">
@@ -859,13 +902,13 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                 {config.wilaya.code}
               </span>
             </div>
-            <p className="text-xs text-on-surface-variant leading-relaxed">
+            <p id="onec-submit-modal-desc" className="text-xs text-on-surface-variant leading-relaxed">
               En confirmant, cette simulation BAC Blanc sera enregistrée dans votre base de progression{' '}
               <strong>My Progress Analytics</strong> afin d&apos;actualiser votre note estimée et vos thèmes prioritaires.
             </p>
             {submitError && (
               <div className="p-3 rounded-xl bg-error-container text-on-error-container text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
+                <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{submitError}</span>
               </div>
             )}
@@ -887,7 +930,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                 onClick={handleFinishAndRecord}
                 className="px-5 py-2 rounded-xl bg-primary-container text-on-primary text-xs font-bold cursor-pointer disabled:opacity-50 flex items-center gap-2"
               >
-                {submittingAttempt && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {submittingAttempt && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
                 <span>{submittingAttempt ? 'Enregistrement...' : 'Terminer & Enregistrer'}</span>
               </button>
             </div>

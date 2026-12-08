@@ -139,7 +139,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
 
         <div className="flex items-center gap-2.5 flex-wrap">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container text-primary text-xs font-semibold">
-            <BadgeCheck className="w-4 h-4" />
+            <BadgeCheck className="w-4 h-4" aria-hidden="true" />
             <span>ONEC Algérie Validé</span>
           </div>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-container text-on-secondary-container text-xs font-bold">
@@ -151,7 +151,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
             onClick={handleExportLaw1807}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-surface-container-low text-on-surface hover:bg-surface-container text-xs font-semibold transition-colors cursor-pointer"
           >
-            <Download className="w-4 h-4" />
+            <Download className="w-4 h-4" aria-hidden="true" />
             <span>Export Loi 18-07</span>
           </button>
           <button
@@ -160,7 +160,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
             disabled={saving}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary shadow-sm transition-all cursor-pointer disabled:opacity-60"
           >
-            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+            {saving ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Save className="w-4 h-4" aria-hidden="true" />}
             <span>{saving ? 'Enregistrement...' : 'Enregistrer'}</span>
           </button>
         </div>
@@ -168,7 +168,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
 
       {saveError && (
         <div className="mx-6 mt-4 p-3 rounded-xl bg-error-container text-on-error-container text-xs font-medium flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" />
+          <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>{saveError}</span>
         </div>
       )}
@@ -189,6 +189,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
               <button
                 key={t.id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setActiveTab(t.id)}
                 className={`px-4 py-2.5 text-xs whitespace-nowrap flex items-center gap-2 transition-colors cursor-pointer ${
                   active
@@ -196,7 +197,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                     : 'text-on-surface-variant hover:text-on-surface'
                 }`}
               >
-                <Icon className="w-4 h-4" />
+                <Icon className="w-4 h-4" aria-hidden="true" />
                 <span>{t.label}</span>
               </button>
             );
@@ -206,7 +207,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
 
       {savedToast && (
         <div className="mx-6 mt-4 p-3 rounded-xl bg-secondary-container text-on-secondary-container text-xs font-bold flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4" />
+          <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
           Modifications enregistrées dans votre profil FAHAMNI.
         </div>
       )}
@@ -248,15 +249,16 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                       Homologation Étatique
                     </span>
                     <span className="text-xs text-secondary font-bold flex items-center gap-1 mt-0.5">
-                      <Shield className="w-3.5 h-3.5" /> Conforme Barème ONEC 2025
+                      <Shield className="w-3.5 h-3.5" aria-hidden="true" /> Conforme Barème ONEC 2025
                     </span>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-xs font-semibold text-on-surface">Nom Complet Officiel</label>
+                    <label htmlFor="profile-full-name" className="text-xs font-semibold text-on-surface">Nom Complet Officiel</label>
                     <input
+                      id="profile-full-name"
                       type="text"
                       value={draft.fullName}
                       onChange={(e) => setDraft({ ...draft, fullName: e.target.value })}
@@ -264,8 +266,9 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                     />
                   </div>
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-xs font-semibold text-on-surface">Adresse E-mail Scolaire</label>
+                    <label htmlFor="profile-email" className="text-xs font-semibold text-on-surface">Adresse E-mail Scolaire</label>
                     <input
+                      id="profile-email"
                       type="email"
                       value={draft.email}
                       onChange={(e) => setDraft({ ...draft, email: e.target.value })}
@@ -273,8 +276,9 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                     />
                   </div>
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-xs font-semibold text-on-surface">Numéro de Téléphone (2FA)</label>
+                    <label htmlFor="profile-phone" className="text-xs font-semibold text-on-surface">Numéro de Téléphone (2FA)</label>
                     <input
+                      id="profile-phone"
                       type="tel"
                       value={draft.phone}
                       onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
@@ -282,8 +286,9 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                     />
                   </div>
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-xs font-semibold text-on-surface">Wilaya de Résidence &amp; Examen</label>
+                    <label htmlFor="profile-wilaya" className="text-xs font-semibold text-on-surface">Wilaya de Résidence &amp; Examen</label>
                     <select
+                      id="profile-wilaya"
                       value={draft.wilaya}
                       onChange={(e) => setDraft({ ...draft, wilaya: e.target.value })}
                       className="w-full h-11 px-3.5 rounded-lg bg-surface-container-low text-on-surface text-sm focus:outline-none"
@@ -295,8 +300,9 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                     </select>
                   </div>
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-xs font-semibold text-on-surface">Établissement Actuel (Lycée)</label>
+                    <label htmlFor="profile-lycee" className="text-xs font-semibold text-on-surface">Établissement Actuel (Lycée)</label>
                     <input
+                      id="profile-lycee"
                       type="text"
                       value={draft.lycee}
                       onChange={(e) => setDraft({ ...draft, lycee: e.target.value })}
@@ -304,8 +310,9 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                     />
                   </div>
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-xs font-semibold text-on-surface">Centre d&apos;Examen BAC Affecté</label>
+                    <label htmlFor="profile-exam-center" className="text-xs font-semibold text-on-surface">Centre d&apos;Examen BAC Affecté</label>
                     <input
+                      id="profile-exam-center"
                       type="text"
                       value={draft.examCenter}
                       onChange={(e) => setDraft({ ...draft, examCenter: e.target.value })}
@@ -377,6 +384,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                     <button
                       key={opt.id}
                       type="button"
+                      aria-pressed={draft.preferredDialect === opt.id}
                       onClick={() => setDraft({ ...draft, preferredDialect: opt.id })}
                       className={`p-4 rounded-xl text-start transition-all cursor-pointer ${
                         draft.preferredDialect === opt.id
@@ -398,10 +406,13 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                     </span>
                   </div>
                   <input
+                    id="profile-target-grade"
                     type="range"
                     min={10}
                     max={19.5}
                     step={0.25}
+                    aria-label={`Objectif de moyenne (${draft.educationLevel})`}
+                    aria-valuetext={`${draft.targetGrade.toFixed(2)} sur 20`}
                     value={draft.targetGrade}
                     onChange={(e) => setDraft({ ...draft, targetGrade: parseFloat(e.target.value) })}
                     className="w-full accent-primary cursor-pointer"
@@ -430,7 +441,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
 
                 <div className="p-4 rounded-xl bg-surface-container-low flex items-center justify-between gap-4 flex-wrap">
                   <div className="flex items-center gap-3">
-                    <CreditCard className="w-5 h-5 text-primary" />
+                    <CreditCard className="w-5 h-5 text-primary" aria-hidden="true" />
                     <div>
                       <span className="text-xs font-bold text-on-surface block">
                         Portefeuille DZD • Paiement Modulaire (Edahabia / CIB)
@@ -458,13 +469,13 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                   </h4>
                   {subLoading && !subOverview ? (
                     <div className="py-4 text-xs text-on-surface-variant flex items-center gap-2">
-                      <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                      <Loader2 className="w-4 h-4 animate-spin text-primary" aria-hidden="true" />
                       <span>Chargement du journal de paiements...</span>
                     </div>
                   ) : subError && !subOverview ? (
                     <div className="p-4 rounded-xl bg-error-container text-on-error-container text-xs flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2">
-                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                         <span>{subError}</span>
                       </div>
                       <button
@@ -472,7 +483,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                         onClick={() => void loadSubscriptionBilling()}
                         className="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface font-bold flex items-center gap-1 cursor-pointer shrink-0"
                       >
-                        <RefreshCw className="w-3.5 h-3.5" />
+                        <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Réessayer</span>
                       </button>
                     </div>
@@ -535,7 +546,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                 <h3 className="text-base font-bold text-on-surface">Session &amp; Sécurité du Compte</h3>
                 <div className="p-4 rounded-xl bg-surface-container-low flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <ShieldCheck className="w-5 h-5 text-secondary shrink-0" />
+                    <ShieldCheck className="w-5 h-5 text-secondary shrink-0" aria-hidden="true" />
                     <div>
                       <span className="text-xs font-bold text-on-surface block">
                         Session Active Authentifiée
@@ -551,7 +562,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                       onClick={() => void onLogout()}
                       className="px-3.5 py-2 rounded-lg bg-error-container text-on-error-container text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:opacity-90"
                     >
-                      <LogOut className="w-3.5 h-3.5" />
+                      <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Déconnecter cette session</span>
                     </button>
                   )}
@@ -621,7 +632,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
 
             <div className="rounded-xl bg-surface-container-lowest p-6 shadow-sm flex flex-col gap-3">
               <div className="flex items-center gap-2">
-                <Shield className="w-4 h-4 text-secondary" />
+                <Shield className="w-4 h-4 text-secondary" aria-hidden="true" />
                 <h4 className="text-sm font-bold text-on-surface">Gouvernance des Données (Loi 18-07)</h4>
               </div>
               <p className="text-xs text-on-surface-variant leading-relaxed">

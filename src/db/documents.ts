@@ -21,7 +21,7 @@ const CONFIGURED_STORAGE_ROOT = path.resolve(
   process.cwd(),
   process.env.DOCUMENT_STORAGE_ROOT || path.join('storage', 'documents')
 );
-export const MAX_PDF_BYTES = 12 * 1024 * 1024; // 12 MB
+export const MAX_PDF_BYTES = 64 * 1024 * 1024; // 64 MB
 export const MAX_PDF_BASE64_CHARS = Math.ceil((MAX_PDF_BYTES * 4) / 3) + 128;
 
 const SAFE_STORAGE_KEY_RE = /^[a-f0-9-]{16,64}\.pdf$/i;

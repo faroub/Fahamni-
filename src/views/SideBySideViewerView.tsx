@@ -530,7 +530,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
               onClick={onBackToArchive}
               className="hover:text-primary transition-colors flex items-center gap-1 cursor-pointer font-medium"
             >
-              <Archive className="w-3.5 h-3.5" />
+              <Archive className="w-3.5 h-3.5" aria-hidden="true" />
               Archive
             </button>
             <span>/</span>
@@ -543,7 +543,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
 
           <div className="flex items-center gap-2 shrink-0 flex-wrap">
             <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-bold">
-              <ShieldCheck className="w-3.5 h-3.5" />
+              <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
               {examDetail?.verificationStatus === 'VERIFIED'
                 ? 'Officiel Vérifié'
                 : examDetail?.verificationStatus ?? 'ONEC Vérifié'}
@@ -551,11 +551,11 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
             {examDetail && (
               <span className="px-2.5 py-1 rounded-full bg-surface-container text-on-surface-variant text-[11px] font-code-formula font-semibold flex items-center gap-2">
                 <span className="flex items-center gap-1">
-                  <Eye className="w-3 h-3" /> {examDetail.viewCount}
+                  <Eye className="w-3 h-3" aria-hidden="true" /> {examDetail.viewCount}
                 </span>
                 <span>·</span>
                 <span className="flex items-center gap-1">
-                  <Download className="w-3 h-3" /> {examDetail.downloadCount}
+                  <Download className="w-3 h-3" aria-hidden="true" /> {examDetail.downloadCount}
                 </span>
               </span>
             )}
@@ -583,24 +583,24 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
               </div>
               <div className="flex items-center gap-3 text-xs text-on-surface-variant flex-wrap">
                 <span className="flex items-center gap-1">
-                  <Sliders className="w-3 h-3" /> Coeff: <strong>{displayCoeff}</strong>
+                  <Sliders className="w-3 h-3" aria-hidden="true" /> Coeff: <strong>{displayCoeff}</strong>
                 </span>
                 <span>•</span>
                 <span className="flex items-center gap-1">
-                  <Timer className="w-3 h-3" /> Durée: <strong>{displayDuration}</strong>
+                  <Timer className="w-3 h-3" aria-hidden="true" /> Durée: <strong>{displayDuration}</strong>
                 </span>
                 {examDetail?.universityName && (
                   <>
                     <span>•</span>
                     <span className="flex items-center gap-1 font-medium text-on-surface">
-                      <Building2 className="w-3 h-3 text-primary" />
+                      <Building2 className="w-3 h-3 text-primary" aria-hidden="true" />
                       {examDetail.universityName}
                     </span>
                   </>
                 )}
                 <span>•</span>
                 <span className="flex items-center gap-1 text-secondary font-semibold truncate">
-                  <Verified className="w-3 h-3 shrink-0" />
+                  <Verified className="w-3 h-3 shrink-0" aria-hidden="true" />
                   {examDetail?.source ?? 'ONEC Algérie'}
                 </span>
               </div>
@@ -621,6 +621,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                 <button
                   key={m.id}
                   type="button"
+                  aria-pressed={viewMode === m.id}
                   onClick={() => setViewMode(m.id)}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all cursor-pointer whitespace-nowrap ${
                     viewMode === m.id
@@ -628,7 +629,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                       : 'text-on-surface-variant hover:text-on-surface font-medium'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
+                  <Icon className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>{m.label}</span>
                 </button>
               );
@@ -647,7 +648,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                 }}
                 className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary-fixed text-primary text-xs font-bold hover:bg-primary-fixed-dim transition-all cursor-pointer whitespace-nowrap"
               >
-                <Upload className="w-3.5 h-3.5" />
+                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Upload PDF (Admin)</span>
               </button>
             )}
@@ -656,6 +657,12 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
               type="button"
               disabled={!examDetail || favoriteSaving}
               onClick={handleToggleFavorite}
+              aria-pressed={displayFavorite}
+              aria-label={
+                displayFavorite
+                  ? 'Retirer cet examen des favoris'
+                  : 'Ajouter cet examen aux favoris'
+              }
               title={displayFavorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}
               className={`p-2 rounded-lg transition-all cursor-pointer ${
                 displayFavorite
@@ -663,7 +670,10 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                   : 'bg-surface-container-low text-on-surface-variant hover:text-primary'
               }`}
             >
-              <Bookmark className={`w-4 h-4 ${displayFavorite ? 'fill-current' : ''}`} />
+              <Bookmark
+                className={`w-4 h-4 ${displayFavorite ? 'fill-current' : ''}`}
+                aria-hidden="true"
+              />
             </button>
 
             <button
@@ -673,9 +683,9 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
               className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-surface-container-low text-on-surface text-xs font-semibold hover:bg-surface-container transition-all cursor-pointer whitespace-nowrap"
             >
               {downloadingPdf ? (
-                <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                <Loader2 className="w-4 h-4 animate-spin text-primary" aria-hidden="true" />
               ) : (
-                <Download className="w-4 h-4 text-primary" />
+                <Download className="w-4 h-4 text-primary" aria-hidden="true" />
               )}
               <span>
                 {activeDownloadKind === 'official_solution' ? 'Télécharger Corrigé PDF' : 'Télécharger Sujet PDF'}
@@ -686,13 +696,14 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
               type="button"
               disabled={!examDetail || masteredSaving}
               onClick={handleToggleMastered}
+              aria-pressed={displayMastered}
               className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all shadow-xs cursor-pointer whitespace-nowrap ${
                 displayMastered
                   ? 'bg-secondary-container text-on-secondary-container'
                   : 'bg-secondary text-on-secondary hover:bg-secondary/90'
               }`}
             >
-              <CheckCircle className="w-4 h-4" />
+              <CheckCircle className="w-4 h-4" aria-hidden="true" />
               <span>{displayMastered ? 'Maîtrisé ✓' : 'Marquer Maîtrisé'}</span>
             </button>
           </div>
@@ -704,7 +715,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
         {detailError && (
           <div className="p-4 rounded-2xl bg-error-container text-on-error-container text-xs font-semibold flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
+              <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{detailError}</span>
             </div>
             <button
@@ -719,7 +730,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
 
         {loadingDetail && !examDetail ? (
           <div className="bg-surface-container-lowest rounded-2xl p-12 flex items-center justify-center gap-2.5 text-sm text-on-surface-variant">
-            <Loader2 className="w-5 h-5 animate-spin text-primary" />
+            <Loader2 className="w-5 h-5 animate-spin text-primary" aria-hidden="true" />
             <span>Chargement du document officiel depuis l&apos;archive PostgreSQL...</span>
           </div>
         ) : (
@@ -734,6 +745,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                   <div className="flex items-center gap-1 flex-wrap">
                     <button
                       type="button"
+                      aria-pressed={leftTab === 'exam_pdf'}
                       onClick={() => setLeftTab('exam_pdf')}
                       className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
                         leftTab === 'exam_pdf'
@@ -741,12 +753,13 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                           : 'text-on-surface-variant hover:bg-surface-container'
                       }`}
                     >
-                      <FileText className="w-3.5 h-3.5" />
+                      <FileText className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Sujet PDF</span>
                     </button>
 
                     <button
                       type="button"
+                      aria-pressed={leftTab === 'official_pdf'}
                       onClick={() => setLeftTab('official_pdf')}
                       className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
                         leftTab === 'official_pdf'
@@ -754,13 +767,14 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                           : 'text-on-surface-variant hover:bg-surface-container'
                       }`}
                     >
-                      <FileCheck2 className="w-3.5 h-3.5" />
+                      <FileCheck2 className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Corrigé Officiel PDF</span>
                     </button>
 
                     {interactivePaper && (
                       <button
                         type="button"
+                        aria-pressed={leftTab === 'interactive'}
                         onClick={() => setLeftTab('interactive')}
                         className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
                           leftTab === 'interactive'
@@ -768,7 +782,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                             : 'text-on-surface-variant hover:bg-surface-container'
                         }`}
                       >
-                        <Sparkles className="w-3.5 h-3.5" />
+                        <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Questions Interactives</span>
                       </button>
                     )}
@@ -779,10 +793,11 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setZoom((z) => Math.max(80, z - 10))}
+                        aria-label="Réduire le zoom"
                         title="Zoom Out"
                         className="p-1 text-on-surface-variant hover:text-on-surface rounded cursor-pointer"
                       >
-                        <Minus className="w-3.5 h-3.5" />
+                        <Minus className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                       <span className="font-code-formula text-xs font-semibold text-on-surface px-1.5">
                         {zoom}%
@@ -790,18 +805,20 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setZoom((z) => Math.min(130, z + 10))}
+                        aria-label="Augmenter le zoom"
                         title="Zoom In"
                         className="p-1 text-on-surface-variant hover:text-on-surface rounded cursor-pointer"
                       >
-                        <Plus className="w-3.5 h-3.5" />
+                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                       <button
                         type="button"
                         onClick={() => setZoom(100)}
+                        aria-label="Réinitialiser le zoom à 100 %"
                         title="Reset Zoom"
                         className="p-1 text-on-surface-variant hover:text-on-surface rounded cursor-pointer"
                       >
-                        <Maximize2 className="w-3 h-3" />
+                        <Maximize2 className="w-3 h-3" aria-hidden="true" />
                       </button>
                     </div>
                   ) : (
@@ -824,7 +841,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                   <div className="p-3.5 rounded-xl bg-secondary-container/75 text-on-secondary-container flex flex-col gap-1.5 border border-secondary/20">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="text-xs font-bold flex items-center gap-1.5">
-                        <ShieldCheck className="w-4 h-4 text-secondary shrink-0" />
+                        <ShieldCheck className="w-4 h-4 text-secondary shrink-0" aria-hidden="true" />
                         CORRIGÉ OFFICIEL MINISTÈRE / ONEC — VÉRIFIÉ
                       </span>
                       {officialSolution?.documentFilename && (
@@ -844,12 +861,12 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                   <div className="bg-surface-container-lowest rounded-2xl shadow-[0_4px_24px_rgba(2,25,67,0.06)] overflow-hidden flex flex-col">
                     {pdfLoading ? (
                       <div className="h-[740px] flex flex-col items-center justify-center gap-2.5 text-on-surface-variant text-xs">
-                        <Loader2 className="w-6 h-6 animate-spin text-primary" />
+                        <Loader2 className="w-6 h-6 animate-spin text-primary" aria-hidden="true" />
                         <span>Chargement sécurisé du fichier PDF...</span>
                       </div>
                     ) : pdfError ? (
                       <div className="h-[420px] flex flex-col items-center justify-center gap-3 p-6 text-center">
-                        <AlertCircle className="w-8 h-8 text-error" />
+                        <AlertCircle className="w-8 h-8 text-error" aria-hidden="true" />
                         <p className="text-sm font-bold text-on-surface">Impossible de prévisualiser le PDF</p>
                         <p className="text-xs text-on-surface-variant max-w-md">{pdfError}</p>
                         <button
@@ -879,7 +896,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                               onClick={() => handleDownloadPdf(activeDownloadKind)}
                               className="font-bold text-primary hover:underline flex items-center gap-1 cursor-pointer"
                             >
-                              <Download className="w-3.5 h-3.5" />
+                              <Download className="w-3.5 h-3.5" aria-hidden="true" />
                               Télécharger (.pdf)
                             </button>
                             {pdfBlobUrl && (
@@ -889,7 +906,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                                 rel="noopener noreferrer"
                                 className="font-semibold text-on-surface-variant hover:text-primary flex items-center gap-1"
                               >
-                                <ExternalLink className="w-3 h-3" />
+                                <ExternalLink className="w-3 h-3" aria-hidden="true" />
                                 Ouvrir plein écran
                               </a>
                             )}
@@ -985,20 +1002,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                                   return (
                                     <div
                                       key={q.id}
-                                      role="button"
-                                      tabIndex={0}
-                                      onClick={() => {
-                                        setSelectedQuestionId(q.id);
-                                        setAiFollowUp(null);
-                                      }}
-                                      onKeyDown={(e) => {
-                                        if (e.key === 'Enter' || e.key === ' ') {
-                                          e.preventDefault();
-                                          setSelectedQuestionId(q.id);
-                                          setAiFollowUp(null);
-                                        }
-                                      }}
-                                      className={`relative p-3.5 rounded-xl cursor-pointer transition-all ${
+                                      className={`relative p-3.5 rounded-xl transition-all ${
                                         isSelected
                                           ? 'bg-surface-container-high/70 shadow-xs'
                                           : 'hover:bg-surface-container-low'
@@ -1007,37 +1011,47 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                                       {isSelected && (
                                         <div className="absolute start-0 top-3 bottom-3 w-1.5 bg-primary-container rounded-e-full" />
                                       )}
-                                      <div className="flex items-start justify-between gap-3 ps-1">
-                                        <div className="flex items-start gap-2.5">
-                                          <span className="font-bold font-code-formula text-primary text-sm mt-0.5 shrink-0">
-                                            {q.number}
-                                          </span>
-                                          <div className="flex flex-col">
-                                            <span className="text-on-surface font-semibold text-sm font-arabic leading-relaxed">
-                                              <MathText text={q.arabicPrompt} />
+                                      <button
+                                        type="button"
+                                        aria-pressed={isSelected}
+                                        onClick={() => {
+                                          setSelectedQuestionId(q.id);
+                                          setAiFollowUp(null);
+                                        }}
+                                        className="w-full text-start cursor-pointer"
+                                      >
+                                        <div className="flex items-start justify-between gap-3 ps-1">
+                                          <div className="flex items-start gap-2.5">
+                                            <span className="font-bold font-code-formula text-primary text-sm mt-0.5 shrink-0">
+                                              {q.number}
                                             </span>
-                                            <span className="text-xs text-on-surface-variant mt-1">
-                                              <MathText text={q.frenchPrompt} />
-                                            </span>
+                                            <div className="flex flex-col">
+                                              <span className="text-on-surface font-semibold text-sm font-arabic leading-relaxed">
+                                                <MathText text={q.arabicPrompt} />
+                                              </span>
+                                              <span className="text-xs text-on-surface-variant mt-1">
+                                                <MathText text={q.frenchPrompt} />
+                                              </span>
+                                            </div>
                                           </div>
+                                          <span
+                                            className={`font-code-formula text-xs font-bold px-2 py-0.5 rounded shrink-0 ${
+                                              isSelected
+                                                ? 'bg-primary text-on-primary'
+                                                : 'bg-surface-container text-on-surface-variant'
+                                            }`}
+                                          >
+                                            [{q.points}]
+                                          </span>
                                         </div>
-                                        <span
-                                          className={`font-code-formula text-xs font-bold px-2 py-0.5 rounded shrink-0 ${
-                                            isSelected
-                                              ? 'bg-primary text-on-primary'
-                                              : 'bg-surface-container text-on-surface-variant'
-                                          }`}
-                                        >
-                                          [{q.points}]
-                                        </span>
-                                      </div>
+                                      </button>
 
                                       {isSelected && showStickyNote && (
                                         <div
                                           onClick={(e) => e.stopPropagation()}
                                           className="mt-3 p-2.5 rounded-lg bg-tertiary-fixed text-on-tertiary-fixed flex items-start gap-2 shadow-xs text-xs"
                                         >
-                                          <StickyNote className="w-4 h-4 text-tertiary mt-0.5 shrink-0" />
+                                          <StickyNote className="w-4 h-4 text-tertiary mt-0.5 shrink-0" aria-hidden="true" />
                                           <div className="flex-1 flex flex-col gap-1">
                                             <span className="font-bold">Ma Note de révision:</span>
                                             <textarea
@@ -1054,7 +1068,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                                             onClick={() => setShowStickyNote(false)}
                                             className="text-tertiary hover:text-on-tertiary-fixed cursor-pointer"
                                           >
-                                            <X className="w-3.5 h-3.5" />
+                                            <X className="w-3.5 h-3.5" aria-hidden="true" />
                                           </button>
                                         </div>
                                       )}
@@ -1081,7 +1095,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                   {/* Clear AI vs. Official Distinction Banner */}
                   <div className="px-3.5 py-2.5 rounded-xl bg-indigo-50 text-indigo-900 border border-indigo-200/80 flex items-center justify-between gap-2 flex-wrap text-[11px]">
                     <span className="font-bold flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                      <Sparkles className="w-3.5 h-3.5 text-indigo-600 shrink-0" aria-hidden="true" />
                       Explication Pédagogique IA (Distincte du Corrigé Officiel Ministériel)
                     </span>
                     <button
@@ -1089,7 +1103,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                       onClick={() => handleDownloadPdf('ai_solution')}
                       className="font-bold text-indigo-700 hover:underline flex items-center gap-1 cursor-pointer"
                     >
-                      <Download className="w-3 h-3" />
+                      <Download className="w-3 h-3" aria-hidden="true" />
                       Guide IA (.pdf)
                     </button>
                   </div>
@@ -1097,7 +1111,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-container pb-4">
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-xl bg-primary-fixed text-primary flex items-center justify-center shrink-0">
-                        <Bot className="w-5 h-5" />
+                        <Bot className="w-5 h-5" aria-hidden="true" />
                       </div>
                       <div>
                         <h2 className="text-base font-bold text-on-surface">
@@ -1141,6 +1155,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                         <button
                           key={tab.id}
                           type="button"
+                          aria-pressed={companionTab === tab.id}
                           onClick={() => setCompanionTab(tab.id)}
                           className={`px-3 py-2 rounded-lg text-xs transition-all cursor-pointer whitespace-nowrap ${
                             companionTab === tab.id
@@ -1160,7 +1175,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                       <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200/70 flex flex-col gap-3">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-bold text-indigo-800 flex items-center gap-1.5">
-                            <Sparkles className="w-4 h-4" />
+                            <Sparkles className="w-4 h-4" aria-hidden="true" />
                             Réponse Live FAHAMNI AI (Contenu Généré par IA)
                           </span>
                           <button
@@ -1206,7 +1221,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                         ))}
                         {aiFollowUp.trapWarning && (
                           <div className="p-3 rounded-lg bg-error-container/50 text-on-error-container text-xs flex items-start gap-2">
-                            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                             <MathText text={aiFollowUp.trapWarning} />
                           </div>
                         )}
@@ -1239,7 +1254,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                               </div>
                             ))}
                             <div className="p-3.5 rounded-xl bg-surface-container-low flex items-start gap-2.5 text-xs">
-                              <Lightbulb className="w-4 h-4 text-secondary shrink-0 mt-0.5" />
+                              <Lightbulb className="w-4 h-4 text-secondary shrink-0 mt-0.5" aria-hidden="true" />
                               <div className="text-on-surface-variant leading-relaxed">
                                 <strong className="text-on-surface block mb-0.5">
                                   Note Pédagogique :
@@ -1272,7 +1287,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                               key={i}
                               className="p-3.5 rounded-xl bg-error-container/40 text-on-error-container flex items-start gap-2.5 text-xs leading-relaxed"
                             >
-                              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                               <MathText text={trap} />
                             </div>
                           ))}
@@ -1283,7 +1298,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                         {officialSolution && (
                           <div className="p-4 rounded-xl bg-secondary-container/50 border border-secondary/20 flex flex-col gap-1.5">
                             <span className="text-xs font-bold text-on-secondary-container flex items-center gap-1.5">
-                              <ShieldCheck className="w-4 h-4 text-secondary" />
+                              <ShieldCheck className="w-4 h-4 text-secondary" aria-hidden="true" />
                               Synthèse du Corrigé Officiel (Vérifié)
                             </span>
                             <p className="text-xs text-on-surface leading-relaxed">
@@ -1295,7 +1310,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                         {aiSolutionRecord && (
                           <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200/70 flex flex-col gap-1.5">
                             <span className="text-xs font-bold text-indigo-800 flex items-center gap-1.5">
-                              <Bot className="w-4 h-4 text-indigo-600" />
+                              <Bot className="w-4 h-4 text-indigo-600" aria-hidden="true" />
                               Notes Pédagogiques IA (FAHAMNI)
                             </span>
                             <p className="text-xs text-on-surface leading-relaxed">
@@ -1354,7 +1369,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
 
                     {aiError && (
                       <div className="p-2.5 rounded-lg bg-error-container text-on-error-container text-xs flex items-center gap-2">
-                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                         <span>{aiError}</span>
                       </div>
                     )}
@@ -1364,6 +1379,11 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                         type="text"
                         value={aiQuestionInput}
                         onChange={(e) => setAiQuestionInput(e.target.value)}
+                        aria-label={
+                          selectedEntry
+                            ? `Posez une question sur Q${selectedEntry.q.number}`
+                            : `Posez une question à FAHAMNI AI sur ${displaySubject}`
+                        }
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') {
                             e.preventDefault();
@@ -1384,9 +1404,9 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                         className="h-10 px-4 rounded-xl bg-primary-container text-on-primary text-xs font-bold hover:bg-primary disabled:opacity-50 flex items-center gap-1.5 cursor-pointer shrink-0"
                       >
                         {aiLoading ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                         ) : (
-                          <SendHorizontal className="w-4 h-4" />
+                          <SendHorizontal className="w-4 h-4" aria-hidden="true" />
                         )}
                         <span>Analyser</span>
                       </button>
@@ -1420,7 +1440,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                       {rel.title}
                     </span>
                   </div>
-                  <FileText className="w-4 h-4 text-primary shrink-0" />
+                  <FileText className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
                 </button>
               ))}
             </div>
@@ -1453,7 +1473,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                 onClick={() => setUploadModalOpen(false)}
                 className="p-1.5 rounded-lg hover:bg-surface-container cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -1491,14 +1511,14 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
 
               {uploadError && (
                 <div className="p-3 rounded-xl bg-error-container text-on-error-container text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>{uploadError}</span>
                 </div>
               )}
 
               {uploadSuccess && (
                 <div className="p-3 rounded-xl bg-secondary-container text-on-secondary-container text-xs flex items-center gap-2">
-                  <CheckCircle className="w-4 h-4 shrink-0" />
+                  <CheckCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>{uploadSuccess}</span>
                 </div>
               )}
@@ -1516,7 +1536,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                   disabled={!uploadFile || uploading}
                   className="px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
                 >
-                  {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                  {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Upload className="w-3.5 h-3.5" aria-hidden="true" />}
                   <span>Upload & Link PDF</span>
                 </button>
               </div>

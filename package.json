@@ -25,6 +25,10 @@
     "test:frontend": "tsx scripts/run-qa-suite.ts --suite=frontend",
     "test:browser": "tsx scripts/run-browser-e2e.ts",
     "test:browser:install": "playwright install --with-deps chromium",
+    "scrape:bac": "tsx scripts/scrape-algeria-bac-exams.ts",
+    "ingest:bac": "tsx scripts/ingest-exam-docs.ts",
+    "sync:drive": "tsx scripts/sync-google-drive-exams.ts",
+    "upload:drive": "tsx scripts/upload-to-google-drive.ts",
     "test:coverage": "tsx scripts/run-qa-suite.ts --suite=all --coverage",
     "ci": "npm run lint && npm run build && npm run verify:secrets && npm run verify:bundle-budget && npm run audit:deps && npm run test:coverage"
   },
@@ -62,6 +66,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
+    "axe-core": "^4.14.1",
     "c8": "^12.0.0",
     "jsdom": "^31.0.1",
     "tailwindcss": "^4.3.3",

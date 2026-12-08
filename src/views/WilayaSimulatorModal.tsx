@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   CheckCircle2,
@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { WILAYA_CENTERS } from '../data/curriculumData';
 import { SimulationConfig, WilayaCenter } from '../types';
+import { useBodyScrollLock, useModalFocusTrap } from '../lib/a11y';
 
 interface WilayaSimulatorModalProps {
   open: boolean;
@@ -44,6 +45,7 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
   const [inputMethod, setInputMethod] = useState<'ocr' | 'latex'>('latex');
   const [reportLang, setReportLang] = useState<'ar_fr' | 'fr' | 'ar'>('ar_fr');
   const [showGuide, setShowGuide] = useState(false);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -53,14 +55,11 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
     setSelectedSubject(matched);
   }, [open, initialSubject]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  // Traps focus inside the dialog, closes it with Escape and restores focus
+  // to the trigger when it closes (WCAG 2.1.2 No Keyboard Trap is satisfied
+  // because Tab cycles *within* the dialog, never leaving it).
+  useModalFocusTrap(dialogRef, open, onClose);
+  useBodyScrollLock(open);
 
   const filteredWilayas = useMemo(() => {
     const q = wilayaSearch.trim().toLowerCase();
@@ -84,10 +83,13 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
       className="fixed inset-0 bg-on-surface/45 backdrop-blur-md z-50 flex items-center justify-center p-4 lg:p-8 overflow-y-auto"
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="wilaya-simulator-title"
-        className="w-full max-w-5xl bg-surface-container-lowest rounded-3xl shadow-2xl flex flex-col overflow-hidden my-auto"
+        aria-describedby="wilaya-simulator-desc"
+        tabIndex={-1}
+        className="w-full max-w-5xl bg-surface-container-lowest rounded-3xl shadow-2xl flex flex-col overflow-hidden my-auto focus:outline-none"
       >
         {/* Header */}
         <div className="px-6 sm:px-8 pt-6 pb-5 bg-gradient-to-r from-surface-container-lowest via-surface-container-low to-surface-container-lowest flex flex-col gap-4 border-b border-surface-container">
@@ -115,7 +117,7 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
                   محاكي البكالوريا التجريبية لولايات الوطن
                 </span>
               </h2>
-              <p className="text-xs text-on-surface-variant mt-1">
+              <p id="wilaya-simulator-desc" className="text-xs text-on-surface-variant mt-1">
                 Étalonnage ministériel rigoureux • Chronomètre certifié, sujets pilotes originaux et correction cognitive au 0.25 pt.
               </p>
             </div>
@@ -129,7 +131,7 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
                 title="Guide Méthodologique ONEC"
                 className="p-2 rounded-xl text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors cursor-pointer"
               >
-                <HelpCircle className="w-5 h-5" />
+                <HelpCircle className="w-5 h-5" aria-hidden="true" />
               </button>
               <button
                 type="button"
@@ -138,7 +140,7 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
                 title="Fermer la fenêtre"
                 className="p-2 rounded-xl text-on-surface-variant hover:bg-error-container hover:text-error transition-colors cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <X className="w-5 h-5" aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -199,7 +201,7 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
                 </h3>
               </div>
               <div className="relative w-full sm:w-64">
-                <Search className="w-3.5 h-3.5 text-on-surface-variant absolute start-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-on-surface-variant absolute start-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
                 <input
                   type="text"
                   aria-label="Filtrer par wilaya ou lycée"
@@ -219,6 +221,7 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
                     key={w.code}
                     type="button"
                     onClick={() => setSelectedWilaya(w)}
+                    aria-pressed={isSel}
                     className={`p-3.5 rounded-2xl text-start flex flex-col justify-between transition-all cursor-pointer ${
                       isSel
                         ? 'bg-surface-container-high ring-2 ring-primary shadow-sm'
@@ -230,7 +233,7 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
                         {w.code}
                       </span>
                       {isSel ? (
-                        <CheckCircle2 className="w-4 h-4 text-primary" />
+                        <CheckCircle2 className="w-4 h-4 text-primary" aria-hidden="true" />
                       ) : (
                         <span className="text-[10px] text-secondary font-bold">Dispo</span>
                       )}
@@ -252,7 +255,7 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
             <div className="p-4 rounded-2xl bg-surface-container-low flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
               <div className="flex items-center gap-3.5">
                 <div className="w-11 h-11 rounded-xl bg-surface-container-lowest shadow-xs flex items-center justify-center text-primary shrink-0">
-                  <Landmark className="w-5 h-5" />
+                  <Landmark className="w-5 h-5" aria-hidden="true" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
@@ -292,6 +295,7 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
                       key={subj.name}
                       type="button"
                       onClick={() => setSelectedSubject(subj)}
+                      aria-pressed={active}
                       className={`p-3 rounded-xl flex items-center justify-between text-start transition-all cursor-pointer ${
                         active
                           ? 'bg-primary-fixed/60 ring-2 ring-primary text-on-surface'
@@ -323,26 +327,28 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setMode('strict')}
+                  aria-pressed={mode === 'strict'}
                   className={`p-3.5 rounded-xl text-start transition-all cursor-pointer ${
                     mode === 'strict'
                       ? 'bg-primary-container text-on-primary shadow-sm'
                       : 'bg-surface-container-low text-on-surface'
                   }`}
                 >
-                  <Timer className="w-4 h-4 mb-1.5" />
+                  <Timer className="w-4 h-4 mb-1.5" aria-hidden="true" />
                   <span className="text-xs font-bold block">Mode Examen Réel</span>
                   <span className="text-[10px] opacity-85">Chrono strict + 30m choix sujet</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setMode('guided')}
+                  aria-pressed={mode === 'guided'}
                   className={`p-3.5 rounded-xl text-start transition-all cursor-pointer ${
                     mode === 'guided'
                       ? 'bg-primary-container text-on-primary shadow-sm'
                       : 'bg-surface-container-low text-on-surface'
                   }`}
                 >
-                  <Verified className="w-4 h-4 mb-1.5" />
+                  <Verified className="w-4 h-4 mb-1.5" aria-hidden="true" />
                   <span className="text-xs font-bold block">Mode Entraînement</span>
                   <span className="text-[10px] opacity-85">Indices IA &amp; barème direct</span>
                 </button>
@@ -352,25 +358,27 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setInputMethod('latex')}
+                  aria-pressed={inputMethod === 'latex'}
                   className={`p-3 rounded-xl flex items-center gap-2 text-xs font-semibold cursor-pointer ${
                     inputMethod === 'latex'
                       ? 'bg-secondary-container text-on-secondary-container font-bold'
                       : 'bg-surface-container-low text-on-surface-variant'
                   }`}
                 >
-                  <FileCode2 className="w-4 h-4" />
+                  <FileCode2 className="w-4 h-4" aria-hidden="true" />
                   <span>Éditeur Math / LaTeX</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setInputMethod('ocr')}
+                  aria-pressed={inputMethod === 'ocr'}
                   className={`p-3 rounded-xl flex items-center gap-2 text-xs font-semibold cursor-pointer ${
                     inputMethod === 'ocr'
                       ? 'bg-secondary-container text-on-secondary-container font-bold'
                       : 'bg-surface-container-low text-on-surface-variant'
                   }`}
                 >
-                  <Camera className="w-4 h-4" />
+                  <Camera className="w-4 h-4" aria-hidden="true" />
                   <span>Photo Copie OCR</span>
                 </button>
               </div>
@@ -389,6 +397,7 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
                       key={l.id}
                       type="button"
                       onClick={() => setReportLang(l.id)}
+                      aria-pressed={reportLang === l.id}
                       className={`px-2.5 py-1 rounded-lg cursor-pointer ${
                         reportLang === l.id
                           ? 'bg-surface-container-lowest text-primary font-bold shadow-xs'
@@ -434,7 +443,7 @@ export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
               }
               className="px-6 py-2.5 rounded-xl bg-primary-container text-on-primary text-xs sm:text-sm font-bold hover:bg-primary transition-all shadow-md flex items-center gap-2 cursor-pointer"
             >
-              <Play className="w-4 h-4 fill-current" />
+              <Play className="w-4 h-4 fill-current" aria-hidden="true" />
               <span>Lancer l&apos;Épreuve en Conditions Réelles</span>
             </button>
           </div>

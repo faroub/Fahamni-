@@ -621,6 +621,11 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
             <input
               type="text"
+              aria-label={
+                logActivityType === 'EXERCISE'
+                  ? 'Subject or exercise studied'
+                  : 'Topic studied'
+              }
               value={logLabel}
               onChange={(e) => setLogLabel(e.target.value)}
               maxLength={120}
@@ -760,6 +765,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
           >
             <input
               type="text"
+              aria-label="New study task title"
               value={newTaskTitle}
               onChange={(e) => setNewTaskTitle(e.target.value)}
               maxLength={140}

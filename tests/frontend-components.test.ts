@@ -461,7 +461,7 @@ async function main() {
 
         await screen.findByRole('button', { name: 'Last 7 Days' });
         fireEvent.click(screen.getByRole('button', { name: 'Last 7 Days' }));
-        fireEvent.keyDown(window, { key: 'Escape' });
+        fireEvent.keyDown(document, { key: 'Escape' });
         assert.equal(closed, true);
       }
     );

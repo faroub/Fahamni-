@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { saveDailyStudyGoalConfig } from '../services/studyGoalClientService';
+import { useBodyScrollLock, useModalFocusTrap } from '../lib/a11y';
 import type {
   DailyStudyGoalSnapshot,
   DailyStudyGoalType,
@@ -76,6 +77,7 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -89,16 +91,12 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
     setError(null);
   }, [open, snapshot.goalType, snapshot.dailyGoalMinutes, snapshot.dailyGoalExercises]);
 
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !saving) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open, saving, onClose]);
+  // Traps focus inside the dialog, closes it with Escape (unless a save is in
+  // flight) and restores focus to the element that opened it on dismiss.
+  useModalFocusTrap(dialogRef, open, () => {
+    if (!saving) onClose();
+  });
+  useBodyScrollLock(open);
 
   const activePaceNote = useMemo(() => {
     if (goalType === 'TIME') {
@@ -179,17 +177,19 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="define-daily-goal-modal-title"
         aria-describedby="define-daily-goal-modal-desc"
-        className="w-full max-w-lg rounded-2xl bg-surface-container-lowest shadow-xl overflow-hidden flex flex-col max-h-[92vh]"
+        tabIndex={-1}
+        className="w-full max-w-lg rounded-2xl bg-surface-container-lowest shadow-xl overflow-hidden flex flex-col max-h-[92vh] focus:outline-none"
       >
         {/* Header */}
         <div className="px-6 py-5 border-b border-outline-variant/25 flex items-start justify-between gap-4">
           <div className="flex items-start gap-3 min-w-0">
             <span className="w-10 h-10 rounded-xl bg-primary-container text-on-primary flex items-center justify-center shrink-0">
-              <Target className="w-5 h-5" />
+              <Target className="w-5 h-5" aria-hidden="true" />
             </span>
             <div className="flex flex-col gap-0.5 min-w-0">
               <div className="flex items-baseline gap-2 flex-wrap">
@@ -220,7 +220,7 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
             aria-label="Close Define Daily Goal dialog"
             className="w-10 h-10 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors flex items-center justify-center cursor-pointer disabled:opacity-50 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -247,11 +247,11 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-2 text-sm font-bold text-on-surface whitespace-nowrap">
-                    <Clock className="w-4 h-4 text-primary shrink-0" />
+                    <Clock className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
                     <span>Study Time</span>
                   </span>
                   {goalType === 'TIME' && (
-                    <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />
+                    <CheckCircle2 className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
                   )}
                 </div>
                 <span className="text-xs text-on-surface-variant leading-relaxed">
@@ -272,11 +272,11 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-2 text-sm font-bold text-on-surface whitespace-nowrap">
-                    <ListChecks className="w-4 h-4 text-secondary shrink-0" />
+                    <ListChecks className="w-4 h-4 text-secondary shrink-0" aria-hidden="true" />
                     <span>Exercises</span>
                   </span>
                   {goalType === 'EXERCISES' && (
-                    <CheckCircle2 className="w-4 h-4 text-secondary shrink-0" />
+                    <CheckCircle2 className="w-4 h-4 text-secondary shrink-0" aria-hidden="true" />
                   )}
                 </div>
                 <span className="text-xs text-on-surface-variant leading-relaxed">
@@ -340,7 +340,7 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
                       aria-label="Decrease study time by 5 minutes"
                       className="w-9 h-9 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface flex items-center justify-center cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
-                      <Minus className="w-3.5 h-3.5" />
+                      <Minus className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                     <input
                       type="number"
@@ -362,7 +362,7 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
                       aria-label="Increase study time by 5 minutes"
                       className="w-9 h-9 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface flex items-center justify-center cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
-                      <Plus className="w-3.5 h-3.5" />
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                     <span className="text-xs text-on-surface-variant ms-0.5">min</span>
                   </div>
@@ -428,7 +428,7 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
                       aria-label="Decrease exercises target by 1"
                       className="w-9 h-9 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface flex items-center justify-center cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
-                      <Minus className="w-3.5 h-3.5" />
+                      <Minus className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                     <input
                       type="number"
@@ -453,7 +453,7 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
                       aria-label="Increase exercises target by 1"
                       className="w-9 h-9 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface flex items-center justify-center cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
-                      <Plus className="w-3.5 h-3.5" />
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                     <span className="text-xs text-on-surface-variant ms-0.5">ex</span>
                   </div>
@@ -492,12 +492,12 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
               <span className="inline-flex items-center gap-1.5 font-medium">
                 {previewReached ? (
                   <>
-                    <CheckCircle2 className="w-3.5 h-3.5 text-secondary shrink-0" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-secondary shrink-0" aria-hidden="true" />
                     <span className="text-secondary font-semibold">Goal already reached today</span>
                   </>
                 ) : (
                   <>
-                    <TrendingUp className="w-3.5 h-3.5 text-primary shrink-0" />
+                    <TrendingUp className="w-3.5 h-3.5 text-primary shrink-0" aria-hidden="true" />
                     <span className="font-code-formula tabular-nums">
                       {isExercises
                         ? `${remainingToday} ${remainingToday === 1 ? 'exercise' : 'exercises'} left today`
@@ -517,7 +517,7 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
               role="alert"
               className="p-3 rounded-xl bg-error-container/60 text-on-error-container text-xs font-medium flex items-center gap-2"
             >
-              <AlertCircle className="w-4 h-4 shrink-0" />
+              <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{error}</span>
             </div>
           )}
@@ -538,9 +538,9 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
               className="min-h-[40px] py-2 px-5 rounded-lg bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-colors shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               {saving ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
               ) : (
-                <Check className="w-4 h-4" />
+                <Check className="w-4 h-4" aria-hidden="true" />
               )}
               <span>{saving ? 'Saving...' : 'Save Daily Goal'}</span>
             </button>

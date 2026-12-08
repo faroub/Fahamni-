@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useRef, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -17,6 +17,7 @@ import {
   fetchDailyStudyGoalTrends,
 } from '../services/studyGoalClientService';
 import type { DailyStudyGoalSnapshot } from './DailyStudyGoalBar';
+import { useBodyScrollLock, useModalFocusTrap } from '../lib/a11y';
 
 interface DailyGoalTrendsModalProps {
   open: boolean;
@@ -89,6 +90,7 @@ export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [windowDays, setWindowDays] = useState<TrendWindowDays>(30);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
   const loadTrends = useCallback(async () => {
     setLoading(true);
@@ -108,16 +110,10 @@ export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
     void loadTrends();
   }, [open, snapshot.updatedAt, loadTrends]);
 
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open, onClose]);
+  // Traps focus inside the dialog, closes it with Escape and restores focus
+  // to the element that opened it once the modal is dismissed.
+  useModalFocusTrap(dialogRef, open, onClose);
+  useBodyScrollLock(open);
 
   const visiblePoints = useMemo(() => {
     const all = trends?.points ?? [];
@@ -184,16 +180,18 @@ export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="daily-goal-trends-title"
-        className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl bg-surface-container-lowest shadow-2xl border border-outline-variant/40 flex flex-col"
+        tabIndex={-1}
+        className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl bg-surface-container-lowest shadow-2xl border border-outline-variant/40 flex flex-col focus:outline-none"
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-4 px-6 pt-6 pb-4 border-b border-outline-variant/25">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-primary-fixed text-on-primary-fixed flex items-center justify-center shrink-0">
-              <LineChart className="w-5 h-5" />
+              <LineChart className="w-5 h-5" aria-hidden="true" />
             </div>
             <div className="flex flex-col gap-0.5">
               <div className="flex flex-wrap items-center gap-2">
@@ -225,7 +223,7 @@ export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
             aria-label="Close trends modal"
             className="p-2 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -257,11 +255,11 @@ export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
             {trends && !loading && (
               <div className="flex items-center gap-1.5 text-xs">
                 {deltaPositive ? (
-                  <TrendingUp className="w-4 h-4 text-secondary shrink-0" />
+                  <TrendingUp className="w-4 h-4 text-secondary shrink-0" aria-hidden="true" />
                 ) : deltaNegative ? (
-                  <TrendingDown className="w-4 h-4 text-on-tertiary-fixed-variant shrink-0" />
+                  <TrendingDown className="w-4 h-4 text-on-tertiary-fixed-variant shrink-0" aria-hidden="true" />
                 ) : (
-                  <Target className="w-4 h-4 text-primary shrink-0" />
+                  <Target className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
                 )}
                 <span className="text-on-surface-variant">7-day pace:</span>
                 <span
@@ -345,9 +343,9 @@ export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
               {activePoint ? (
                 <div className="flex flex-wrap items-center gap-2">
                   {activePoint.pt.goalReached ? (
-                    <CheckCircle2 className="w-4 h-4 text-secondary shrink-0" />
+                    <CheckCircle2 className="w-4 h-4 text-secondary shrink-0" aria-hidden="true" />
                   ) : (
-                    <Clock className="w-4 h-4 text-primary shrink-0" />
+                    <Clock className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
                   )}
                   <span className="font-bold text-on-surface font-code-formula tabular-nums">
                     {activePoint.pt.shortLabel}
@@ -394,7 +392,7 @@ export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
             {/* Loading / Error / Chart Body */}
             {loading && !trends ? (
               <div className="h-[248px] flex flex-col items-center justify-center gap-2 text-xs text-on-surface-variant">
-                <Loader2 className="w-5 h-5 animate-spin text-primary" />
+                <Loader2 className="w-5 h-5 animate-spin text-primary" aria-hidden="true" />
                 <span>Loading 30-day goal completion history...</span>
               </div>
             ) : error ? (
@@ -402,14 +400,14 @@ export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
                 role="alert"
                 className="h-[248px] flex flex-col items-center justify-center gap-3 text-center px-4"
               >
-                <AlertCircle className="w-5 h-5 text-error" />
+                <AlertCircle className="w-5 h-5 text-error" aria-hidden="true" />
                 <p className="text-xs text-on-surface-variant max-w-sm">{error}</p>
                 <button
                   type="button"
                   onClick={loadTrends}
                   className="py-1.5 px-3.5 rounded-lg bg-surface-container-lowest text-on-surface text-xs font-semibold hover:bg-surface-container transition-colors inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" />
+                  <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Retry</span>
                 </button>
               </div>

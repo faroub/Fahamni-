@@ -64,7 +64,57 @@
     background-color: var(--color-background);
     color: var(--color-on-surface);
   }
+
+  /*
+   * Global focus indicator (WCAG 2.4.7 Focus Visible).
+   *
+   * A two-tone ring is used so the indicator stays legible on every surface
+   * of the app: the white halo separates the ring from dark fills (primary
+   * buttons, the active sidebar item) and the blue ring carries the contrast
+   * on the light surfaces. #0041b1 on #faf8ff is 8.6:1, well past the 3:1
+   * required for a non-text indicator.
+   */
+  :focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.9);
+    border-radius: 4px;
+  }
+
+  /* Never remove the indicator, only soften it for pointer interactions. */
+  :focus:not(:focus-visible) {
+    outline: none;
+  }
 }
+
+/*
+ * Skip link (WCAG 2.4.1 Bypass Blocks).
+ *
+ * It stays in the accessibility tree and in the tab order, but is visually
+ * hidden until it receives keyboard focus.
+ */
+.skip-link {
+  position: absolute;
+  inset-inline-start: 1rem;
+  top: -100px;
+  z-index: 100;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1.25rem;
+  border-radius: 0.75rem;
+  background-color: var(--color-primary);
+  color: var(--color-on-primary);
+  font-size: 0.875rem;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(2, 25, 67, 0.24);
+  transition: top 150ms ease;
+}
+
+.skip-link:focus {
+  top: 1rem;
+}
+
 
 .font-code-formula {
   font-family: var(--font-mono);

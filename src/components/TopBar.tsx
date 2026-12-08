@@ -86,6 +86,8 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   const blurTimerRef = useRef<number | null>(null);
   const notifContainerRef = useRef<HTMLDivElement | null>(null);
+  const notifTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const notifPanelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     return () => {
@@ -107,6 +109,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.stopPropagation();
         setNotifOpen(false);
       }
     };
@@ -116,6 +119,19 @@ export const TopBar: React.FC<TopBarProps> = ({
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
+  }, [notifOpen]);
+
+  /*
+   * Move focus into the notification panel when it opens and return it to the
+   * bell when it closes, so the panel is operable with the keyboard alone
+   * (WCAG 2.4.3 Focus Order, 2.4.7 Focus Visible).
+   */
+  useEffect(() => {
+    if (notifOpen) {
+      notifPanelRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    notifTriggerRef.current?.focus({ preventScroll: true });
   }, [notifOpen]);
 
   useEffect(() => {
@@ -343,14 +359,18 @@ export const TopBar: React.FC<TopBarProps> = ({
             className="lg:hidden p-2 rounded-lg bg-surface-container-low text-on-surface hover:bg-surface-container cursor-pointer"
             aria-label={uiLang === 'ar' ? 'فتح قائمة التنقل' : uiLang === 'fr' ? 'Ouvrir le menu' : 'Open navigation menu'}
           >
-            <Menu className="w-5 h-5" />
+            <Menu className="w-5 h-5" aria-hidden="true" />
           </button>
 
           <div className="relative w-full">
-            <Search className="w-4 h-4 text-on-surface-variant absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-on-surface-variant absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
             <input
               type="search"
+              role="combobox"
               value={query}
+              aria-expanded={searchFocused && query.trim().length > 0}
+              aria-controls="topbar-search-results"
+              aria-autocomplete="list"
               aria-label={
                 uiLang === 'ar'
                   ? 'البحث في المواضيع والمواد'
@@ -387,15 +407,24 @@ export const TopBar: React.FC<TopBarProps> = ({
               className="w-full h-10 ps-9 pe-4 rounded-lg bg-surface-container-low text-on-surface text-sm placeholder:text-on-surface-variant focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary/20 transition-all"
             />
             {searchFocused && query.trim().length > 0 && (
-              <div className="absolute start-0 end-0 top-12 bg-surface-container-lowest rounded-xl shadow-xl border border-outline-variant/40 p-2 z-50">
+              <div
+                id="topbar-search-results"
+                className="absolute start-0 end-0 top-12 bg-surface-container-lowest rounded-xl shadow-xl border border-outline-variant/40 p-2 z-50"
+              >
                 {searchResults.length > 0 ? (
-                  <div className="flex flex-col gap-1">
+                  <div className="flex flex-col gap-1" role="listbox" aria-label="Résultats de recherche">
                     {searchResults.map((r) => (
                       <button
                         key={r.id}
                         type="button"
+                        role="option"
+                        aria-selected={false}
                         onMouseDown={(e) => {
+                          // Keep the caret in the search field so the popup is
+                          // not dismissed before the click is delivered.
                           e.preventDefault();
+                        }}
+                        onClick={() => {
                           r.action();
                           setQuery('');
                           setSearchFocused(false);
@@ -420,6 +449,8 @@ export const TopBar: React.FC<TopBarProps> = ({
                       type="button"
                       onMouseDown={(e) => {
                         e.preventDefault();
+                      }}
+                      onClick={() => {
                         onAskAi();
                         setQuery('');
                         setSearchFocused(false);
@@ -435,7 +466,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           </div>
 
           <div className="hidden xl:flex items-center gap-1.5 shrink-0 text-xs font-semibold text-on-surface whitespace-nowrap">
-            <GraduationCap className="w-4 h-4 text-primary shrink-0" />
+            <GraduationCap className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
             <span className="truncate max-w-[220px]">{academicLabel}</span>
           </div>
         </div>
@@ -453,6 +484,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 key={lang.id}
                 type="button"
                 aria-pressed={uiLang === lang.id}
+                lang={lang.id}
                 onClick={() => onChangeLang(lang.id)}
                 className={`px-2 py-1 rounded transition-colors cursor-pointer whitespace-nowrap ${
                   uiLang === lang.id
@@ -469,18 +501,35 @@ export const TopBar: React.FC<TopBarProps> = ({
           <div className="relative" ref={notifContainerRef}>
             <button
               type="button"
+              ref={notifTriggerRef}
               aria-expanded={notifOpen}
               aria-haspopup="dialog"
+              aria-controls="notifications-panel"
               onClick={() => {
                 setNotifOpen((o) => !o);
                 if (!notifOpen) void loadNotifications();
               }}
               className="relative p-2 rounded-lg bg-surface-container-low text-on-surface hover:bg-surface-container transition-colors cursor-pointer"
-              aria-label={uiLang === 'ar' ? 'الإشعارات' : 'Notifications'}
+              aria-label={
+                unreadCount > 0
+                  ? uiLang === 'ar'
+                    ? `الإشعارات، ${unreadCount} غير مقروء`
+                    : uiLang === 'fr'
+                      ? `Notifications, ${unreadCount} non lues`
+                      : `Notifications, ${unreadCount} unread`
+                  : uiLang === 'ar'
+                    ? 'الإشعارات'
+                    : uiLang === 'fr'
+                      ? 'Notifications'
+                      : 'Notifications'
+              }
             >
-              <Bell className="w-4 h-4" />
+              <Bell className="w-4 h-4" aria-hidden="true" />
               {unreadCount > 0 && (
-                <span className="absolute -top-1 -end-1 min-w-[18px] h-[18px] px-1 rounded-full bg-error text-on-error font-code-formula text-[10px] font-bold flex items-center justify-center">
+                <span
+                  aria-hidden="true"
+                  className="absolute -top-1 -end-1 min-w-[18px] h-[18px] px-1 rounded-full bg-error text-on-error font-code-formula text-[10px] font-bold flex items-center justify-center"
+                >
                   {unreadCount > 9 ? '9+' : unreadCount}
                 </span>
               )}
@@ -488,17 +537,23 @@ export const TopBar: React.FC<TopBarProps> = ({
 
             {notifOpen && (
               <div
+                id="notifications-panel"
+                ref={notifPanelRef}
                 role="dialog"
-                aria-label={uiLang === 'ar' ? 'لوحة الإشعارات' : 'Notifications'}
-                className="absolute end-0 top-12 w-80 sm:w-96 bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant/40 z-50 overflow-hidden"
+                tabIndex={-1}
+                aria-labelledby="notifications-panel-title"
+                className="absolute end-0 top-12 w-80 sm:w-96 bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant/40 z-50 overflow-hidden focus:outline-none"
               >
                 <div className="px-4 py-3 bg-surface-container-low flex items-center justify-between border-b border-surface-container">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-on-surface">
-                      {uiLang === 'ar' ? 'الإشعارات' : 'Notifications'}
-                    </span>
+                    <h2 id="notifications-panel-title" className="text-xs font-bold text-on-surface">
+                      {uiLang === 'ar' ? 'الإشعارات' : uiLang === 'fr' ? 'Notifications' : 'Notifications'}
+                    </h2>
                     {unreadCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-primary-fixed text-primary font-code-formula text-[10px] font-bold">
+                      <span
+                        aria-hidden="true"
+                        className="px-1.5 py-0.5 rounded-full bg-primary-fixed text-primary font-code-formula text-[10px] font-bold"
+                      >
                         {unreadCount}
                       </span>
                     )}
@@ -509,7 +564,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                       onClick={() => void handleMarkAllRead()}
                       className="text-[11px] font-bold text-primary hover:underline flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                     >
-                      <CheckCheck className="w-3.5 h-3.5" />
+                      <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>
                         {uiLang === 'ar'
                           ? 'تحديد الكل كمقروء'
@@ -522,7 +577,10 @@ export const TopBar: React.FC<TopBarProps> = ({
                 </div>
 
                 {notifError && (
-                  <div className="px-4 py-2 bg-error-container text-on-error-container text-[11px] font-medium">
+                  <div
+                    role="alert"
+                    className="px-4 py-2 bg-error-container text-on-error-container text-[11px] font-medium"
+                  >
                     {notifError}
                   </div>
                 )}
@@ -531,7 +589,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <div className="px-4 py-2.5 bg-surface-container-low/50 border-b border-surface-container flex items-center justify-between gap-3">
                     <div className="min-w-0 flex flex-col gap-0.5">
                       <div className="flex items-center gap-1.5 text-[11px] font-semibold text-on-surface">
-                        <Clock className="w-3.5 h-3.5 text-primary shrink-0" />
+                        <Clock className="w-3.5 h-3.5 text-primary shrink-0" aria-hidden="true" />
                         <span className="truncate">
                           {uiLang === 'ar'
                             ? 'ذروة المذاكرة'
@@ -646,7 +704,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={onAskAi}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-all shadow-[0_2px_8px_rgba(36,89,211,0.2)] cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Sparkles className="w-3.5 h-3.5" />
+            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{uiLang === 'ar' ? 'اسأل الذكاء' : uiLang === 'fr' ? 'Tuteur IA' : 'Ask AI'}</span>
           </button>
 
