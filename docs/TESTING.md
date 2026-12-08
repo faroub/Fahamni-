@@ -53,7 +53,8 @@ SQL_DB_NAME=fahamni_test NODE_ENV=test SCHEDULER_ENABLED=false GEMINI_API_KEY=qa
   2. **Database Provisioning**: Connects to maintenance DB (`postgres`) and creates `fahamni_test` if missing.
   3. **Schema Sync**: Pushes Drizzle schema (`src/db/schema.ts`) via `drizzle-kit push --config=src/db/drizzle.config.ts`.
   4. **SQL Migrations**: Applies idempotent SQL constraint & index migrations (`migrations/0004_...sql` through `0011_...sql`).
-  5. **Taxonomy Seeding**: Purges synthetic QA test profiles (`email LIKE '%.test'`, `email LIKE '%.local'`, `uid LIKE 'qa-%'`) and seeds deterministic Algerian ONEC taxonomy (`BAC`, `BEM`, `UNIVERSITY`, `MATH`, `PHY`, `SNV`, `3AS`, `4AM`, `L1`, `USTHB`, baseline course & lesson).
+  5. **Taxonomy Seeding**: Purges synthetic QA test profiles (`email LIKE '%.test'`, `email LIKE '%.local'`, `uid LIKE 'qa-%'`) and every exam that is not part of the deterministic fixture set, then seeds deterministic Algerian ONEC taxonomy (`BAC`, `BEM`, `UNIVERSITY`, `MATH`, `PHY`, `SNV`, `3AS`, `4AM`, `L1`, `USTHB`, baseline course & lesson) plus the three exam papers the browser suite asserts on (`qa-bac-math-suites-2024`, `qa-bac-se-physique-2023`, `qa-bem-math-2023`).
+- **Why the exam purge matters**: the browser tier and `npm test` share the same `fahamni_test` database. The API, document-storage and DB-atomicity tiers publish synthetic papers and never delete them; because the archive sorts by year desc and then id desc, a leftover 2025/2026 paper always outranks the seeded fixtures and makes archive assertions non-deterministic. `seedDeterministicTaxonomy()` therefore removes every exam whose slug is not in `DETERMINISTIC_EXAM_SLUGS` (dependent rows cascade or null out via the schema's FK actions, and orphaned `favorites` rows for those exams are deleted first), leaving the shared database with exactly the same archive content on every run.
 - Zero production customer data is ever read, copied, or mutated by tests.
 
 ### Isolated Document Storage (`createTempDocStorageRoot`)
@@ -68,7 +69,7 @@ All external network dependencies are deterministically mocked at the dependency
 1. **Firebase Admin Authentication (`createMockTokenVerifier`)**:
    - Injected into `createApp({ verifyIdToken })` and `createRequireAuth({ verifyIdToken })`.
    - Supports verified tokens, unverified email tokens (`email_verified: false`), revoked session timestamps (`auth_time < tokensRevokedAt`), disabled accounts (`auth/user-disabled`), deleted accounts (`auth/user-not-found`), and expired tokens (`auth/id-token-expired`).
-   - Browser E2E context uses `window.__E2E_MOCK_BEARER_TOKEN__` and `window.__E2E_MOCK_UID__` to authenticate browser sessions deterministically against the real Express backend.
+   - The browser E2E suite authenticates with `createE2eTokenVerifier({ salt })` (`tests/helpers/qaFixtures.ts`): bearer tokens have the shape `e2e.<uid>.<salt>` and the salt is generated at runtime by `scripts/run-browser-e2e.ts` with `crypto.randomBytes(32)`, so **no reusable credential or test token is ever committed to the repository**. The verifier compares SHA-256 digests through `crypto.timingSafeEqual`.
 2. **Google Gemini AI (`createMockGeminiClient`)**:
    - Injected into `createApp({ aiClient })` and `generateStudyCompanionRecommendation({ aiClient })`.
    - Deterministically responds to schema-validated endpoints (`/api/tutor/solve`, `/api/tutor/generate-artifact`, `/api/practice/submit-answer`, `/api/practice/hint`, `/api/exam/grade`, `/api/dashboard/study-companion`).
@@ -85,31 +86,55 @@ All external network dependencies are deterministically mocked at the dependency
 
 ## 4. Playwright Browser E2E Suite (`npm run test:browser`)
 
-The Playwright browser test suite (`tests/browser/e2e-browser-workflows.spec.ts`) verifies full user interactions in real Chromium instances across desktop and mobile viewports.
+The Playwright browser test suite (`tests/browser/e2e-critical-workflows.spec.ts`) verifies full user interactions in real Chromium instances across desktop and mobile viewports.
 
 ### Browser Test Architecture & Runner (`scripts/run-browser-e2e.ts`)
-- Automatically provisions `fahamni_test` DB and applies all migrations/seeds.
-- Compiles production static assets (`npm run build`) for fast, deterministic asset loading.
-- Starts the Express QA server on a dynamic port (`0.0.0.0`) with `MOUNT_FRONTEND=true` and `SERVE_STATIC_DIST=true`.
-- Spawns Playwright test runner (`npx playwright test`) pointing `E2E_BASE_URL` to the server instance.
-- **Failures-only Artifact Capture**: Videos, traces, and screenshots are captured **only on failure** in `test-results/`.
+- Automatically provisions `fahamni_test` DB and applies all migrations/seeds (`setupIsolatedQaDatabase()` + `assertIsolatedTestDatabase()`).
+- Compiles a **dedicated E2E bundle** (`npm run build:e2e` -> `dist-e2e/`) instead of the audited production `dist/`, so the `verify:secrets` and `verify:bundle-budget` audits of the shipped bundle stay untouched.
+- Starts the Express QA server on a dynamic port with `MOUNT_FRONTEND=true`, `SERVE_STATIC_DIST=true` and `FRONTEND_DIST_DIR=dist-e2e`.
+- Injects the deterministic Gemini client through `startRealQaServer({ verifyIdToken: createE2eTokenVerifier({ salt }) })`.
+- Spawns the Playwright test runner (`npx playwright test`) with `E2E_BASE_URL`, `E2E_TOKEN_SALT` and `SQL_DB_NAME` in the environment, and passes any extra CLI argument straight through (e.g. `npm run test:browser -- --project=desktop-chromium`).
+- Spawns the child process **asynchronously** (`spawn`, never `spawnSync`): the QA server lives in the runner process, so a blocking spawn would starve the HTTP server and time out every navigation.
+- **Failures-only Artifact Capture**: Videos, traces, and screenshots are captured **only on failure** in `test-results/` (`trace: 'retain-on-failure'`, `screenshot: 'only-on-failure'`, `video: 'retain-on-failure'`).
+- **Deterministic Archive Fixture**: Archive assertions target the seeded paper `qa-bac-math-suites-2024` through card-scoped locators (the paper's own heading, never a list position), and the shared database is reset to exactly the three seeded papers by `seedDeterministicTaxonomy()` before the run. The suite therefore produces the same result whether it runs on a fresh database or immediately after `npm test` has published its own synthetic exams.
+
+### Deterministic Firebase Mock (`tests/browser/mocks/`)
+- The E2E build swaps the real SDK for local mocks through a Vite `resolve.alias` entry that is active **only** when `FAHAMNI_E2E_BUILD=true`; the production bundle keeps using the genuine `firebase/app` and `firebase/auth`.
+- `firebaseAuthMock.ts` implements the exact slice of the SDK the app uses (`getAuth`, `onAuthStateChanged`, `signInWithPopup`, `signOut`) and persists the synthetic session in `sessionStorage`, mirroring Firebase browser persistence, so a reload keeps the user signed in.
+- The synthetic identity is injected by the test through `window.__FAHAMNI_E2E_FIREBASE__`; the mock rejects a sign-in attempt that has no injected session.
+- The suite provisions every synthetic account through the public API (`GET /api/me` + `PUT /api/me/profile`) and pins `preferredLang: 'en'` **before** the browser signs in. The product creates accounts with the Arabic default and `src/App.tsx` syncs the UI language from `account.preferredLang` as soon as the session hydrates, so pre-provisioning removes that race: the workspace renders in English from its very first frame on every load.
+
+### Hermetic Network Policy
+- Every request that does not target the QA server origin is aborted (`page.route`), so the run never depends on Google Fonts, the KaTeX CDN or any other third-party host.
 
 ### Configured Viewports (`playwright.config.ts`)
 - **`desktop-chromium`**: `1280 x 800` (Desktop Chrome)
-- **`mobile-chromium`**: `390 x 844` (Pixel 5 / Mobile Chrome touch)
+- **`mobile-chromium`**: `393 x 851` (Pixel 5 / Mobile Chrome touch)
 
 ### Workflows Verified
-1. **Google Sign-In & Auth Gate**: Mock token injection and AuthGateView sign-in progression.
-2. **3-Step Onboarding Wizard**: Cursus, academic identity, wilaya, daily goal, target grade, and dialect setup.
-3. **Route Refresh & Back/Forward Navigation**: Page reloads (`page.reload()`) and browser history traversal (`page.goBack()`, `page.goForward()`).
-4. **Exam Archive Filtering & PDF Viewer**: Filtering official papers by program/subject and opening `SideBySideViewerView`.
-5. **PDF Download**: Streaming PDF files and validating `.pdf` file downloads.
-6. **AI Tutor Conversation & PDF Export**: Multi-turn AI question solving, KaTeX rendering, and PDF study sheet export.
-7. **Active Exam Simulation**: Wilaya Simulator modal, timed session, answer submission, session reload persistence, and exit.
-8. **Subscription & Top-Up Modal**: DZD plan catalog, Chargily Edahabia/CIB top-up tab, and modal `Escape` dismissal.
-9. **Profile Settings**: Updating student goals and verifying success toast feedback (`role="status"`).
-10. **Student RBAC Protection**: Direct `/admin` navigation rejection and sidebar link concealment for student roles.
-11. **Session Logout**: Clean session teardown and return to AuthGateView.
+1. **Google Sign-In & Auth Gate**: `signInWithPopup` progression through the real `AuthGateView`, followed by a full page reload that preserves the session.
+2. **3-Step Onboarding Wizard**: education level & branch, academic identity & wilaya, daily learning goal & AI tutor style.
+3. **Route Refresh & Back/Forward Navigation**: Page reloads (`page.reload()`) and browser history traversal (`page.goBack()`, `page.goForward()`) over the custom History API router.
+4. **Exam Archive Filtering & PDF Viewer**: program/branch filtering, filter reset, and opening `SideBySideViewerView` — the lazy chunk is fetched and `pdfjs` paints the first page on a real `<canvas>`.
+5. **PDF Download**: Streaming the generated official paper PDF and validating the `.pdf` download event.
+6. **AI Tutor Conversation & PDF Export**: A deterministic mocked Gemini answer rendered through KaTeX, exported as a `FAHAMNI_AI_Tutor_*.pdf` study sheet.
+7. **Active Exam Simulation**: Wilaya Simulator modal, timed session, answer drafting, session reload persistence, and exit.
+8. **Subscription & Top-Up Modal**: DZD plan catalog, wallet top-up tab, and modal `Escape` dismissal.
+9. **Profile Settings**: Saving the student profile and verifying the `role="status"` success toast.
+10. **Student RBAC Protection**: Direct `/admin` navigation rejection for a student account.
+11. **Session Logout**: Clean session teardown, return to the sign-in gate, and a reload that must not restore the session.
+
+### Running a Subset
+```bash
+# One project only
+npm run test:browser -- --project=desktop-chromium
+
+# A single workflow by title
+npm run test:browser -- -g "logs out"
+
+# The suite is also reachable from the main QA runner
+npm test -- --suite=browser
+```
 
 ---
 
@@ -158,7 +183,7 @@ Measured across all application runtime modules (`server.ts`, `src/**/*.ts`, `sr
 
 ## 7. CI & Deployment Quality Gate (`.github/workflows/ci.yml`)
 
-The GitHub Actions workflow enforces three sequential/fan-in gates on every push and pull request to `main` with least-privilege permissions (`contents: read`), `persist-credentials: false`, and immutable 40-character commit SHA action pinning:
+The GitHub Actions workflow enforces four sequential/fan-in gates on every push and pull request to `main` with least-privilege permissions (`contents: read`), `persist-credentials: false`, and immutable 40-character commit SHA action pinning:
 
 1. **`build-verify-and-audit`**:
    - Installs dependencies deterministically from `bun.lock` (`bun install --frozen-lockfile`).
@@ -171,5 +196,12 @@ The GitHub Actions workflow enforces three sequential/fan-in gates on every push
    - Initializes schema, migrations (`migrations/0004` through `migrations/0011`), and academic taxonomy (`npx tsx scripts/qa-db-setup.ts`).
    - Executes all 15 automated test suites under `c8` V8 coverage (`npm run test:coverage -- --skip-db-setup`).
    - Uploads `coverage/qa-report.json`, `coverage/coverage-summary.json`, and `coverage/lcov.info` as CI artifacts.
-3. **`deploy-gate`**:
-   - Requires both `build-verify-and-audit` and `qa-suite-and-coverage` to succeed (`result == 'success'`). Any typecheck, build, secret scan, supply-chain audit, or test failure blocks deployment.
+3. **`browser-e2e-suite`**:
+   - Provisions its own isolated PostgreSQL 16 service container (`fahamni_test`) so the browser tier never shares state with the coverage tier.
+   - Installs the Chromium engine (`npm run test:browser:install` -> `playwright install --with-deps chromium`).
+   - Executes the Playwright critical-workflow suite in real Chromium (`npm run test:browser`) across the desktop (1280x800) and mobile (Pixel 5) projects, with Firebase and Gemini mocked deterministically.
+   - Uploads `test-results/` and `playwright-report/` as artifacts **only when the job fails** (traces, screenshots and videos are captured on failure only).
+   - The tier was integrated into CI only after it passed repeatedly and deterministically on a local machine.
+4. **`ci-release-authorization`**:
+   - Requires `build-verify-and-audit`, `qa-suite-and-coverage` and `browser-e2e-suite` to succeed (`result == 'success'`). Any typecheck, build, secret scan, supply-chain audit, unit/API/E2E test failure, or browser workflow failure blocks deployment.
+   - The job certifies the gates and writes a release-authorization manifest; it performs **no deployment** itself.

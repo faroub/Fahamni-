@@ -7,6 +7,15 @@ import {defineConfig} from 'vite';
 
 const rootDir = import.meta.dirname ?? path.dirname(fileURLToPath(import.meta.url));
 
+/**
+ * The browser E2E suite runs against a dedicated bundle that swaps the Firebase
+ * SDK for deterministic mocks (see `tests/browser/mocks/`). The bundle is
+ * emitted into a separate directory so the production `dist/` output — which is
+ * audited by `verify:secrets` and `verify:bundle-budget` — is never touched.
+ */
+const isE2eBuild = process.env.FAHAMNI_E2E_BUILD === 'true';
+const buildOutDir = isE2eBuild ? 'dist-e2e' : 'dist';
+
 export default defineConfig(() => {
   return {
     plugins: [
@@ -22,7 +31,7 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(rootDir, 'dist');
+          const distDir = path.resolve(rootDir, buildOutDir);
           const srcAssets = path.resolve(rootDir, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
@@ -32,11 +41,25 @@ export default defineConfig(() => {
       },
     ],
     resolve: {
-      alias: {
-        '@': path.resolve(rootDir, '.'),
-      },
+      alias: [
+        { find: '@', replacement: path.resolve(rootDir, '.') },
+        ...(isE2eBuild
+          ? [
+              {
+                find: /^firebase\/app$/,
+                replacement: path.resolve(rootDir, 'tests/browser/mocks/firebaseAppMock.ts'),
+              },
+              {
+                find: /^firebase\/auth$/,
+                replacement: path.resolve(rootDir, 'tests/browser/mocks/firebaseAuthMock.ts'),
+              },
+            ]
+          : []),
+      ],
     },
     build: {
+      outDir: buildOutDir,
+      emptyOutDir: true,
       chunkSizeWarningLimit: 600,
       rollupOptions: {
         output: {

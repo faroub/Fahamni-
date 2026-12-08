@@ -8,6 +8,7 @@ import type { DecodedIdToken } from 'firebase-admin/auth';
 import { sql } from 'drizzle-orm';
 import { db } from '../../src/db/index.ts';
 import { validateStartupEnvironment } from '../../src/lib/envConfig.ts';
+import type { IdTokenVerifier } from '../../src/lib/firebase-admin.ts';
 import { createApp, type GeminiModelsClient } from '../../server.ts';
 
 export interface MockUserTokenSpec {
@@ -81,6 +82,60 @@ export function createMockTokenVerifier() {
     registerUserToken,
     registerAuthError,
     verifyIdToken,
+  };
+}
+
+/**
+ * Token format used by the browser E2E suite: `e2e.<uid>.<salt>`.
+ *
+ * The salt is generated at runtime by `scripts/run-browser-e2e.ts` and is never
+ * written to disk or committed, so no reusable test credential exists in the
+ * repository. The server-side verifier rejects every token whose salt does not
+ * match the one it was started with.
+ */
+export const E2E_TOKEN_PREFIX = 'e2e';
+
+export function buildE2eToken(uid: string, salt: string): string {
+  return `${E2E_TOKEN_PREFIX}.${uid}.${salt}`;
+}
+
+export function createE2eTokenVerifier(options: { salt: string }): IdTokenVerifier {
+  const expectedDigest = crypto
+    .createHash('sha256')
+    .update(options.salt, 'utf8')
+    .digest();
+
+  return async (idToken: string): Promise<DecodedIdToken> => {
+    const reject = (reason: string): never => {
+      const err = new Error(reason) as Error & { code?: string };
+      err.code = 'auth/argument-error';
+      throw err;
+    };
+
+    const parts = idToken.split('.');
+    if (parts.length !== 3 || parts[0] !== E2E_TOKEN_PREFIX) {
+      return reject('Malformed E2E bearer token.');
+    }
+
+    const [, uid, providedSalt] = parts;
+    if (!uid || !providedSalt) {
+      return reject('Malformed E2E bearer token.');
+    }
+
+    const providedDigest = crypto
+      .createHash('sha256')
+      .update(providedSalt, 'utf8')
+      .digest();
+    if (!crypto.timingSafeEqual(providedDigest, expectedDigest)) {
+      return reject('Invalid E2E bearer token signature.');
+    }
+
+    return makeDecodedIdToken({
+      uid,
+      email: `${uid}@fahamni.test`,
+      name: 'QA E2E Student',
+      emailVerified: true,
+    });
   };
 }
 
@@ -408,6 +463,7 @@ export interface QaTestServer {
 export async function startRealQaServer(options?: {
   envOverrides?: Record<string, string | undefined>;
   isShuttingDown?: () => boolean;
+  verifyIdToken?: IdTokenVerifier;
 }): Promise<QaTestServer> {
   const tokens = createMockTokenVerifier();
   const gemini = createMockGeminiClient();
@@ -437,7 +493,7 @@ export async function startRealQaServer(options?: {
 
   const { app } = await createApp({
     runtimeConfig,
-    verifyIdToken: tokens.verifyIdToken,
+    verifyIdToken: options?.verifyIdToken ?? tokens.verifyIdToken,
     aiClient: gemini,
     isShuttingDown: options?.isShuttingDown,
     mountFrontend,

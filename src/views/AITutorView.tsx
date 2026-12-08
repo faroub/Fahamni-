@@ -359,8 +359,10 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
         method: 'POST',
         body: JSON.stringify({
           conversationId: targetConvId,
-          text: textToSend,
-          subjectName: activeConversation?.subjectName || pendingRequest?.subject || 'Maths (رياضيات)',
+          message: textToSend,
+          subject: activeConversation?.subjectName || pendingRequest?.subject || 'Maths (رياضيات)',
+          dialect: activeConversation?.dialect ?? 'ar',
+          tone: activeConversation?.tone ?? 'socratic',
           attachmentName: attachmentToUpload?.name,
           attachmentBase64: attachmentToUpload?.dataUrl,
         }),

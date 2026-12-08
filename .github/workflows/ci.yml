@@ -14,9 +14,10 @@ on:
 #   2. Build Verification         -> `build-verify-and-audit` (`npm run build`)
 #   3. Security Checks            -> `build-verify-and-audit` (`npm run verify:secrets`, `npm run audit:deps`)
 #   4. Automated QA               -> `qa-suite-and-coverage` (`scripts/qa-db-setup.ts`, `npm run test:coverage`)
-#   5. CI Release Authorization   -> `ci-release-authorization` (certifies CI gates passed; performs NO deployment)
-#   6. Actual Deployment          -> External CD platform (Cloud Run / container rollout + `npm run db:migrate`)
-#   7. Post-Deployment Health     -> External CD platform verification of `GET /api/health` and `GET /api/ready`
+#   5. Browser E2E                -> `browser-e2e-suite` (`npm run test:browser`, real Chromium desktop + mobile)
+#   6. CI Release Authorization   -> `ci-release-authorization` (certifies CI gates passed; performs NO deployment)
+#   7. Actual Deployment          -> External CD platform (Cloud Run / container rollout + `npm run db:migrate`)
+#   8. Post-Deployment Health     -> External CD platform verification of `GET /api/health` and `GET /api/ready`
 permissions:
   contents: read
 
@@ -149,9 +150,79 @@ jobs:
           path: coverage/
           retention-days: 14
 
+  browser-e2e-suite:
+    name: Playwright Browser E2E Suite (Chromium — Desktop & Mobile)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: fahamni_test
+          POSTGRES_PASSWORD: fahamni_test_password
+          POSTGRES_DB: fahamni_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fahamni_test -d fahamni_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NODE_ENV: test
+      PORT: "3000"
+      APP_URL: https://fahamni.qa.test
+      SQL_HOST: 127.0.0.1
+      SQL_USER: fahamni_test
+      SQL_PASSWORD: fahamni_test_password
+      SQL_ADMIN_USER: fahamni_test
+      SQL_ADMIN_PASSWORD: fahamni_test_password
+      SQL_DB_NAME: fahamni_test
+      SQL_SSL: disable
+      SCHEDULER_ENABLED: "false"
+      DOCUMENT_STORAGE_MODE: single_replica_local
+      DEPLOYMENT_REPLICAS: "1"
+      GEMINI_API_KEY: test-gemini-key-placeholder-ci-only
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 22
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
+        with:
+          bun-version: 1.4.2
+
+      - name: Install dependencies deterministically from bun.lock
+        run: bun install --frozen-lockfile
+
+      - name: "[Browser E2E] Install Chromium browser engine"
+        run: npm run test:browser:install
+
+      - name: "[Browser E2E] Run critical workflow suite in real Chromium (desktop + mobile)"
+        run: npm run test:browser
+
+      - name: Upload browser E2E failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: fahamni-browser-e2e-failures
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 14
+
   ci-release-authorization:
     name: CI Release Authorization Gate (No Deployment Executed)
-    needs: [build-verify-and-audit, qa-suite-and-coverage]
+    needs: [build-verify-and-audit, qa-suite-and-coverage, browser-e2e-suite]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -178,7 +249,8 @@ jobs:
               "bundle_secret_scan",
               "dependency_audit_and_lockfile",
               "migration_idempotency_postgres16",
-              "automated_qa_suite_and_coverage"
+              "automated_qa_suite_and_coverage",
+              "playwright_browser_e2e_desktop_and_mobile"
             ],
             "requiredExternalCdSteps": [
               "run_db_migrate_before_traffic_shift",

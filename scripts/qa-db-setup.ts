@@ -4,6 +4,20 @@ import path from 'node:path';
 import { Pool } from 'pg';
 import { runDatabaseMigrations } from './migrate.ts';
 
+/**
+ * Slugs of the exams that make up the deterministic archive fixture.
+ *
+ * The browser suite asserts on archive contents, so the shared `_test`
+ * database must contain exactly these exams (plus whatever the currently
+ * running tier creates itself) once the setup has run. Every other exam is a
+ * leftover from another QA tier and is purged on setup.
+ */
+export const DETERMINISTIC_EXAM_SLUGS = [
+  'qa-bac-math-suites-2024',
+  'qa-bac-se-physique-2023',
+  'qa-bem-math-2023',
+] as const;
+
 export function parseSqlHostAndPort(rawHost: string, defaultPort = 5432): { host: string; port: number } {
   const hostTrimmed = rawHost.trim();
   if (process.env.SQL_PORT) {
@@ -334,6 +348,26 @@ async function seedDeterministicTaxonomy(testDbName: string): Promise<void> {
     `);
     await pool.query(`DELETE FROM api_rate_limit_buckets;`);
 
+    // Other QA tiers (API routes, document storage, DB atomicity) publish
+    // synthetic exams and never clean them up. The archive sorts by year desc
+    // and then by id desc, so a leftover 2025/2026 paper always ranks ahead of
+    // the seeded fixtures and makes archive assertions non-deterministic.
+    // Drop every exam that is not part of the deterministic seed set (the
+    // dependent rows cascade or null out, see the schema's FK actions).
+    await pool.query(
+      `DELETE FROM favorites
+       WHERE item_type = 'EXAM'
+         AND item_id IN (
+           SELECT id FROM exams
+           WHERE NOT (slug = ANY($1::text[]))
+         );`,
+      [[...DETERMINISTIC_EXAM_SLUGS]]
+    );
+    await pool.query(
+      `DELETE FROM exams WHERE NOT (slug = ANY($1::text[]));`,
+      [[...DETERMINISTIC_EXAM_SLUGS]]
+    );
+
     // 1. Education levels
     const levelSeeds = [
       { code: 'BEM', name: 'Middle School (BEM)', arabic: 'التعليم المتوسط — البيام', sort: 1 },
@@ -522,6 +556,127 @@ async function seedDeterministicTaxonomy(testDbName: string): Promise<void> {
           ]
         );
       }
+    }
+
+    // 7. Deterministic published exam archive + official solutions.
+    // The browser E2E suite filters the archive, opens a paper and streams its
+    // PDF, so at least two branches and two programs must be represented.
+    const bemId = levelIdByCode.get('BEM') ?? null;
+    const bacMathBranchId = branchIdByCode.get('BAC_MATH') ?? null;
+    const bacSeBranchId = branchIdByCode.get('BAC_SE') ?? null;
+    const bemTcBranchId = branchIdByCode.get('BEM_TC') ?? null;
+    const mathSubjectId = subjectIdByCode.get('MATH') ?? null;
+    const phySubjectId = subjectIdByCode.get('PHY') ?? null;
+
+    const examSeeds = [
+      {
+        slug: 'qa-bac-math-suites-2024',
+        title: 'Suites Numériques & Récurrence — Bac Mathématiques 2024',
+        arabicTitle: 'المتتاليات العددية والبرهان بالتراجع — بكالوريا رياضيات 2024',
+        program: 'BAC',
+        year: 2024,
+        sessionLabel: 'Session Normale',
+        levelId: bacId,
+        subjectId: mathSubjectId,
+        branchId: bacMathBranchId,
+        specialty: 'Mathématiques',
+        semester: 'Annuel',
+        coeff: 7,
+        durationMinutes: 210,
+        difficultyScore: 7.5,
+        difficultyLabel: 'Élevée',
+        topics: ['Suites', 'Récurrence', 'Limites'],
+      },
+      {
+        slug: 'qa-bac-se-physique-2023',
+        title: 'Mouvement & Ondes — Bac Sciences Expérimentales 2023',
+        arabicTitle: 'الحركة والأمواج — بكالوريا علوم تجريبية 2023',
+        program: 'BAC',
+        year: 2023,
+        sessionLabel: 'Session Rattrapage',
+        levelId: bacId,
+        subjectId: phySubjectId,
+        branchId: bacSeBranchId,
+        specialty: 'Sciences Expérimentales',
+        semester: 'Annuel',
+        coeff: 5,
+        durationMinutes: 210,
+        difficultyScore: 6,
+        difficultyLabel: 'Moyenne',
+        topics: ['Mécanique', 'Ondes'],
+      },
+      {
+        slug: 'qa-bem-math-2023',
+        title: 'Fractions & Proportionnalité — BEM 2023',
+        arabicTitle: 'الكسور والتناسبية — شهادة التعليم المتوسط 2023',
+        program: 'BEM',
+        year: 2023,
+        sessionLabel: 'Session Normale',
+        levelId: bemId,
+        subjectId: mathSubjectId,
+        branchId: bemTcBranchId,
+        specialty: 'Tronc Commun BEM',
+        semester: 'Annuel',
+        coeff: 4,
+        durationMinutes: 120,
+        difficultyScore: 4.5,
+        difficultyLabel: 'Facile',
+        topics: ['Fractions', 'Proportionnalité', 'Pythagore'],
+      },
+    ];
+
+    for (const exam of examSeeds) {
+      await pool.query(
+        `INSERT INTO exams (
+           slug, title, arabic_title, program, year, session_label, level_id, subject_id, branch_id,
+           specialty, semester, coeff, duration_minutes, difficulty_score, difficulty_label,
+           topics_json, source, verification_status, publication_status, content_json
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17, 'VERIFIED', 'PUBLISHED', $18::jsonb)
+         ON CONFLICT (slug) DO NOTHING`,
+        [
+          exam.slug,
+          exam.title,
+          exam.arabicTitle,
+          exam.program,
+          exam.year,
+          exam.sessionLabel,
+          exam.levelId,
+          exam.subjectId,
+          exam.branchId,
+          exam.specialty,
+          exam.semester,
+          exam.coeff,
+          exam.durationMinutes,
+          exam.difficultyScore,
+          exam.difficultyLabel,
+          JSON.stringify(exam.topics),
+          'ONEC Algérie — Ministère de l’Éducation Nationale',
+          JSON.stringify({ instructions: 'Sujet officiel simulé pour la suite de tests QA.' }),
+        ]
+      );
+
+      const seededExamRes = await pool.query(`SELECT id FROM exams WHERE slug = $1 LIMIT 1`, [
+        exam.slug,
+      ]);
+      const seededExamId = seededExamRes.rows[0]?.id as number | undefined;
+      if (!seededExamId) continue;
+
+      await pool.query(
+        `INSERT INTO exam_solutions (
+           exam_id, solution_type, is_official, verification_status, summary_text, structured_steps_json
+         )
+         VALUES ($1, 'OFFICIAL_MINISTRY', true, 'VERIFIED', $2, $3::jsonb)
+         ON CONFLICT DO NOTHING`,
+        [
+          seededExamId,
+          `Corrigé officiel de démonstration pour « ${exam.title} ».`,
+          JSON.stringify([
+            { title: 'Étape 1 — Mise en situation', explanation: 'On reformule les données de l’énoncé.' },
+            { title: 'Étape 2 — Résolution', explanation: 'On applique le barème ONEC (0.25 pt).' },
+          ]),
+        ]
+      );
     }
 
     await pool.query('COMMIT');

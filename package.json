@@ -7,6 +7,7 @@
     "dev": "tsx server.ts",
     "start": "tsx server.ts",
     "build": "vite build",
+    "build:e2e": "FAHAMNI_E2E_BUILD=true vite build --outDir dist-e2e",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
@@ -23,6 +24,7 @@
     "test:e2e": "tsx scripts/run-qa-suite.ts --suite=e2e",
     "test:frontend": "tsx scripts/run-qa-suite.ts --suite=frontend",
     "test:browser": "tsx scripts/run-browser-e2e.ts",
+    "test:browser:install": "playwright install --with-deps chromium",
     "test:coverage": "tsx scripts/run-qa-suite.ts --suite=all --coverage",
     "ci": "npm run lint && npm run build && npm run verify:secrets && npm run verify:bundle-budget && npm run audit:deps && npm run test:coverage"
   },

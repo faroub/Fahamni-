@@ -259,7 +259,9 @@ export async function createApp(options: CreateAppOptions = {}): Promise<{
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.resolve(__dirname, 'dist');
+    // `FRONTEND_DIST_DIR` lets the browser E2E harness serve a dedicated
+    // bundle (e.g. `dist-e2e`) without overwriting the audited production `dist/`.
+    const distPath = path.resolve(__dirname, process.env.FRONTEND_DIST_DIR || 'dist');
     registerUnmatchedApiAndProductionStaticRoutes(app, distPath);
   }
 

@@ -91,6 +91,24 @@ import {
   createTutorSolveResponseSchema,
 } from './tutorAndPracticeSchemas.ts';
 
+/**
+ * Public (client-facing) representation of a persisted AI message, mirroring the
+ * `DbMessage` shape consumed by the AI Tutor view.
+ */
+type PublicTutorMessage = NonNullable<
+  Awaited<ReturnType<typeof appendConversationExchange>>
+>['userMessage'];
+
+type PersistedTutorExchange = {
+  conversationId: number;
+  userMessageId: number;
+  assistantMessageId: number;
+  conversationTitle: string;
+  messageCount: number;
+  userMessage?: PublicTutorMessage;
+  assistantMessage?: PublicTutorMessage;
+};
+
 export function registerTutorAndPracticeRoutes(
   app: express.Express,
   deps: Pick<RouteDependencies, 'requireAuth' | 'resolveAiClient'>
@@ -469,13 +487,7 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
           quotaResult = await executeWithAiQuota<{
             parsed: z.infer<typeof tutorSolveOutputSchema>;
             tokenEstimate: number;
-            persisted?: {
-              conversationId: number;
-              userMessageId: number;
-              assistantMessageId: number;
-              conversationTitle: string;
-              messageCount: number;
-            } | null;
+            persisted?: PersistedTutorExchange | null;
           }>({
             uid: req.account!.uid,
             endpoint,
@@ -577,13 +589,7 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
                     (promptText.length + (response.text?.length ?? 0)) / 4
                   );
 
-                  let persisted: {
-                    conversationId: number;
-                    userMessageId: number;
-                    assistantMessageId: number;
-                    conversationTitle: string;
-                    messageCount: number;
-                  } | null = null;
+                  let persisted: PersistedTutorExchange | null = null;
 
                   if (conversationId) {
                     const saved = await ctx.runPersist((persistSignal) =>
@@ -609,6 +615,8 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
                         assistantMessageId: saved.assistantMessage.id,
                         conversationTitle: saved.conversation.title,
                         messageCount: saved.conversation.messageCount,
+                        userMessage: saved.userMessage,
+                        assistantMessage: saved.assistantMessage,
                       };
                     }
                   }
@@ -644,6 +652,8 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
               assistantMessageId: saved.assistantMessage.id,
               conversationTitle: saved.conversation.title,
               messageCount: saved.conversation.messageCount,
+              userMessage: saved.userMessage,
+              assistantMessage: saved.assistantMessage,
             };
           }
         }
@@ -651,6 +661,8 @@ Teach clearly rather than just dumping answers. If a handwritten photo or PDF is
         return res.json({
           ...parsed,
           persisted,
+          userMessage: persisted?.userMessage ?? null,
+          assistantMessage: persisted?.assistantMessage ?? null,
           usage: quotaResult.usage,
           idempotentReplay: quotaResult.idempotentReplay,
         });
