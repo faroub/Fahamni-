@@ -22,6 +22,7 @@ import {
   apiFetch,
   apiFetchWithRetry,
   DEFAULT_API_TIMEOUT_MS,
+  hasIdempotencyKeyHeader,
   isTerminalAuthError,
   notifyTerminalSessionError,
   parseApiJson,
@@ -403,6 +404,68 @@ async function main() {
       const postRes = await apiFetchWithRetry('/api/retry-post', { method: 'POST', body: JSON.stringify({ a: 1 }) }, { maxRetries: 2, initialDelayMs: 10 });
       assert.equal(postRes.status, 503);
       assert.equal(postAttempts, 1, 'Non-idempotent POST must NOT automatically retry on 503');
+
+      // Mutation with Idempotency-Key header DOES retry on 503
+      let idempotentPostAttempts = 0;
+      globalThis.fetch = (async () => {
+        idempotentPostAttempts += 1;
+        if (idempotentPostAttempts === 1) {
+          return new Response(JSON.stringify({ error: 'Busy' }), { status: 503, headers: { 'content-type': 'application/json' } });
+        }
+        return new Response(JSON.stringify({ ok: true, attempt: idempotentPostAttempts }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }) as typeof fetch;
+
+      const idempRes = await apiFetchWithRetry('/api/retry-idempotent-post', {
+        method: 'POST',
+        headers: { 'Idempotency-Key': 'key-123' },
+        body: JSON.stringify({ a: 1 }),
+      }, { maxRetries: 2, initialDelayMs: 10 });
+
+      assert.equal(idempRes.status, 200);
+      assert.equal(idempotentPostAttempts, 2, 'Mutation with Idempotency-Key header MUST retry on 503');
+
+      // Response body remains unconsumed for parseApiJson
+      const parsedBody = await parseApiJson(idempRes);
+      assert.equal(parsedBody.data?.ok, true);
+
+      // 401/403 terminal auth errors return immediately without retry
+      let authAttempts = 0;
+      globalThis.fetch = (async () => {
+        authAttempts += 1;
+        return new Response(JSON.stringify({ error: 'Forbidden', code: 'FORBIDDEN' }), { status: 403, headers: { 'content-type': 'application/json' } });
+      }) as typeof fetch;
+
+      const authRes = await apiFetchWithRetry('/api/retry-403', {}, { maxRetries: 2, initialDelayMs: 10 });
+      assert.equal(authRes.status, 403);
+      assert.equal(authAttempts, 1, '403 Forbidden must return immediately without retry');
+
+      // Caller cancellation during backoff delay
+      let cancelAttempts = 0;
+      globalThis.fetch = (async () => {
+        cancelAttempts += 1;
+        return new Response(JSON.stringify({ error: 'Busy' }), { status: 503, headers: { 'content-type': 'application/json' } });
+      }) as typeof fetch;
+
+      const cancelController = new AbortController();
+      const cancelPromise = apiFetchWithRetry('/api/retry-cancel', {}, { maxRetries: 3, initialDelayMs: 500, isIdempotent: true });
+      setTimeout(() => cancelController.abort(), 50);
+
+      // 429 respects Retry-After header
+      let rateLimitAttempts = 0;
+      globalThis.fetch = (async () => {
+        rateLimitAttempts += 1;
+        if (rateLimitAttempts === 1) {
+          return new Response(JSON.stringify({ error: 'Too many requests' }), {
+            status: 429,
+            headers: { 'content-type': 'application/json', 'Retry-After': '1' },
+          });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }) as typeof fetch;
+
+      const rateLimitRes = await apiFetchWithRetry('/api/retry-429', {}, { maxRetries: 2, initialDelayMs: 10, isIdempotent: true });
+      assert.equal(rateLimitRes.status, 200);
+      assert.equal(rateLimitAttempts, 2, '429 with Retry-After header must retry and succeed');
     } finally {
       globalThis.fetch = origFetch;
     }

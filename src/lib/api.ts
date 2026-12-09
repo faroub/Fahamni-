@@ -90,6 +90,20 @@ function resolveDefaultTimeoutMs(input: string): number {
   return DEFAULT_API_TIMEOUT_MS;
 }
 
+export function hasIdempotencyKeyHeader(headers?: HeadersInit): boolean {
+  if (!headers) return false;
+  if (headers instanceof Headers) {
+    return headers.has('Idempotency-Key') || headers.has('idempotency-key');
+  }
+  if (Array.isArray(headers)) {
+    return headers.some(([k]) => k.toLowerCase() === 'idempotency-key');
+  }
+  if (typeof headers === 'object') {
+    return Object.keys(headers).some((k) => k.toLowerCase() === 'idempotency-key');
+  }
+  return false;
+}
+
 export async function parseApiJson<T = Record<string, unknown>>(
   res: Response,
   fallbackError = 'Une erreur serveur est survenue.'
@@ -274,8 +288,50 @@ export async function apiFetch(input: string, init: ApiFetchOptions = {}): Promi
 export interface RetryOptions {
   maxRetries?: number;
   initialDelayMs?: number;
+  backoffFactor?: number;
+  maxDelayMs?: number;
   forceRetry?: boolean;
   isIdempotent?: boolean;
+}
+
+function sleepWithSignal(ms: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      return reject(
+        new ApiError('La demande a été annulée.', 499, 'REQUEST_ABORTED')
+      );
+    }
+
+    let timer: NodeJS.Timeout | null = null;
+
+    const onAbort = () => {
+      if (timer) clearTimeout(timer);
+      reject(new ApiError('La demande a été annulée.', 499, 'REQUEST_ABORTED'));
+    };
+
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    timer = setTimeout(() => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    timer.unref?.();
+  });
+}
+
+function parseRetryAfterMs(headerValue: string | null): number | null {
+  if (!headerValue) return null;
+  const seconds = Number(headerValue.trim());
+  if (!Number.isNaN(seconds) && seconds > 0) {
+    return seconds * 1000;
+  }
+  const dateMs = Date.parse(headerValue);
+  if (!Number.isNaN(dateMs) && dateMs > Date.now()) {
+    return dateMs - Date.now();
+  }
+  return null;
 }
 
 export async function apiFetchWithRetry(
@@ -285,30 +341,82 @@ export async function apiFetchWithRetry(
 ): Promise<Response> {
   const maxRetries = retryOptions.maxRetries ?? 2;
   const initialDelayMs = retryOptions.initialDelayMs ?? 300;
+  const backoffFactor = retryOptions.backoffFactor ?? 2;
+  const maxDelayMs = retryOptions.maxDelayMs ?? 10_000;
+
   const method = (init.method || 'GET').toUpperCase();
   const isIdempotentMethod = method === 'GET' || method === 'HEAD' || method === 'OPTIONS';
-  const canRetry = isIdempotentMethod || init.isIdempotent || retryOptions.isIdempotent || retryOptions.forceRetry;
+  const hasIdempotencyHeader = hasIdempotencyKeyHeader(init.headers);
+  const canRetry =
+    isIdempotentMethod ||
+    Boolean(init.isIdempotent) ||
+    Boolean(retryOptions.isIdempotent) ||
+    Boolean(retryOptions.forceRetry) ||
+    hasIdempotencyHeader;
 
   let attempt = 0;
   while (true) {
     try {
       const res = await apiFetch(input, init);
-      if (canRetry && (res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxRetries) {
-        attempt += 1;
-        const delay = initialDelayMs * Math.pow(2, attempt - 1);
-        await new Promise((r) => setTimeout(r, delay));
-        continue;
+
+      // Terminal client status codes (400, 401, 403, 404, 409, 413, 422) NEVER retry
+      if (
+        res.status === 400 ||
+        res.status === 401 ||
+        res.status === 403 ||
+        res.status === 404 ||
+        res.status === 409 ||
+        res.status === 413 ||
+        res.status === 422
+      ) {
+        return res;
       }
+
+      // Handle 429 Too Many Requests
+      if (res.status === 429) {
+        const retryAfterMs = parseRetryAfterMs(res.headers.get('Retry-After'));
+        if (canRetry && attempt < maxRetries && retryAfterMs !== null) {
+          attempt += 1;
+          const delay = Math.min(retryAfterMs, maxDelayMs);
+          await sleepWithSignal(delay, init.signal);
+          continue;
+        }
+        return res;
+      }
+
+      // Handle 502, 503, 504 server errors
+      if (res.status === 502 || res.status === 503 || res.status === 504) {
+        if (canRetry && attempt < maxRetries) {
+          attempt += 1;
+          const defaultDelay = initialDelayMs * Math.pow(backoffFactor, attempt - 1);
+          const retryAfterMs = parseRetryAfterMs(res.headers.get('Retry-After'));
+          const delay = Math.min(
+            retryAfterMs !== null ? Math.max(defaultDelay, retryAfterMs) : defaultDelay,
+            maxDelayMs
+          );
+          await sleepWithSignal(delay, init.signal);
+          continue;
+        }
+        return res;
+      }
+
       return res;
     } catch (err) {
+      if (init.signal?.aborted) {
+        throw err;
+      }
+
       const isRetryableError =
         err instanceof ApiError &&
         (err.code === 'NETWORK_TIMEOUT' || err.code === 'NETWORK_ERROR' || err.code === 'SERVER_UNAVAILABLE');
 
-      if (canRetry && isRetryableError && attempt < maxRetries && !init.signal?.aborted) {
+      if (canRetry && isRetryableError && attempt < maxRetries) {
         attempt += 1;
-        const delay = initialDelayMs * Math.pow(2, attempt - 1);
-        await new Promise((r) => setTimeout(r, delay));
+        const delay = Math.min(
+          initialDelayMs * Math.pow(backoffFactor, attempt - 1),
+          maxDelayMs
+        );
+        await sleepWithSignal(delay, init.signal);
         continue;
       }
       throw err;
@@ -321,7 +429,7 @@ export async function apiJson<T = Record<string, unknown>>(
   init: ApiFetchOptions = {},
   fallbackError = 'Erreur réseau ou serveur.'
 ): Promise<T> {
-  const res = await apiFetch(input, init);
+  const res = await apiFetchWithRetry(input, init);
   const { data, errorMessage, code } = await parseApiJson<T>(res, fallbackError);
   if (errorMessage) {
     throw new ApiError(errorMessage, res.status, code || 'SERVER_ERROR', data);
