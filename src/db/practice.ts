@@ -656,6 +656,57 @@ export async function updateMockExamSessionSujet(params: {
   }
 }
 
+export const MOCK_EXAM_GRACE_PERIOD_SECONDS = 300; // 5 minutes grace period
+
+export async function getMockExamSessionState(params: { uid: string; sessionId: number }) {
+  const [session] = await db
+    .select()
+    .from(mockExamSessions)
+    .where(eq(mockExamSessions.id, params.sessionId))
+    .limit(1);
+
+  if (!session) {
+    throw new AssessmentError(404, 'MOCK_SESSION_NOT_FOUND', 'Mock examination session not found.');
+  }
+  if (session.profileUid !== params.uid) {
+    throw new AssessmentError(
+      403,
+      'MOCK_SESSION_FORBIDDEN',
+      'You do not have permission to view this mock examination session.'
+    );
+  }
+
+  const startedAtMs = session.startedAt ? new Date(session.startedAt).getTime() : Date.now();
+  const deadlineMs = startedAtMs + (session.plannedDurationSeconds + MOCK_EXAM_GRACE_PERIOD_SECONDS) * 1000;
+  const nowMs = Date.now();
+  const isExpired = nowMs > deadlineMs;
+
+  const remainingSeconds = isExpired ? 0 : Math.max(0, Math.floor((deadlineMs - nowMs) / 1000));
+
+  const existingGrades = await db
+    .select({ id: mockExamGrades.id })
+    .from(mockExamGrades)
+    .where(eq(mockExamGrades.sessionId, params.sessionId))
+    .limit(1);
+
+  const isLocked = existingGrades.length > 0;
+
+  return {
+    sessionId: session.id,
+    profileUid: session.profileUid,
+    sujetNumber: session.sujetNumber as 1 | 2,
+    subjectName: session.subjectName,
+    wilayaLabel: session.wilayaLabel,
+    plannedDurationSeconds: session.plannedDurationSeconds,
+    startedAt: session.startedAt.toISOString(),
+    deadlineAt: new Date(deadlineMs).toISOString(),
+    remainingSeconds,
+    isExpired,
+    isLocked,
+    status: isExpired && session.status === 'IN_PROGRESS' ? 'EXPIRED' : session.status,
+  };
+}
+
 /**
  * Verifies ownership, active status, and sujet membership BEFORE running Gemini AI grading.
  */
@@ -692,6 +743,21 @@ export async function verifyMockExamSessionForGrading(params: {
       409,
       'MOCK_SESSION_ALREADY_SUBMITTED',
       'This mock examination session has already been submitted and can no longer be graded.'
+    );
+  }
+
+  // Server-side Deadline Enforcement
+  const startedAtMs = session.startedAt ? new Date(session.startedAt).getTime() : Date.now();
+  const deadlineMs = startedAtMs + (session.plannedDurationSeconds + MOCK_EXAM_GRACE_PERIOD_SECONDS) * 1000;
+  if (Date.now() > deadlineMs) {
+    await db
+      .update(mockExamSessions)
+      .set({ status: 'EXPIRED' })
+      .where(eq(mockExamSessions.id, params.sessionId));
+    throw new AssessmentError(
+      400,
+      'EXAM_SESSION_EXPIRED',
+      'Mock exam time limit has expired. No further exercise grading is permitted.'
     );
   }
 
@@ -917,6 +983,21 @@ export async function recordMockExamAttempt(
           409,
           'MOCK_SESSION_NOT_ACTIVE',
           'This mock examination session is no longer active.'
+        );
+      }
+
+      // Server-side Deadline Enforcement
+      const startedAtMs = session.startedAt ? new Date(session.startedAt).getTime() : Date.now();
+      const deadlineMs = startedAtMs + (session.plannedDurationSeconds + MOCK_EXAM_GRACE_PERIOD_SECONDS) * 1000;
+      if (Date.now() > deadlineMs) {
+        await tx
+          .update(mockExamSessions)
+          .set({ status: 'EXPIRED' })
+          .where(eq(mockExamSessions.id, session.id));
+        throw new AssessmentError(
+          400,
+          'EXAM_SESSION_EXPIRED',
+          'Mock exam time limit has expired.'
         );
       }
 

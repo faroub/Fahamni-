@@ -6,6 +6,7 @@ import {
   createMockExamSession,
   findPracticeAttemptByIdempotencyKey,
   getExerciseById,
+  getMockExamSessionState,
   getPublicExerciseById,
   gradeAndPersistExerciseAnswer,
   listPracticeExercises,
@@ -1231,6 +1232,27 @@ ${wrapUntrustedContent('STUDENT_SOLUTION', cleanAnswer, nonce)}`;
       }
     }
   );
+
+  app.get('/api/practice/mock-sessions/:sessionId', requireAuth, async (req: AuthRequest, res) => {
+    const sessionId = Number(req.params.sessionId);
+    if (!Number.isInteger(sessionId) || sessionId <= 0) {
+      return res.status(400).json({ error: 'Invalid mock session ID.' });
+    }
+    try {
+      const state = await getMockExamSessionState({
+        uid: req.account!.uid,
+        sessionId,
+      });
+      return res.json({ session: state });
+    } catch (error) {
+      return handleApiRouteError(
+        res,
+        req,
+        error,
+        'Unable to load mock exam session state.'
+      );
+    }
+  });
 
   app.post('/api/practice/mock-sessions', requireAuth, async (req: AuthRequest, res) => {
     const validated = validateRequestPayload(createMockSessionSchema, req.body ?? {});

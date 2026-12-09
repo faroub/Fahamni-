@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { z } from 'zod';
 import { PageId, SimulationConfig } from '../types';
 import type { PendingTutorRequest } from '../views/AITutorView';
 
@@ -10,6 +11,35 @@ export interface RouteMatch {
 
 const STORAGE_KEY_ACTIVE_EXAM = 'fahamni_active_sim_config';
 const STORAGE_KEY_PENDING_TUTOR = 'fahamni_pending_tutor_request';
+
+export const wilayaConfigSchema = z
+  .object({
+    code: z.string().trim().min(1).max(60),
+    name: z.string().trim().min(1).max(120),
+    lycee: z.string().trim().min(1).max(120),
+    subtitle: z.string().optional(),
+    difficulty: z.number().optional(),
+    difficultyLabel: z.string().optional(),
+    solvedCount: z.string().optional(),
+    description: z.string().optional(),
+    sessionTag: z.string().optional(),
+    sujetCode: z.string().optional(),
+  })
+  .strict();
+
+export const simulationConfigSchema = z
+  .object({
+    subject: z.string().trim().min(1).max(120),
+    durationSeconds: z.number().int().min(300).max(18000),
+    wilaya: wilayaConfigSchema,
+    inputMethod: z.enum(['HANDWRITTEN_OCR', 'DIGITAL_TYPED', 'ocr', 'latex']),
+    sujetChoice: z.union([z.literal(1), z.literal(2)]).optional().default(1),
+    mode: z.enum(['strict', 'guided']),
+    coeff: z.number().optional(),
+    durationLabel: z.string().optional(),
+    reportLang: z.enum(['ar_fr', 'fr', 'ar']).optional(),
+  })
+  .strict();
 
 export function parsePathname(pathname: string): RouteMatch {
   const normPath = (pathname || '/').trim().replace(/\/+$/, '') || '/';
@@ -127,7 +157,8 @@ export function useCurrentRoute(): RouteMatch {
 export function saveActiveSimConfig(config: SimulationConfig): void {
   if (typeof window === 'undefined') return;
   try {
-    const serialized = JSON.stringify(config);
+    const validated = simulationConfigSchema.parse(config);
+    const serialized = JSON.stringify(validated);
     window.sessionStorage.setItem(STORAGE_KEY_ACTIVE_EXAM, serialized);
     window.localStorage.setItem(STORAGE_KEY_ACTIVE_EXAM, serialized);
   } catch {
@@ -137,26 +168,25 @@ export function saveActiveSimConfig(config: SimulationConfig): void {
 
 export function loadActiveSimConfig(): SimulationConfig | null {
   if (typeof window === 'undefined') return null;
+
+  const rawSession = window.sessionStorage.getItem(STORAGE_KEY_ACTIVE_EXAM);
+  const rawLocal = window.localStorage.getItem(STORAGE_KEY_ACTIVE_EXAM);
+  const raw = rawSession || rawLocal;
+
+  if (!raw) return null;
+
   try {
-    const raw =
-      window.sessionStorage.getItem(STORAGE_KEY_ACTIVE_EXAM) ||
-      window.localStorage.getItem(STORAGE_KEY_ACTIVE_EXAM);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as SimulationConfig;
-    if (
-      parsed &&
-      typeof parsed === 'object' &&
-      typeof parsed.subject === 'string' &&
-      typeof parsed.durationSeconds === 'number' &&
-      parsed.durationSeconds > 0 &&
-      parsed.wilaya &&
-      typeof parsed.wilaya.code === 'string'
-    ) {
-      return parsed;
+    const parsed = JSON.parse(raw);
+    const result = simulationConfigSchema.safeParse(parsed);
+    if (result.success) {
+      return result.data as SimulationConfig;
     }
   } catch {
-    // Non-blocking JSON parse fallback
+    // Malformed JSON fallback
   }
+
+  // Clear invalid or stale state consistently from both sessionStorage and localStorage
+  clearActiveSimConfig();
   return null;
 }
 
