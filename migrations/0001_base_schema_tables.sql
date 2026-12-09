@@ -11,10 +11,12 @@ CREATE TABLE IF NOT EXISTS "profiles" (
 	"uid" text PRIMARY KEY NOT NULL,
 	"email" text NOT NULL UNIQUE,
 	"full_name" text NOT NULL,
+	"arabic_name" text DEFAULT '' NOT NULL,
 	"role" text DEFAULT 'STUDENT' NOT NULL,
-	"avatar_url" text DEFAULT '' NOT NULL,
+	"avatar_url" text DEFAULT '',
 	"preferred_lang" text DEFAULT 'ar' NOT NULL,
 	"is_active" boolean DEFAULT true NOT NULL,
+	"tokens_revoked_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
@@ -22,18 +24,25 @@ CREATE TABLE IF NOT EXISTS "profiles" (
 CREATE TABLE IF NOT EXISTS "student_profiles" (
 	"id" serial PRIMARY KEY NOT NULL,
 	"profile_uid" text NOT NULL UNIQUE REFERENCES "profiles"("uid") ON DELETE CASCADE,
-	"matricule" text NOT NULL UNIQUE,
-	"wilaya_code" text DEFAULT '16' NOT NULL,
-	"wilaya_name" text DEFAULT '16 — Alger' NOT NULL,
-	"lycee_name" text DEFAULT 'Lycée Frantz Fanon' NOT NULL,
-	"target_bac_year" integer DEFAULT 2025 NOT NULL,
-	"study_streak_days" integer DEFAULT 0 NOT NULL,
+	"education_level" text DEFAULT 'BAC' NOT NULL,
+	"academic_year" text DEFAULT '3AS' NOT NULL,
+	"branch" text DEFAULT 'Sciences Expérimentales' NOT NULL,
+	"wilaya" text DEFAULT '16 — Alger Centre' NOT NULL,
+	"lycee" text DEFAULT 'Lycée Frantz Fanon' NOT NULL,
+	"exam_center" text DEFAULT 'Centre ONEC Alger-Est' NOT NULL,
+	"matricule" text DEFAULT '' NOT NULL,
+	"phone" text DEFAULT '' NOT NULL,
 	"daily_goal_minutes" integer DEFAULT 90 NOT NULL,
-	"preferred_tutor_style" text DEFAULT 'SOCRATIC' NOT NULL,
-	"plan_tier" text DEFAULT 'FREE' NOT NULL,
-	"credits_dzd" double precision DEFAULT 0 NOT NULL,
-	"onboarding_completed" boolean DEFAULT false NOT NULL,
+	"study_streak_days" integer DEFAULT 0 NOT NULL,
+	"target_grade" double precision DEFAULT 16.5 NOT NULL,
+	"preferred_dialect" text DEFAULT 'mixte' NOT NULL,
+	"pedagogic_style" text DEFAULT 'rigorous' NOT NULL,
+	"auto_ocr_bareme" boolean DEFAULT true NOT NULL,
+	"dark_formula_mode" boolean DEFAULT false NOT NULL,
 	"notifications_json" jsonb DEFAULT '{"onecDates":true,"weeklyAnalytics":true,"ebbinghausReminders":true,"wilayaRankings":false}'::jsonb NOT NULL,
+	"credits_dzd" double precision DEFAULT 1250 NOT NULL,
+	"plan_tier" text DEFAULT 'FREE' NOT NULL,
+	"onboarding_completed" boolean DEFAULT false NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
@@ -66,9 +75,20 @@ CREATE TABLE IF NOT EXISTS "branches" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS "faculties" (
+CREATE TABLE IF NOT EXISTS "universities" (
 	"id" serial PRIMARY KEY NOT NULL,
 	"code" text NOT NULL UNIQUE,
+	"name" text NOT NULL,
+	"arabic_name" text NOT NULL,
+	"wilaya" text NOT NULL,
+	"city" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS "faculties" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"university_id" integer NOT NULL REFERENCES "universities"("id") ON DELETE CASCADE,
+	"code" text NOT NULL,
 	"name" text NOT NULL,
 	"arabic_name" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
@@ -80,16 +100,6 @@ CREATE TABLE IF NOT EXISTS "departments" (
 	"code" text NOT NULL UNIQUE,
 	"name" text NOT NULL,
 	"arabic_name" text NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS "universities" (
-	"id" serial PRIMARY KEY NOT NULL,
-	"code" text NOT NULL UNIQUE,
-	"name" text NOT NULL,
-	"arabic_name" text NOT NULL,
-	"wilaya" text NOT NULL,
-	"city" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
@@ -174,6 +184,7 @@ CREATE TABLE IF NOT EXISTS "exams" (
 	"level_id" integer REFERENCES "education_levels"("id") ON DELETE SET NULL,
 	"subject_id" integer REFERENCES "subjects"("id") ON DELETE SET NULL,
 	"branch_id" integer REFERENCES "branches"("id") ON DELETE SET NULL,
+	"university_id" integer REFERENCES "universities"("id") ON DELETE SET NULL,
 	"faculty_id" integer REFERENCES "faculties"("id") ON DELETE SET NULL,
 	"department_id" integer REFERENCES "departments"("id") ON DELETE SET NULL,
 	"specialty" text DEFAULT '' NOT NULL,
@@ -198,11 +209,12 @@ CREATE TABLE IF NOT EXISTS "exam_solutions" (
 	"id" serial PRIMARY KEY NOT NULL,
 	"exam_id" integer NOT NULL REFERENCES "exams"("id") ON DELETE CASCADE,
 	"solution_type" text DEFAULT 'OFFICIAL_MINISTRY' NOT NULL,
-	"is_official" boolean DEFAULT false NOT NULL,
+	"is_official" boolean DEFAULT true NOT NULL,
 	"solution_document_id" integer REFERENCES "documents"("id") ON DELETE SET NULL,
-	"verification_status" text DEFAULT 'UNVERIFIED' NOT NULL,
+	"verification_status" text DEFAULT 'VERIFIED' NOT NULL,
 	"summary_text" text DEFAULT '' NOT NULL,
 	"structured_steps_json" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"created_by_uid" text REFERENCES "profiles"("uid") ON DELETE SET NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
@@ -230,12 +242,26 @@ CREATE TABLE IF NOT EXISTS "ai_messages" (
 	"attachment_mime_type" text,
 	"is_ai_generated" boolean DEFAULT false NOT NULL,
 	"feedback_rating" integer,
+	"token_estimate" integer DEFAULT 0 NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS "quizzes" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"title" text NOT NULL,
+	"subject_id" integer REFERENCES "subjects"("id") ON DELETE SET NULL,
+	"level_id" integer REFERENCES "education_levels"("id") ON DELETE SET NULL,
+	"quiz_type" text DEFAULT 'DIAGNOSTIC' NOT NULL,
+	"duration_minutes" integer DEFAULT 20 NOT NULL,
+	"question_ids_json" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"is_published" boolean DEFAULT true NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS "quiz_attempts" (
 	"id" serial PRIMARY KEY NOT NULL,
 	"profile_uid" text NOT NULL REFERENCES "profiles"("uid") ON DELETE CASCADE,
+	"quiz_id" integer REFERENCES "quizzes"("id") ON DELETE SET NULL,
 	"exercise_id" integer REFERENCES "exercises"("id") ON DELETE SET NULL,
 	"subject_name" text NOT NULL,
 	"attempt_type" text DEFAULT 'PRACTICE' NOT NULL,
@@ -245,6 +271,17 @@ CREATE TABLE IF NOT EXISTS "quiz_attempts" (
 	"duration_seconds" integer DEFAULT 0 NOT NULL,
 	"weak_topics_json" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"completed_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS "quiz_answers" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"attempt_id" integer NOT NULL REFERENCES "quiz_attempts"("id") ON DELETE CASCADE,
+	"exercise_id" integer REFERENCES "exercises"("id") ON DELETE SET NULL,
+	"selected_answer" text NOT NULL,
+	"is_correct" boolean DEFAULT false NOT NULL,
+	"time_spent_seconds" integer DEFAULT 0 NOT NULL,
+	"ai_feedback" text DEFAULT '' NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS "mock_exam_sessions" (
@@ -269,8 +306,8 @@ CREATE TABLE IF NOT EXISTS "mock_exam_grades" (
 	"score" double precision NOT NULL,
 	"max_score" double precision DEFAULT 4 NOT NULL,
 	"criteria_json" jsonb DEFAULT '[]'::jsonb NOT NULL,
-	"feedback_text" text DEFAULT '' NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+	"feedback" text DEFAULT '' NOT NULL,
+	"graded_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS "student_progress" (
@@ -290,18 +327,6 @@ CREATE TABLE IF NOT EXISTS "student_progress" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS "audit_logs" (
-	"id" serial PRIMARY KEY NOT NULL,
-	"actor_uid" text REFERENCES "profiles"("uid") ON DELETE SET NULL,
-	"action" text NOT NULL,
-	"entity_type" text NOT NULL,
-	"entity_id" text NOT NULL,
-	"metadata" jsonb DEFAULT '{}'::jsonb NOT NULL,
-	"ip_address" text,
-	"user_agent" text,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS "daily_study_tasks" (
 	"id" serial PRIMARY KEY NOT NULL,
 	"profile_uid" text NOT NULL REFERENCES "profiles"("uid") ON DELETE CASCADE,
@@ -316,16 +341,28 @@ CREATE TABLE IF NOT EXISTS "daily_study_tasks" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS "audit_logs" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"actor_uid" text REFERENCES "profiles"("uid") ON DELETE SET NULL,
+	"action" text NOT NULL,
+	"entity_type" text NOT NULL,
+	"entity_id" text NOT NULL,
+	"metadata" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"ip_address" text,
+	"user_agent" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS "subscriptions" (
 	"id" serial PRIMARY KEY NOT NULL,
 	"profile_uid" text NOT NULL REFERENCES "profiles"("uid") ON DELETE CASCADE,
-	"plan_tier" text NOT NULL,
+	"plan_tier" text DEFAULT 'FREE' NOT NULL,
 	"billing_cycle" text DEFAULT 'MONTHLY' NOT NULL,
-	"status" text DEFAULT 'ACTIVE' NOT NULL,
-	"price_dzd" double precision NOT NULL,
-	"starts_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"expires_at" timestamp with time zone NOT NULL,
-	"cancelled_at" timestamp with time zone,
+	"price_dzd" integer DEFAULT 0 NOT NULL,
+	"status" text DEFAULT 'PENDING_PAYMENT' NOT NULL,
+	"ai_daily_limit" integer DEFAULT 15 NOT NULL,
+	"current_period_start" timestamp with time zone DEFAULT now() NOT NULL,
+	"current_period_end" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
@@ -333,105 +370,25 @@ CREATE TABLE IF NOT EXISTS "subscriptions" (
 CREATE TABLE IF NOT EXISTS "payments" (
 	"id" serial PRIMARY KEY NOT NULL,
 	"profile_uid" text NOT NULL REFERENCES "profiles"("uid") ON DELETE CASCADE,
-	"reference_code" text NOT NULL UNIQUE,
-	"payment_purpose" text NOT NULL,
-	"payment_method" text NOT NULL,
-	"amount_dzd" double precision NOT NULL,
+	"subscription_id" integer REFERENCES "subscriptions"("id") ON DELETE SET NULL,
+	"payment_purpose" text DEFAULT 'SUBSCRIPTION' NOT NULL,
+	"intended_plan_tier" text,
+	"intended_billing_cycle" text,
+	"amount_dzd" integer NOT NULL,
 	"currency" text DEFAULT 'DZD' NOT NULL,
-	"status" text DEFAULT 'PENDING' NOT NULL,
-	"external_provider" text DEFAULT 'CHARGILY_PAY' NOT NULL,
+	"provider" text DEFAULT 'EDAHABIA' NOT NULL,
+	"external_provider" text DEFAULT 'UNCONFIGURED_GATEWAY' NOT NULL,
+	"reference_code" text NOT NULL UNIQUE,
+	"idempotency_key" text,
 	"provider_checkout_id" text,
 	"provider_transaction_id" text,
 	"checkout_url" text,
-	"intended_plan_tier" text,
-	"intended_billing_cycle" text,
+	"status" text DEFAULT 'PENDING' NOT NULL,
 	"failure_reason" text,
+	"metadata_json" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"settled_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS "payment_webhook_events" (
-	"id" serial PRIMARY KEY NOT NULL,
-	"provider" text NOT NULL,
-	"event_id" text NOT NULL,
-	"event_type" text NOT NULL,
-	"reference_code" text NOT NULL,
-	"signature_hash" text NOT NULL,
-	"payload_sha256" text NOT NULL,
-	"processed_status" text NOT NULL,
-	"processing_message" text DEFAULT '' NOT NULL,
-	"received_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "payment_webhook_events_provider_event_unique" UNIQUE ("provider", "event_id")
-);
-
-CREATE TABLE IF NOT EXISTS "learning_activity_records" (
-	"id" serial PRIMARY KEY NOT NULL,
-	"profile_uid" text NOT NULL REFERENCES "profiles"("uid") ON DELETE CASCADE,
-	"record_date" timestamp with time zone NOT NULL,
-	"subject_id" integer REFERENCES "subjects"("id") ON DELETE SET NULL,
-	"subject_name" text DEFAULT 'Général' NOT NULL,
-	"actual_study_minutes" integer DEFAULT 0 NOT NULL,
-	"estimated_ai_minutes" integer DEFAULT 0 NOT NULL,
-	"exercises_completed" integer DEFAULT 0 NOT NULL,
-	"points_earned" double precision DEFAULT 0 NOT NULL,
-	"max_points_possible" double precision DEFAULT 0 NOT NULL,
-	"last_activity_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "learning_activity_records_uid_date_subject_unique" UNIQUE ("profile_uid", "record_date", "subject_name")
-);
-
-CREATE TABLE IF NOT EXISTS "ai_daily_quota_buckets" (
-	"id" serial PRIMARY KEY NOT NULL,
-	"profile_uid" text NOT NULL REFERENCES "profiles"("uid") ON DELETE CASCADE,
-	"usage_date" timestamp with time zone NOT NULL,
-	"used_count" integer DEFAULT 0 NOT NULL,
-	"reserved_count" integer DEFAULT 0 NOT NULL,
-	"last_request_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "ai_daily_quota_buckets_uid_date_unique" UNIQUE ("profile_uid", "usage_date")
-);
-
-CREATE TABLE IF NOT EXISTS "ai_quota_overrides" (
-	"id" serial PRIMARY KEY NOT NULL,
-	"profile_uid" text NOT NULL REFERENCES "profiles"("uid") ON DELETE CASCADE,
-	"override_daily_limit" integer NOT NULL,
-	"reason" text DEFAULT '' NOT NULL,
-	"granted_by_uid" text REFERENCES "profiles"("uid") ON DELETE SET NULL,
-	"expires_at" timestamp with time zone,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "ai_quota_overrides_uid_unique" UNIQUE ("profile_uid")
-);
-
-CREATE TABLE IF NOT EXISTS "ai_usage_ledger" (
-	"id" serial PRIMARY KEY NOT NULL,
-	"profile_uid" text NOT NULL REFERENCES "profiles"("uid") ON DELETE CASCADE,
-	"endpoint" text NOT NULL,
-	"units_consumed" integer DEFAULT 1 NOT NULL,
-	"idempotency_key" text,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS "api_rate_limit_buckets" (
-	"id" serial PRIMARY KEY NOT NULL,
-	"bucket_key" text NOT NULL UNIQUE,
-	"hit_count" integer DEFAULT 1 NOT NULL,
-	"window_start" timestamp with time zone NOT NULL,
-	"expires_at" timestamp with time zone NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS "wallet_ledger_entries" (
-	"id" serial PRIMARY KEY NOT NULL,
-	"profile_uid" text NOT NULL REFERENCES "profiles"("uid") ON DELETE CASCADE,
-	"entry_type" text NOT NULL,
-	"amount_dzd" double precision NOT NULL,
-	"balance_after_dzd" double precision NOT NULL,
-	"reference_code" text NOT NULL,
-	"description" text NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS "notifications" (
@@ -439,9 +396,9 @@ CREATE TABLE IF NOT EXISTS "notifications" (
 	"profile_uid" text NOT NULL REFERENCES "profiles"("uid") ON DELETE CASCADE,
 	"category" text DEFAULT 'SYSTEM' NOT NULL,
 	"title" text NOT NULL,
-	"message" text NOT NULL,
+	"body" text NOT NULL,
 	"is_read" boolean DEFAULT false NOT NULL,
-	"link" text,
+	"link_page" text DEFAULT 'dashboard' NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
@@ -452,3 +409,5 @@ CREATE TABLE IF NOT EXISTS "favorites" (
 	"item_id" integer NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS "favorites_user_item_uidx" ON "favorites" ("profile_uid", "item_type", "item_id");

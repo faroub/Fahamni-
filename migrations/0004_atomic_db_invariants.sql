@@ -277,6 +277,9 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'profiles_valid_role') THEN
     ALTER TABLE profiles ADD CONSTRAINT profiles_valid_role CHECK (role IN ('STUDENT', 'ADMIN'));
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'student_profiles_credits_non_negative') THEN
+    ALTER TABLE student_profiles ADD CONSTRAINT student_profiles_credits_non_negative CHECK (credits_dzd >= 0);
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'student_profiles_streak_non_negative') THEN
     ALTER TABLE student_profiles ADD CONSTRAINT student_profiles_streak_non_negative CHECK (study_streak_days >= 0);
   END IF;

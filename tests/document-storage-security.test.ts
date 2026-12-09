@@ -8,6 +8,7 @@ import path from 'node:path';
 import express from 'express';
 import { DecodedIdToken } from 'firebase-admin/auth';
 import { and, desc, eq, inArray } from 'drizzle-orm';
+import { setupIsolatedQaDatabase } from '../scripts/qa-db-setup.ts';
 import { z } from 'zod';
 import { db } from '../src/db/index.ts';
 import {
@@ -480,6 +481,7 @@ async function cleanup() {
 }
 
 async function main() {
+  await setupIsolatedQaDatabase();
   console.log('=== TASK 09: Document Storage & PDF Delivery Security Suite ===\n');
   let harness: TestHarness | null = null;
 

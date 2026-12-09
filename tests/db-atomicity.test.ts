@@ -1247,7 +1247,7 @@ async function main() {
             title: 'Invalid Verification Exam',
             program: 'BAC',
             year: 2026,
-            verificationStatus: 'UNVERIFIED',
+            verificationStatus: 'FORGED_STATUS',
           }),
         'exams_valid_verification_status'
       );

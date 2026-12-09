@@ -10,6 +10,7 @@
 --      invalidation upon deactivation, demotion, or administrative revocation.
 --   3. Enforce case-insensitive email uniqueness via `profiles_email_lower_uidx`
 --      so mixed-case duplicates cannot collide or hijack accounts.
+--   4. Creates `api_rate_limit_buckets` for rate limiting.
 -- ============================================================================
 
 UPDATE profiles
@@ -21,3 +22,21 @@ ALTER TABLE profiles
 
 CREATE UNIQUE INDEX IF NOT EXISTS profiles_email_lower_uidx
   ON profiles (lower(email));
+
+CREATE TABLE IF NOT EXISTS api_rate_limit_buckets (
+  id serial PRIMARY KEY,
+  bucket_key text NOT NULL,
+  window_start timestamptz NOT NULL,
+  expires_at timestamptz NOT NULL,
+  hit_count integer NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE api_rate_limit_buckets
+  ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+
+CREATE UNIQUE INDEX IF NOT EXISTS api_rate_limit_bucket_window_uidx
+  ON api_rate_limit_buckets (bucket_key, window_start);
+
+CREATE INDEX IF NOT EXISTS api_rate_limit_expires_idx
+  ON api_rate_limit_buckets (expires_at);

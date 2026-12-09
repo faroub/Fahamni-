@@ -723,6 +723,18 @@ export async function setupIsolatedQaDatabase(options?: { allowConcurrent?: bool
       );
     }
 
+    const adminPool = createPgPool(testDbName, true);
+    try {
+      await adminPool.query('DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;');
+      const appUser = (process.env.SQL_USER || 'postgres').trim();
+      if (appUser && /^[a-zA-Z0-9_]+$/.test(appUser)) {
+        await adminPool.query(`GRANT ALL ON SCHEMA public TO "${appUser}"`).catch(() => undefined);
+        await adminPool.query(`GRANT ALL ON SCHEMA public TO public`).catch(() => undefined);
+      }
+    } finally {
+      await adminPool.end().catch(() => undefined);
+    }
+
     await applySqlMigrations(testDbName);
     await seedDeterministicTaxonomy(testDbName);
   } finally {

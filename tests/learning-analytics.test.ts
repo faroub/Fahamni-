@@ -2,6 +2,7 @@ import 'dotenv/config';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
+import { setupIsolatedQaDatabase } from '../scripts/qa-db-setup.ts';
 import { db } from '../src/db/index.ts';
 import {
   aiConversations,
@@ -193,6 +194,7 @@ async function cleanup() {
 }
 
 async function main() {
+  await setupIsolatedQaDatabase();
   console.log('=== TASK 08: Learning Analytics Audit & Regression Suite ===\n');
 
   try {
@@ -257,6 +259,7 @@ async function main() {
         program: 'BAC',
         year: 2024,
         subjectId: mathSubject.id,
+        verificationStatus: 'VERIFIED',
         publicationStatus: 'PUBLISHED',
       })
       .returning();

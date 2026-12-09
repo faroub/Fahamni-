@@ -268,7 +268,7 @@ export const exams = pgTable(
     ),
     check(
       'exams_valid_verification_status',
-      sql`${table.verificationStatus} IN ('VERIFIED', 'PENDING', 'AI_ASSISTED')`
+      sql`${table.verificationStatus} IN ('VERIFIED', 'PENDING', 'AI_ASSISTED', 'UNVERIFIED')`
     ),
   ]
 );

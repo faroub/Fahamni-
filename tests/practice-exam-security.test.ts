@@ -628,8 +628,9 @@ async function main() {
           arabicTitle: 'موضوع سري',
           program: 'BAC',
           year: 2026,
-          subjectId,
+          subjectId: await getAnySubjectId(),
           durationMinutes: 210,
+          verificationStatus: 'VERIFIED',
           publicationStatus: 'DRAFT',
         })
         .returning();

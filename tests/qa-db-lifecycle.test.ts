@@ -78,29 +78,40 @@ async function main() {
 
   // 4. No cross-suite database reset during parallel invocation
   await runTest('PostgreSQL advisory lock prevents concurrent database resets', async () => {
-    const targetDb = resolveIsolatedTestDbName();
-    const lockPool = createPgPool(targetDb, false);
-
+    const targetDb = 'fahamni_lifecycle_lock_test';
+    const prevEnv = process.env.SQL_DB_NAME;
+    const prevEnvTest = process.env.SQL_DB_NAME_TEST;
     try {
-      // Simulate an active process holding the advisory lock
-      const lockRes = await lockPool.query('SELECT pg_try_advisory_lock($1) as acquired', [
-        QA_DB_SETUP_ADVISORY_LOCK_ID,
-      ]);
-      assert.equal(lockRes.rows[0]?.acquired, true, 'held initial lock for test');
+      process.env.SQL_DB_NAME = targetDb;
+      process.env.SQL_DB_NAME_TEST = targetDb;
+      await setupIsolatedQaDatabase();
 
-      // Attempting concurrent setup should fail closed with a clear concurrency error
-      await assert.rejects(
-        async () => {
-          await setupIsolatedQaDatabase();
-        },
-        (err: Error) =>
-          err.message.includes('Concurrent execution detected') &&
-          err.message.includes('Parallel database resets are prohibited'),
-        'concurrent setup must fail closed'
-      );
+      const lockPool = createPgPool(targetDb, false);
+
+      try {
+        // Simulate an active process holding the advisory lock
+        const lockRes = await lockPool.query('SELECT pg_try_advisory_lock($1) as acquired', [
+          QA_DB_SETUP_ADVISORY_LOCK_ID,
+        ]);
+        assert.equal(lockRes.rows[0]?.acquired, true, 'held initial lock for test');
+
+        // Attempting concurrent setup should fail closed with a clear concurrency error
+        await assert.rejects(
+          async () => {
+            await setupIsolatedQaDatabase();
+          },
+          (err: Error) =>
+            err.message.includes('Concurrent execution detected') &&
+            err.message.includes('Parallel database resets are prohibited'),
+          'concurrent setup must fail closed'
+        );
+      } finally {
+        await lockPool.query('SELECT pg_advisory_unlock($1)', [QA_DB_SETUP_ADVISORY_LOCK_ID]).catch(() => undefined);
+        await lockPool.end().catch(() => undefined);
+      }
     } finally {
-      await lockPool.query('SELECT pg_advisory_unlock($1)', [QA_DB_SETUP_ADVISORY_LOCK_ID]).catch(() => undefined);
-      await lockPool.end().catch(() => undefined);
+      if (prevEnv) process.env.SQL_DB_NAME = prevEnv; else delete process.env.SQL_DB_NAME;
+      if (prevEnvTest) process.env.SQL_DB_NAME_TEST = prevEnvTest; else delete process.env.SQL_DB_NAME_TEST;
     }
   });
 

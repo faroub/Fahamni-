@@ -20,7 +20,9 @@ export const EXPECTED_SCHEMA_TABLES = [
   'documents',
   'ai_conversations',
   'ai_messages',
+  'quizzes',
   'quiz_attempts',
+  'quiz_answers',
   'mock_exam_sessions',
   'mock_exam_grades',
   'student_progress',
@@ -139,6 +141,45 @@ export async function verifyPureMigrationPipeline(targetDbInput?: string): Promi
       );
     }
 
+    // Reflect Drizzle schema and verify ALL columns exist in pure migration output
+    const colsRes = await pool.query<{ table_name: string; column_name: string }>(`
+      SELECT table_name, column_name
+      FROM information_schema.columns
+      WHERE table_schema = 'public';
+    `);
+
+    const tableCols = new Set(colsRes.rows.map((r) => `${r.table_name}.${r.column_name}`));
+    const drizzleSchema = await import('../src/db/schema.ts');
+
+    const missingColumns: string[] = [];
+    let totalDrizzleCols = 0;
+
+    for (const [key, val] of Object.entries(drizzleSchema)) {
+      if (val && typeof val === 'object') {
+        const tableObj = val as any;
+        const tableName = tableObj[Symbol.for('drizzle:Name')] || tableObj._?.name;
+        const columnsObj = tableObj[Symbol.for('drizzle:Columns')] || tableObj._?.columns;
+
+        if (tableName && columnsObj && typeof columnsObj === 'object') {
+          for (const [cKey, cVal] of Object.entries(columnsObj)) {
+            const colName = (cVal as any)?.name;
+            if (colName) {
+              totalDrizzleCols += 1;
+              if (!tableCols.has(`${tableName}.${colName}`)) {
+                missingColumns.push(`${tableName}.${colName}`);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (missingColumns.length > 0) {
+      throw new Error(
+        `Migration verification failed: The following ${missingColumns.length} columns defined in src/db/schema.ts are MISSING from pure migration output: ${missingColumns.join(', ')}`
+      );
+    }
+
     // Verify key indexes and constraints on pure migration output
     const indexRes = await pool.query<{ indexname: string }>(`
       SELECT indexname FROM pg_indexes WHERE schemaname = 'public';
@@ -160,7 +201,7 @@ export async function verifyPureMigrationPipeline(targetDbInput?: string): Promi
     }
 
     console.log(
-      `[verify-migrations] SUCCESS: All ${EXPECTED_SCHEMA_TABLES.length} tables and required indexes verified on pure migration output!`
+      `[verify-migrations] SUCCESS: All ${EXPECTED_SCHEMA_TABLES.length} tables, ${totalDrizzleCols} columns, and required indexes verified on pure migration output!`
     );
 
     return {

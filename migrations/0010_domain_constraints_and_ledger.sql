@@ -19,6 +19,37 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 CREATE INDEX IF NOT EXISTS schema_migrations_applied_at_idx
   ON schema_migrations (applied_at DESC);
 
+CREATE TABLE IF NOT EXISTS wallet_ledger_entries (
+  id serial PRIMARY KEY NOT NULL,
+  profile_uid text NOT NULL REFERENCES profiles(uid) ON DELETE CASCADE,
+  payment_id integer REFERENCES payments(id) ON DELETE RESTRICT,
+  entry_type text NOT NULL,
+  delta_dzd integer NOT NULL,
+  balance_before_dzd integer NOT NULL,
+  balance_after_dzd integer NOT NULL,
+  currency text DEFAULT 'DZD' NOT NULL,
+  reference_code text NOT NULL,
+  idempotency_key text NOT NULL UNIQUE,
+  metadata_json jsonb DEFAULT '{}'::jsonb NOT NULL,
+  created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS payment_webhook_events (
+  id serial PRIMARY KEY NOT NULL,
+  provider text NOT NULL,
+  event_id text NOT NULL,
+  event_type text NOT NULL,
+  payment_id integer REFERENCES payments(id) ON DELETE SET NULL,
+  reference_code text,
+  signature_hash text NOT NULL,
+  payload_sha256 text NOT NULL,
+  processing_status text DEFAULT 'RECEIVED' NOT NULL,
+  error_message text,
+  received_at timestamp with time zone DEFAULT now() NOT NULL,
+  processed_at timestamp with time zone,
+  CONSTRAINT payment_webhook_events_provider_event_unique UNIQUE (provider, event_id)
+);
+
 -- 1. student_profiles.plan_tier domain constraint
 DO $$
 BEGIN
@@ -54,13 +85,8 @@ BEGIN
       CHECK (publication_status IN ('PUBLISHED', 'DRAFT', 'ARCHIVED'));
   END IF;
 
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint WHERE conname = 'exams_valid_verification_status'
-  ) THEN
-    ALTER TABLE exams
-      ADD CONSTRAINT exams_valid_verification_status
-      CHECK (verification_status IN ('VERIFIED', 'PENDING', 'AI_ASSISTED'));
-  END IF;
+ALTER TABLE exams DROP CONSTRAINT IF EXISTS exams_valid_verification_status;
+ALTER TABLE exams ADD CONSTRAINT exams_valid_verification_status CHECK (verification_status IN ('VERIFIED', 'PENDING', 'AI_ASSISTED', 'UNVERIFIED'));
 END $$;
 
 -- 4. subscriptions.plan_tier & subscriptions.billing_cycle domain constraints
