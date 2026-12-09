@@ -206,7 +206,11 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
       </div>
 
       {savedToast && (
-        <div className="mx-6 mt-4 p-3 rounded-xl bg-secondary-container text-on-secondary-container text-xs font-bold flex items-center gap-2">
+        <div
+          role="status"
+          aria-live="polite"
+          className="mx-6 mt-4 p-3 rounded-xl bg-secondary-container text-on-secondary-container text-xs font-bold flex items-center gap-2"
+        >
           <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
           Modifications enregistrées dans votre profil FAHAMNI.
         </div>

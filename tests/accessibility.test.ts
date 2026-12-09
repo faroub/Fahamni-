@@ -79,7 +79,7 @@ async function runAxeScan(
       'color-contrast': { enabled: false },
       'target-size': { enabled: false },
     },
-    ...(options.include ? { include } : {}),
+    ...(options.include ? { include: options.include } : {}),
   });
 
   const violations = results.violations.filter(
@@ -246,7 +246,7 @@ function renderInMain(element: React.ReactElement) {
 /** Minimal `DailyStudyGoalSnapshot` used to render the goal modals. */
 function makeGoalSnapshot(): DailyStudyGoalSnapshot {
   return {
-    goalType: 'STUDY_TIME',
+    goalType: 'TIME',
     dailyGoalMinutes: 90,
     dailyGoalExercises: 3,
     pendingGoalChange: null,
@@ -283,11 +283,9 @@ async function main() {
     render(
       React.createElement(AuthGateView, {
         uiLang: 'fr' as const,
-        onGoogleLogin: () => {},
-        onEmailLogin: () => {},
-        onGuestLogin: () => {},
-        onLanguageChange: () => {},
-        currentLang: 'fr' as const,
+        onSignIn: async () => {},
+        onChangeLang: () => {},
+        authError: null,
       })
     );
     await waitFor(() => {
@@ -415,7 +413,7 @@ async function main() {
     document.body.appendChild(main);
 
     // The skip link must be the first tab stop.
-    skipLink?.focus();
+    (skipLink as HTMLAnchorElement | null)?.focus();
     assert.equal(
       document.activeElement,
       skipLink,
@@ -491,11 +489,9 @@ async function main() {
     render(
       React.createElement(AuthGateView, {
         uiLang: 'fr' as const,
-        onGoogleLogin: () => {},
-        onEmailLogin: () => {},
-        onGuestLogin: () => {},
-        onLanguageChange: () => {},
-        currentLang: 'fr' as const,
+        onSignIn: async () => {},
+        onChangeLang: () => {},
+        authError: null,
       })
     );
 
@@ -677,11 +673,9 @@ async function main() {
     render(
       React.createElement(AuthGateView, {
         uiLang: 'fr' as const,
-        onGoogleLogin: () => {},
-        onEmailLogin: () => {},
-        onGuestLogin: () => {},
-        onLanguageChange: () => {},
-        currentLang: 'fr' as const,
+        onSignIn: async () => {},
+        onChangeLang: () => {},
+        authError: null,
       })
     );
 
@@ -711,11 +705,9 @@ async function main() {
       render(
         React.createElement(AuthGateView, {
           uiLang: lang,
-          onGoogleLogin: () => {},
-          onEmailLogin: () => {},
-          onGuestLogin: () => {},
-          onLanguageChange: () => {},
-          currentLang: lang,
+          onSignIn: async () => {},
+          onChangeLang: () => {},
+          authError: null,
         })
       );
 
@@ -773,11 +765,9 @@ async function main() {
     render(
       React.createElement(AuthGateView, {
         uiLang: 'ar' as const,
-        onGoogleLogin: () => {},
-        onEmailLogin: () => {},
-        onGuestLogin: () => {},
-        onLanguageChange: () => {},
-        currentLang: 'ar' as const,
+        onSignIn: async () => {},
+        onChangeLang: () => {},
+        authError: null,
       })
     );
 

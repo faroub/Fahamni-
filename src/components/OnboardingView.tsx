@@ -246,6 +246,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
 
         {error && (
           <div
+            id="onboarding-error-banner"
             role="alert"
             className="p-3.5 rounded-xl bg-error-container text-on-error-container text-xs font-medium flex items-center gap-2"
           >
@@ -323,6 +324,8 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 <input
                   type="text"
                   value={fullName}
+                  aria-invalid={Boolean(error)}
+                  aria-describedby={error ? 'onboarding-error-banner' : undefined}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="Amine Benali"
                   className="h-11 px-3.5 rounded-xl bg-surface-container-low text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30"
