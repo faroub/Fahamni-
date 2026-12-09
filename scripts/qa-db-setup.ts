@@ -723,7 +723,6 @@ export async function setupIsolatedQaDatabase(options?: { allowConcurrent?: bool
       );
     }
 
-    pushDrizzleSchema(testDbName);
     await applySqlMigrations(testDbName);
     await seedDeterministicTaxonomy(testDbName);
   } finally {

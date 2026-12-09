@@ -70,3 +70,30 @@ FAHAMNI runs safely across multiple Cloud Run / container replicas without requi
 CI runs `bun audit` on every push and pull request. Two upstream/transitive advisories exist in dependencies outside the production request path and are tracked intentionally:
 1. `drizzle-kit` pulls an older `esbuild` version for CLI schema migrations only; production runtime & Vite builds use patched `esbuild@0.25+`.
 2. `firebase` / `firebase-admin` bundle unused Firestore `@grpc/grpc-js` subpackages; FAHAMNI uses Firebase Authentication and Cloud SQL PostgreSQL (no Firestore client/RPC usage). Keep `firebase` and `firebase-admin` on the latest compatible releases.
+
+---
+
+## 6. Database Migrations & Deployment Verification
+
+FAHAMNI uses an explicit, forward-only PostgreSQL migration pipeline (`migrations/*.sql`) tracked in the `schema_migrations` table with SHA-256 integrity checksums.
+
+### Forward Migration Execution
+To apply unapplied SQL migrations on a deployment environment:
+
+```bash
+npm run db:migrate
+```
+
+### Pure Migration Verification
+To verify that SQL migrations alone create the exact expected schema on a clean database without drift or missing tables/indexes:
+
+```bash
+npm run verify:migrations
+```
+
+### Rollback & Repair Guidance for Complex Migrations
+PostgreSQL transactions wrap DDL statements (`CREATE TABLE`, `ALTER TABLE`, `CREATE INDEX`). If a migration fails mid-execution:
+1. The transaction rolls back automatically, leaving the database state at the previous migration version.
+2. Fix the SQL migration file.
+3. If a migration checksum changes after manual hotfix in non-production environments, update the corresponding `schema_migrations` row or execute `npm run db:migrate` with a new incremental version number.
+4. **Destructive Rollbacks**: Column deletions and table drops are prohibited in forward migrations to prevent data loss. Deprecated columns should be marked optional before removal in a subsequent major version.

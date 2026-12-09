@@ -17,13 +17,13 @@ export const wilayaConfigSchema = z
     code: z.string().trim().min(1).max(60),
     name: z.string().trim().min(1).max(120),
     lycee: z.string().trim().min(1).max(120),
-    subtitle: z.string().optional(),
-    difficulty: z.number().optional(),
-    difficultyLabel: z.string().optional(),
-    solvedCount: z.string().optional(),
-    description: z.string().optional(),
-    sessionTag: z.string().optional(),
-    sujetCode: z.string().optional(),
+    subtitle: z.string().optional().default(''),
+    difficulty: z.number().optional().default(4),
+    difficultyLabel: z.string().optional().default('BAM / Bac National'),
+    solvedCount: z.string().optional().default('1.2k'),
+    description: z.string().optional().default('Sujet officiel simulé'),
+    sessionTag: z.string().optional().default('BAC'),
+    sujetCode: z.string().optional().default('BAC_SUJET'),
   })
   .strict();
 
@@ -35,9 +35,9 @@ export const simulationConfigSchema = z
     inputMethod: z.enum(['HANDWRITTEN_OCR', 'DIGITAL_TYPED', 'ocr', 'latex']),
     sujetChoice: z.union([z.literal(1), z.literal(2)]).optional().default(1),
     mode: z.enum(['strict', 'guided']),
-    coeff: z.number().optional(),
-    durationLabel: z.string().optional(),
-    reportLang: z.enum(['ar_fr', 'fr', 'ar']).optional(),
+    coeff: z.number().optional().default(7),
+    durationLabel: z.string().optional().default('03h 30m'),
+    reportLang: z.enum(['ar_fr', 'fr', 'ar']).optional().default('ar_fr'),
   })
   .strict();
 
@@ -168,7 +168,7 @@ export function saveActiveSimConfig(config: SimulationConfig): void {
 }
 
 export function loadActiveSimConfig(): SimulationConfig | null {
-  return syncAuthoritativeStorageItem(STORAGE_KEY_ACTIVE_EXAM, simulationConfigSchema);
+  return syncAuthoritativeStorageItem(STORAGE_KEY_ACTIVE_EXAM, simulationConfigSchema) as SimulationConfig | null;
 }
 
 export function clearActiveSimConfig(): void {

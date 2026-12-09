@@ -12,6 +12,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "db:migrate": "tsx scripts/migrate.ts",
+    "verify:migrations": "tsx scripts/verify-migrations-pure.ts",
     "verify:secrets": "tsx scripts/verify-bundle-secrets.ts",
     "verify:bundle-budget": "tsx scripts/verify-bundle-budget.ts",
     "audit:deps": "tsx scripts/audit-dependencies.ts",
@@ -30,7 +31,7 @@
     "sync:drive": "tsx scripts/sync-google-drive-exams.ts",
     "upload:drive": "tsx scripts/upload-to-google-drive.ts",
     "test:coverage": "tsx scripts/run-qa-suite.ts --suite=all --coverage",
-    "ci": "npm run lint && npm run build && npm run verify:secrets && npm run verify:bundle-budget && npm run audit:deps && npm run test:coverage && npm run test:browser"
+    "ci": "npm run lint && npm run build && npm run verify:migrations && npm run verify:secrets && npm run verify:bundle-budget && npm run audit:deps && npm run test:coverage && npm run test:browser"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",

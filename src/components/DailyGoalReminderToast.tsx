@@ -214,9 +214,6 @@ export const DailyGoalReminderToast: React.FC<DailyGoalReminderToastProps> = ({
       nextWake
     );
   };
-      // Ignore storage quota restrictions
-    }
-  };
 
   const handlePrimaryAction = () => {
     handleDismiss();
