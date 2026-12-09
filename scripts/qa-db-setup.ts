@@ -4,13 +4,10 @@ import path from 'node:path';
 import { Pool } from 'pg';
 import { runDatabaseMigrations } from './migrate.ts';
 
+export const QA_DB_SETUP_ADVISORY_LOCK_ID = 887463201;
+
 /**
  * Slugs of the exams that make up the deterministic archive fixture.
- *
- * The browser suite asserts on archive contents, so the shared `_test`
- * database must contain exactly these exams (plus whatever the currently
- * running tier creates itself) once the setup has run. Every other exam is a
- * leftover from another QA tier and is purged on setup.
  */
 export const DETERMINISTIC_EXAM_SLUGS = [
   'qa-bac-math-suites-2024',
@@ -35,9 +32,9 @@ export function parseSqlHostAndPort(rawHost: string, defaultPort = 5432): { host
 }
 
 export function resolveIsolatedTestDbName(): string {
-  const fromEnv = (process.env.SQL_DB_NAME || '').trim();
   const explicitTest = (process.env.SQL_DB_NAME_TEST || '').trim();
-  const candidate = explicitTest || (fromEnv.endsWith('_test') ? fromEnv : 'fahamni_test');
+  const fromEnv = (process.env.SQL_DB_NAME || '').trim();
+  const candidate = explicitTest || fromEnv || 'fahamni_test';
 
   if (!/^[a-zA-Z0-9_]+$/.test(candidate) || !candidate.endsWith('_test')) {
     throw new Error(
@@ -83,7 +80,7 @@ export interface PostgresPreflightResult {
   message?: string;
 }
 
-export async function checkPostgresPreflight(targetTestDb: string): Promise<PostgresPreflightResult> {
+async function attemptPostgresPreflightOnce(targetTestDb: string): Promise<PostgresPreflightResult> {
   const rawHost = (process.env.SQL_HOST || '127.0.0.1').trim();
   const { host, port } = parseSqlHostAndPort(rawHost);
   const user = (process.env.SQL_USER || 'postgres').trim();
@@ -100,7 +97,6 @@ export async function checkPostgresPreflight(targetTestDb: string): Promise<Post
     };
   }
 
-  // Try direct connection to target test DB or maintenance DB
   const maintenanceDb = (process.env.SQL_MAINTENANCE_DB || 'postgres').trim();
   const testPool = createPgPool(targetTestDb, false);
   try {
@@ -134,7 +130,6 @@ export async function checkPostgresPreflight(targetTestDb: string): Promise<Post
       };
     }
 
-    // Try maintenance DB as fallback check
     const adminPool = createPgPool(maintenanceDb, true);
     try {
       await adminPool.query('SELECT 1');
@@ -180,6 +175,40 @@ export async function checkPostgresPreflight(targetTestDb: string): Promise<Post
   } finally {
     await testPool.end().catch(() => undefined);
   }
+}
+
+export async function checkPostgresPreflight(
+  targetTestDb: string,
+  options?: { retries?: number; delayMs?: number }
+): Promise<PostgresPreflightResult> {
+  const retries = options?.retries ?? 5;
+  const delayMs = options?.delayMs ?? 1000;
+
+  if (!targetTestDb.endsWith('_test')) {
+    return attemptPostgresPreflightOnce(targetTestDb);
+  }
+
+  let attempt = 0;
+  let lastResult: PostgresPreflightResult = {
+    ok: false,
+    host: '127.0.0.1',
+    port: 5432,
+    user: 'postgres',
+    database: targetTestDb,
+  };
+
+  while (attempt < retries) {
+    attempt += 1;
+    lastResult = await attemptPostgresPreflightOnce(targetTestDb);
+    if (lastResult.ok || lastResult.errorType === 'NON_TEST_DB') {
+      return lastResult;
+    }
+    if (attempt < retries) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+
+  return lastResult;
 }
 
 export function formatPreflightFailureMessage(preflight: PostgresPreflightResult): string {
@@ -256,7 +285,6 @@ async function ensureIsolatedDatabaseExists(testDbName: string): Promise<void> {
   const maintenanceDb = (process.env.SQL_MAINTENANCE_DB || 'postgres').trim();
   const appUser = (process.env.SQL_USER || '').trim();
 
-  // First try connecting directly to target test DB (e.g. CI container pre-creates POSTGRES_DB=fahamni_test)
   const directPool = createPgPool(testDbName, false);
   let targetExists = false;
   try {
@@ -284,7 +312,6 @@ async function ensureIsolatedDatabaseExists(testDbName: string): Promise<void> {
     }
   }
 
-  // Ensure appUser has schema/table privileges if an admin user differs from appUser
   const adminUser = (process.env.SQL_ADMIN_USER || appUser).trim();
   if (appUser && /^[a-zA-Z0-9_]+$/.test(appUser) && adminUser !== appUser) {
     const grantPool = createPgPool(testDbName, true);
@@ -334,7 +361,6 @@ async function seedDeterministicTaxonomy(testDbName: string): Promise<void> {
   try {
     await pool.query('BEGIN');
 
-    // Clean leftover synthetic QA profiles/test artifacts so every run starts deterministically
     await pool.query(`
       DELETE FROM wallet_ledger_entries
       WHERE profile_uid IN (
@@ -348,12 +374,6 @@ async function seedDeterministicTaxonomy(testDbName: string): Promise<void> {
     `);
     await pool.query(`DELETE FROM api_rate_limit_buckets;`);
 
-    // Other QA tiers (API routes, document storage, DB atomicity) publish
-    // synthetic exams and never clean them up. The archive sorts by year desc
-    // and then by id desc, so a leftover 2025/2026 paper always ranks ahead of
-    // the seeded fixtures and makes archive assertions non-deterministic.
-    // Drop every exam that is not part of the deterministic seed set (the
-    // dependent rows cascade or null out, see the schema's FK actions).
     await pool.query(
       `DELETE FROM favorites
        WHERE item_type = 'EXAM'
@@ -368,7 +388,6 @@ async function seedDeterministicTaxonomy(testDbName: string): Promise<void> {
       [[...DETERMINISTIC_EXAM_SLUGS]]
     );
 
-    // 1. Education levels
     const levelSeeds = [
       { code: 'BEM', name: 'Middle School (BEM)', arabic: 'التعليم المتوسط — البيام', sort: 1 },
       { code: 'BAC', name: 'Secondary (BAC)', arabic: 'التعليم الثانوي — البكالوريا', sort: 2 },
@@ -389,7 +408,6 @@ async function seedDeterministicTaxonomy(testDbName: string): Promise<void> {
       levelIdByCode.set(row.code, row.id);
     }
 
-    // 2. Academic years
     const yearSeeds = [
       { level: 'BEM', code: '4AM', label: '4ème Année Moyenne', sort: 1 },
       { level: 'BAC', code: '3AS', label: '3ème Année Secondaire', sort: 2 },
@@ -406,7 +424,6 @@ async function seedDeterministicTaxonomy(testDbName: string): Promise<void> {
       );
     }
 
-    // 3. Branches
     const branchSeeds = [
       {
         level: 'BAC',
@@ -450,7 +467,6 @@ async function seedDeterministicTaxonomy(testDbName: string): Promise<void> {
       branchIdByCode.set(row.code, row.id);
     }
 
-    // 4. Subjects
     const subjectSeeds = [
       {
         code: 'MATH',
@@ -499,7 +515,6 @@ async function seedDeterministicTaxonomy(testDbName: string): Promise<void> {
       subjectIdByCode.set(row.code, row.id);
     }
 
-    // 5. Universities
     await pool.query(
       `INSERT INTO universities (code, name, arabic_name, wilaya, city)
        VALUES ($1, $2, $3, $4, $5)
@@ -513,7 +528,6 @@ async function seedDeterministicTaxonomy(testDbName: string): Promise<void> {
       ]
     );
 
-    // 6. Baseline published course + lesson for learning & practice regression suites
     const mathId = subjectIdByCode.get('MATH') ?? null;
     const bacId = levelIdByCode.get('BAC') ?? null;
     const mathBranchId = branchIdByCode.get('BAC_MATH') ?? null;
@@ -558,9 +572,6 @@ async function seedDeterministicTaxonomy(testDbName: string): Promise<void> {
       }
     }
 
-    // 7. Deterministic published exam archive + official solutions.
-    // The browser E2E suite filters the archive, opens a paper and streams its
-    // PDF, so at least two branches and two programs must be represented.
     const bemId = levelIdByCode.get('BEM') ?? null;
     const bacMathBranchId = branchIdByCode.get('BAC_MATH') ?? null;
     const bacSeBranchId = branchIdByCode.get('BAC_SE') ?? null;
@@ -689,7 +700,7 @@ async function seedDeterministicTaxonomy(testDbName: string): Promise<void> {
   }
 }
 
-export async function setupIsolatedQaDatabase(): Promise<string> {
+export async function setupIsolatedQaDatabase(options?: { allowConcurrent?: boolean }): Promise<string> {
   const testDbName = resolveIsolatedTestDbName();
   const preflight = await checkPostgresPreflight(testDbName);
   if (!preflight.ok) {
@@ -698,9 +709,30 @@ export async function setupIsolatedQaDatabase(): Promise<string> {
   }
 
   await ensureIsolatedDatabaseExists(testDbName);
-  pushDrizzleSchema(testDbName);
-  await applySqlMigrations(testDbName);
-  await seedDeterministicTaxonomy(testDbName);
+
+  const lockPool = createPgPool(testDbName, false);
+  let lockAcquired = false;
+  try {
+    const lockRes = await lockPool.query('SELECT pg_try_advisory_lock($1) as acquired', [
+      QA_DB_SETUP_ADVISORY_LOCK_ID,
+    ]);
+    lockAcquired = Boolean(lockRes.rows[0]?.acquired);
+    if (!lockAcquired && !options?.allowConcurrent) {
+      throw new Error(
+        `Concurrent execution detected: another test process is currently operating on database "${testDbName}". Parallel database resets are prohibited to prevent data corruption.`
+      );
+    }
+
+    pushDrizzleSchema(testDbName);
+    await applySqlMigrations(testDbName);
+    await seedDeterministicTaxonomy(testDbName);
+  } finally {
+    if (lockAcquired) {
+      await lockPool.query('SELECT pg_advisory_unlock($1)', [QA_DB_SETUP_ADVISORY_LOCK_ID]).catch(() => undefined);
+    }
+    await lockPool.end().catch(() => undefined);
+  }
+
   return testDbName;
 }
 

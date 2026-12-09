@@ -17,7 +17,7 @@
     "audit:deps": "tsx scripts/audit-dependencies.ts",
     "audit:deps:raw": "bun audit",
     "test": "tsx scripts/run-qa-suite.ts",
-    "test:db:start": "docker compose -f docker-compose.test.yml up -d || docker-compose -f docker-compose.test.yml up -d",
+    "test:db:start": "(docker compose -f docker-compose.test.yml up -d || docker-compose -f docker-compose.test.yml up -d) && tsx scripts/wait-for-postgres.ts",
     "test:db:stop": "docker compose -f docker-compose.test.yml down || docker-compose -f docker-compose.test.yml down",
     "test:unit": "tsx scripts/run-qa-suite.ts --suite=unit",
     "test:api": "tsx scripts/run-qa-suite.ts --suite=api",
