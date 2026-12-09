@@ -32,9 +32,13 @@ import { EXAM_ARCHIVE_PAPERS } from '../data/curriculumData';
 import { TutorStructuredResponse } from '../types';
 import { MathText } from '../components/MathText';
 import { PdfCanvasViewer } from '../components/PdfCanvasViewer';
+import { z } from 'zod';
 import { apiFetch, parseApiJson } from '../lib/api';
+import { getParsedStorageItem, setParsedStorageItem } from '../lib/browserStorage';
 import { createIdempotencyKey, triggerBlobDownload } from '../lib/i18n';
 import { notifyStudyProgressUpdated } from '../lib/studyProgressEvents';
+
+const examNoteSchema = z.string().max(5000);
 
 interface ExamSolutionRecord {
   id: number;
@@ -197,12 +201,8 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
     }
     setAiFollowUp(null);
     setAiError(null);
-    try {
-      const saved = window.localStorage.getItem(`fahamni_exam_note_${paperId}`);
-      setStickyNote(saved !== null ? saved : defaultStickyNote);
-    } catch {
-      setStickyNote(defaultStickyNote);
-    }
+    const saved = getParsedStorageItem('localStorage', `fahamni_exam_note_${paperId}`, examNoteSchema);
+    setStickyNote(saved !== null ? saved : defaultStickyNote);
   }, [paperId, allQuestions]);
 
   useEffect(() => {
@@ -215,12 +215,9 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
   }, [uploadModalOpen]);
 
   const handleUpdateStickyNote = (value: string) => {
-    setStickyNote(value);
-    try {
-      window.localStorage.setItem(`fahamni_exam_note_${paperId}`, value);
-    } catch {
-      // Non-blocking storage fallback
-    }
+    const trimmedValue = value.slice(0, 5000);
+    setStickyNote(trimmedValue);
+    setParsedStorageItem('localStorage', `fahamni_exam_note_${paperId}`, examNoteSchema, trimmedValue);
   };
 
   const selectedEntry = useMemo(

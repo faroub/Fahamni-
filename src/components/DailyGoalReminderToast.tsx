@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { z } from 'zod';
 import { Clock, Play, Target, X } from 'lucide-react';
 import type { DailyStudyGoalSnapshot } from './DailyStudyGoalBar';
+import { getParsedStorageItem, setParsedStorageItem } from '../lib/browserStorage';
 
 export type GoalPaceUrgency = 'none' | 'afternoon' | 'evening' | 'final-hours';
 
@@ -142,6 +144,9 @@ interface DailyGoalReminderToastProps {
   onStartExercisePractice: () => void;
 }
 
+const toastDismissedSchema = z.string().max(20);
+const toastSnoozedSchema = z.number().min(0);
+
 export const DailyGoalReminderToast: React.FC<DailyGoalReminderToastProps> = ({
   snapshot,
   studentKey,
@@ -151,31 +156,20 @@ export const DailyGoalReminderToast: React.FC<DailyGoalReminderToastProps> = ({
 }) => {
   const [now, setNow] = useState<Date>(() => new Date());
   const [settled, setSettled] = useState(false);
-  const [dismissedDate, setDismissedDate] = useState<string | null>(() => {
-    try {
-      return window.sessionStorage.getItem(`fahamni_goal_toast_dismissed_${studentKey}`);
-    } catch {
-      return null;
-    }
-  });
-  const [snoozedUntil, setSnoozedUntil] = useState<number>(() => {
-    try {
-      const raw = window.sessionStorage.getItem(`fahamni_goal_toast_snoozed_${studentKey}`);
-      return raw ? Number(raw) : 0;
-    } catch {
-      return 0;
-    }
-  });
+  const [dismissedDate, setDismissedDate] = useState<string | null>(() =>
+    getParsedStorageItem('sessionStorage', `fahamni_goal_toast_dismissed_${studentKey}`, toastDismissedSchema)
+  );
+  const [snoozedUntil, setSnoozedUntil] = useState<number>(() =>
+    getParsedStorageItem('sessionStorage', `fahamni_goal_toast_snoozed_${studentKey}`, toastSnoozedSchema) ?? 0
+  );
 
   useEffect(() => {
-    try {
-      setDismissedDate(window.sessionStorage.getItem(`fahamni_goal_toast_dismissed_${studentKey}`));
-      const raw = window.sessionStorage.getItem(`fahamni_goal_toast_snoozed_${studentKey}`);
-      setSnoozedUntil(raw ? Number(raw) : 0);
-    } catch {
-      setDismissedDate(null);
-      setSnoozedUntil(0);
-    }
+    setDismissedDate(
+      getParsedStorageItem('sessionStorage', `fahamni_goal_toast_dismissed_${studentKey}`, toastDismissedSchema)
+    );
+    setSnoozedUntil(
+      getParsedStorageItem('sessionStorage', `fahamni_goal_toast_snoozed_${studentKey}`, toastSnoozedSchema) ?? 0
+    );
   }, [studentKey]);
 
   useEffect(() => {
@@ -202,22 +196,24 @@ export const DailyGoalReminderToast: React.FC<DailyGoalReminderToastProps> = ({
 
   const handleDismiss = () => {
     setDismissedDate(todayKey);
-    try {
-      window.sessionStorage.setItem(`fahamni_goal_toast_dismissed_${studentKey}`, todayKey);
-    } catch {
-      // Ignore storage quota restrictions
-    }
+    setParsedStorageItem(
+      'sessionStorage',
+      `fahamni_goal_toast_dismissed_${studentKey}`,
+      toastDismissedSchema,
+      todayKey
+    );
   };
 
   const handleSnooze = () => {
     const nextWake = Date.now() + 30 * 60 * 1000;
     setSnoozedUntil(nextWake);
-    try {
-      window.sessionStorage.setItem(
-        `fahamni_goal_toast_snoozed_${studentKey}`,
-        String(nextWake)
-      );
-    } catch {
+    setParsedStorageItem(
+      'sessionStorage',
+      `fahamni_goal_toast_snoozed_${studentKey}`,
+      toastSnoozedSchema,
+      nextWake
+    );
+  };
       // Ignore storage quota restrictions
     }
   };

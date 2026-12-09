@@ -151,53 +151,28 @@ export function useCurrentRoute(): RouteMatch {
   return route;
 }
 
+import {
+  clearAuthoritativeStorageItem,
+  getParsedStorageItem,
+  safeRemoveRawStorageItem,
+  saveAuthoritativeStorageItem,
+  setParsedStorageItem,
+  syncAuthoritativeStorageItem,
+} from './browserStorage';
+
 /**
  * Validates and persists active exam simulation session configuration so it survives browser refresh.
  */
 export function saveActiveSimConfig(config: SimulationConfig): void {
-  if (typeof window === 'undefined') return;
-  try {
-    const validated = simulationConfigSchema.parse(config);
-    const serialized = JSON.stringify(validated);
-    window.sessionStorage.setItem(STORAGE_KEY_ACTIVE_EXAM, serialized);
-    window.localStorage.setItem(STORAGE_KEY_ACTIVE_EXAM, serialized);
-  } catch {
-    // Non-blocking storage fallback
-  }
+  saveAuthoritativeStorageItem(STORAGE_KEY_ACTIVE_EXAM, simulationConfigSchema, config);
 }
 
 export function loadActiveSimConfig(): SimulationConfig | null {
-  if (typeof window === 'undefined') return null;
-
-  const rawSession = window.sessionStorage.getItem(STORAGE_KEY_ACTIVE_EXAM);
-  const rawLocal = window.localStorage.getItem(STORAGE_KEY_ACTIVE_EXAM);
-  const raw = rawSession || rawLocal;
-
-  if (!raw) return null;
-
-  try {
-    const parsed = JSON.parse(raw);
-    const result = simulationConfigSchema.safeParse(parsed);
-    if (result.success) {
-      return result.data as SimulationConfig;
-    }
-  } catch {
-    // Malformed JSON fallback
-  }
-
-  // Clear invalid or stale state consistently from both sessionStorage and localStorage
-  clearActiveSimConfig();
-  return null;
+  return syncAuthoritativeStorageItem(STORAGE_KEY_ACTIVE_EXAM, simulationConfigSchema);
 }
 
 export function clearActiveSimConfig(): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.sessionStorage.removeItem(STORAGE_KEY_ACTIVE_EXAM);
-    window.localStorage.removeItem(STORAGE_KEY_ACTIVE_EXAM);
-  } catch {
-    // Non-blocking storage cleanup
-  }
+  clearAuthoritativeStorageItem(STORAGE_KEY_ACTIVE_EXAM);
 }
 
 export const pendingTutorRequestSchema = z
@@ -215,40 +190,13 @@ export const pendingTutorRequestSchema = z
  * Persists pending AI tutor prompts across client navigations and page refreshes.
  */
 export function savePendingTutorRequest(request: PendingTutorRequest): void {
-  if (typeof window === 'undefined') return;
-  try {
-    const validated = pendingTutorRequestSchema.parse(request);
-    window.sessionStorage.setItem(STORAGE_KEY_PENDING_TUTOR, JSON.stringify(validated));
-  } catch {
-    // Non-blocking storage fallback
-  }
+  setParsedStorageItem('sessionStorage', STORAGE_KEY_PENDING_TUTOR, pendingTutorRequestSchema, request);
 }
 
 export function loadPendingTutorRequest(): PendingTutorRequest | null {
-  if (typeof window === 'undefined') return null;
-
-  const raw = window.sessionStorage.getItem(STORAGE_KEY_PENDING_TUTOR);
-  if (!raw) return null;
-
-  try {
-    const parsed = JSON.parse(raw);
-    const result = pendingTutorRequestSchema.safeParse(parsed);
-    if (result.success) {
-      return result.data;
-    }
-  } catch {
-    // Fallthrough to clear stale storage
-  }
-
-  clearPendingTutorRequest();
-  return null;
+  return getParsedStorageItem('sessionStorage', STORAGE_KEY_PENDING_TUTOR, pendingTutorRequestSchema);
 }
 
 export function clearPendingTutorRequest(): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.sessionStorage.removeItem(STORAGE_KEY_PENDING_TUTOR);
-  } catch {
-    // Non-blocking storage cleanup
-  }
+  safeRemoveRawStorageItem('sessionStorage', STORAGE_KEY_PENDING_TUTOR);
 }

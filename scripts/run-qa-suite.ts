@@ -36,6 +36,7 @@ const ALL_SUITES: SuiteEntry[] = [
   { suite: 'frontend', file: 'tests/frontend-audit-verification.test.ts' },
   { suite: 'frontend', file: 'tests/frontend-components.test.ts' },
   { suite: 'frontend', file: 'tests/frontend-routing.test.ts' },
+  { suite: 'frontend', file: 'tests/browser-storage.test.ts' },
 ];
 
 interface FileReport {

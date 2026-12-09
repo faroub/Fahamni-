@@ -1,7 +1,9 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
+import { z } from 'zod';
 import { AlertCircle, RefreshCw, RotateCcw, LayoutDashboard } from 'lucide-react';
 import { UiLang } from '../types';
 import { navigateToPage } from '../lib/router';
+import { getParsedStorageItem, safeRemoveRawStorageItem, setParsedStorageItem } from '../lib/browserStorage';
 
 export function isChunkLoadError(error: unknown): boolean {
   if (!error) return false;
@@ -76,15 +78,12 @@ export class ViewErrorBoundary extends Component<
 
     // Auto-reload ONCE on dynamic module chunk load failure
     if (chunkError && typeof window !== 'undefined') {
-      try {
-        const hasAttemptedReload = window.sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY);
-        if (!hasAttemptedReload) {
-          window.sessionStorage.setItem(CHUNK_RELOAD_STORAGE_KEY, '1');
-          window.location.reload();
-          return;
-        }
-      } catch {
-        // Non-blocking storage fallback
+      const chunkSchema = z.string().max(10);
+      const hasAttemptedReload = getParsedStorageItem('sessionStorage', CHUNK_RELOAD_STORAGE_KEY, chunkSchema);
+      if (!hasAttemptedReload) {
+        setParsedStorageItem('sessionStorage', CHUNK_RELOAD_STORAGE_KEY, chunkSchema, '1');
+        window.location.reload();
+        return;
       }
     }
 
@@ -107,21 +106,13 @@ export class ViewErrorBoundary extends Component<
   componentDidMount(): void {
     // Clear chunk reload flag upon successful render
     if (typeof window !== 'undefined' && !this.state.hasError) {
-      try {
-        window.sessionStorage.removeItem(CHUNK_RELOAD_STORAGE_KEY);
-      } catch {
-        // Non-blocking storage cleanup
-      }
+      safeRemoveRawStorageItem('sessionStorage', CHUNK_RELOAD_STORAGE_KEY);
     }
   }
 
   handleRetry = (): void => {
     if (typeof window !== 'undefined') {
-      try {
-        window.sessionStorage.removeItem(CHUNK_RELOAD_STORAGE_KEY);
-      } catch {
-        // Non-blocking storage cleanup
-      }
+      safeRemoveRawStorageItem('sessionStorage', CHUNK_RELOAD_STORAGE_KEY);
     }
     this.setState({ hasError: false, isChunkError: false, errorName: '' });
     this.props.onReset?.();

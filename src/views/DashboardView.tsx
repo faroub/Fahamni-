@@ -27,7 +27,9 @@ import {
   Zap,
   Brain,
 } from 'lucide-react';
+import { z } from 'zod';
 import { PageId, StudentProfile, UiLang } from '../types';
+import { getParsedStorageItem, setParsedStorageItem } from '../lib/browserStorage';
 import { MathText } from '../components/MathText';
 import {
   getStreakMilestoneState,
@@ -330,17 +332,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   };
   const nextMilestone = data?.upcomingExams[0] ?? null;
 
+  const streakMilestoneSchema = z.number().int().min(0);
+
   useEffect(() => {
     if (loading || !data || !reachedMilestone) return;
     const storageKey = `fahamni_celebrated_streak_milestone_${profile.email}`;
-    try {
-      const lastCelebrated = Number(window.localStorage.getItem(storageKey) || '0');
-      if (reachedMilestone.days > lastCelebrated) {
-        window.localStorage.setItem(storageKey, String(reachedMilestone.days));
-        setCelebratingMilestone(reachedMilestone);
-        setCelebrationKey((prev) => prev + 1);
-      }
-    } catch {
+    const lastCelebrated = getParsedStorageItem('localStorage', storageKey, streakMilestoneSchema) ?? 0;
+    if (reachedMilestone.days > lastCelebrated) {
+      setParsedStorageItem('localStorage', storageKey, streakMilestoneSchema, reachedMilestone.days);
       setCelebratingMilestone(reachedMilestone);
       setCelebrationKey((prev) => prev + 1);
     }
