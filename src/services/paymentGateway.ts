@@ -1,5 +1,28 @@
 import crypto from 'crypto';
 import { z } from 'zod';
+import { logger } from '../lib/logger.ts';
+
+export type PaymentGatewayErrorCode =
+  | 'PAYMENT_GATEWAY_TIMEOUT'
+  | 'PAYMENT_GATEWAY_UNAVAILABLE'
+  | 'PAYMENT_GATEWAY_INVALID_RESPONSE'
+  | 'PAYMENT_CONFIGURATION_ERROR';
+
+export class PaymentGatewayError extends Error {
+  statusCode: number;
+  code: PaymentGatewayErrorCode;
+
+  constructor(
+    message: string,
+    statusCode = 503,
+    code: PaymentGatewayErrorCode = 'PAYMENT_GATEWAY_UNAVAILABLE'
+  ) {
+    super(message);
+    this.name = 'PaymentGatewayError';
+    this.statusCode = statusCode;
+    this.code = code;
+  }
+}
 
 export type ExternalProviderName =
   | 'CHARGILY_PAY'
@@ -449,12 +472,13 @@ export async function createExternalCheckoutSession(
   const { status, endpoint } = validated;
 
   if (!validated.valid) {
+    logger.error('payment_gateway_config_error', { errors: validated.errors });
     return {
       configured: false,
       externalProvider: 'UNCONFIGURED_GATEWAY',
       checkoutId: null,
       checkoutUrl: null,
-      error: `Payment gateway configuration is invalid: ${validated.errors.join('; ')}.`,
+      error: 'La configuration de la passerelle de paiement DZD est invalide.',
     };
   }
 
@@ -478,12 +502,13 @@ export async function createExternalCheckoutSession(
   // Defense-in-depth URL-parsed endpoint isolation check
   const endpointCheck = validateChargilyApiEndpoint(endpoint, status.mode);
   if (!endpointCheck.ok || !endpointCheck.url) {
+    logger.error('payment_gateway_endpoint_error', { endpoint, reason: endpointCheck.reason });
     return {
       configured: false,
       externalProvider: 'UNCONFIGURED_GATEWAY',
       checkoutId: null,
       checkoutUrl: null,
-      error: endpointCheck.reason ?? 'Refused to call untrusted or mismatched checkout endpoint.',
+      error: 'La configuration de la passerelle de paiement DZD est invalide.',
     };
   }
 
@@ -491,12 +516,13 @@ export async function createExternalCheckoutSession(
   try {
     chargilyMethod = mapPaymentMethodToChargily(input.paymentMethod);
   } catch (err) {
+    logger.error('payment_gateway_method_error', { paymentMethod: input.paymentMethod, error: err });
     return {
       configured: true,
       externalProvider: 'CHARGILY_PAY',
       checkoutId: null,
       checkoutUrl: null,
-      error: err instanceof Error ? err.message : 'Unsupported payment method.',
+      error: 'Mode de paiement non pris en charge.',
     };
   }
 
@@ -539,27 +565,55 @@ export async function createExternalCheckoutSession(
     });
 
     if (!response.ok) {
-      return {
-        configured: true,
-        externalProvider: 'CHARGILY_PAY',
-        checkoutId: null,
-        checkoutUrl: null,
-        error: `External payment gateway returned HTTP ${response.status}. Payment remains pending.`,
-      };
-    }
-
-    const body = (await response.json()) as { id?: string; checkout_url?: string };
-    const checkoutId = typeof body.id === 'string' && body.id.trim() ? body.id.trim() : null;
-
-    if (body.checkout_url !== undefined && body.checkout_url !== null) {
-      const urlCheck = validateChargilyCheckoutUrl(body.checkout_url, status.mode);
-      if (!urlCheck.ok || !urlCheck.url) {
+      logger.error('payment_gateway_http_error', {
+        status: response.status,
+        endpoint: endpointCheck.url,
+        referenceCode: input.referenceCode,
+      });
+      if (response.status === 401 || response.status === 403) {
         return {
           configured: true,
           externalProvider: 'CHARGILY_PAY',
           checkoutId: null,
           checkoutUrl: null,
-          error: urlCheck.reason ?? 'Payment gateway returned an invalid checkout URL.',
+          error: 'La configuration de la passerelle de paiement DZD est invalide.',
+        };
+      }
+      return {
+        configured: true,
+        externalProvider: 'CHARGILY_PAY',
+        checkoutId: null,
+        checkoutUrl: null,
+        error: 'Le service de paiement DZD est temporairement indisponible. Le paiement reste en attente.',
+      };
+    }
+
+    let body: { id?: string; checkout_url?: string };
+    try {
+      body = (await response.json()) as { id?: string; checkout_url?: string };
+    } catch (parseErr) {
+      logger.error('payment_gateway_json_error', { error: parseErr, referenceCode: input.referenceCode });
+      return {
+        configured: true,
+        externalProvider: 'CHARGILY_PAY',
+        checkoutId: null,
+        checkoutUrl: null,
+        error: 'Réponse invalide de la passerelle de paiement DZD.',
+      };
+    }
+
+    const checkoutId = typeof body.id === 'string' && body.id.trim() ? body.id.trim() : null;
+
+    if (body.checkout_url !== undefined && body.checkout_url !== null) {
+      const urlCheck = validateChargilyCheckoutUrl(body.checkout_url, status.mode);
+      if (!urlCheck.ok || !urlCheck.url) {
+        logger.error('payment_gateway_url_validation_error', { reason: urlCheck.reason, referenceCode: input.referenceCode });
+        return {
+          configured: true,
+          externalProvider: 'CHARGILY_PAY',
+          checkoutId: null,
+          checkoutUrl: null,
+          error: 'Réponse invalide de la passerelle de paiement DZD.',
         };
       }
       return {
@@ -577,22 +631,24 @@ export async function createExternalCheckoutSession(
       checkoutUrl: null,
     };
   } catch (err) {
+    const safeErr = err instanceof Error ? err : new Error(String(err));
+    logger.error('payment_gateway_exception', { error: safeErr, referenceCode: input.referenceCode });
+
     const isAbortOrTimeout =
       abortController.signal.aborted ||
-      (err instanceof Error &&
-        (err.name === 'AbortError' ||
-          err.name === 'TimeoutError' ||
-          err.message.includes('EXTERNAL_CHECKOUT_TIMEOUT')));
+      safeErr.name === 'AbortError' ||
+      safeErr.name === 'TimeoutError' ||
+      safeErr.message.includes('EXTERNAL_CHECKOUT_TIMEOUT') ||
+      safeErr.message.includes('ETIMEDOUT');
+
     return {
       configured: true,
       externalProvider: 'CHARGILY_PAY',
       checkoutId: null,
       checkoutUrl: null,
       error: isAbortOrTimeout
-        ? `External payment gateway timed out after ${timeoutMs}ms. Payment remains pending.`
-        : err instanceof Error
-          ? err.message
-          : 'Unable to reach external payment gateway.',
+        ? 'Le service de paiement a expiré. Veuillez réessayer.'
+        : 'Le service de paiement DZD est temporairement indisponible. Le paiement reste en attente.',
     };
   } finally {
     clearTimeout(timeoutTimer);

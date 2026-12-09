@@ -829,9 +829,9 @@ async function main() {
       assert.equal(hungCheckoutRes.configured, true);
       assert.equal(hungCheckoutRes.checkoutId, null);
       assert.equal(hungCheckoutRes.checkoutUrl, null);
-      assert.ok(
-        hungCheckoutRes.error?.includes('timed out after 120ms'),
-        `Expected timeout error message, got: ${hungCheckoutRes.error}`
+      assert.equal(
+        hungCheckoutRes.error,
+        'Le service de paiement a expiré. Veuillez réessayer.'
       );
 
       const chargilySecret = process.env.CHARGILY_WEBHOOK_SECRET!;
@@ -1106,7 +1106,7 @@ async function main() {
         }
       );
       assert.equal(prodUrlInTestRes.checkoutUrl, null);
-      assert.ok(prodUrlInTestRes.error?.includes('non-test checkout URL'));
+      assert.equal(prodUrlInTestRes.error, 'Réponse invalide de la passerelle de paiement DZD.');
 
       // Valid test checkout succeeds strictly against /test/ endpoint
       fetchCalls = 0;
@@ -1243,7 +1243,7 @@ async function main() {
       assert.equal(fetchCalls, 0, 'Drifted invalid mode must NEVER call fetch or default to live');
       assert.equal(driftInvalidRes.configured, false);
       assert.equal(driftInvalidRes.checkoutUrl, null);
-      assert.ok(driftInvalidRes.error?.includes('CHARGILY_MODE'));
+      assert.equal(driftInvalidRes.error, 'La configuration de la passerelle de paiement DZD est invalide.');
 
       // Step 3: Mutated by deleting CHARGILY_MODE entirely
       delete process.env.CHARGILY_MODE;
@@ -1857,7 +1857,7 @@ async function main() {
       );
       assert.equal(unexpectedFetchCalls, 0);
       assert.equal(baridimobGatewayRes.checkoutUrl, null);
-      assert.ok(baridimobGatewayRes.error?.includes('Unsupported payment method'));
+      assert.equal(baridimobGatewayRes.error, 'Mode de paiement non pris en charge.');
 
       // 12e. Strict URL-parser environment isolation
       // Valid URLs accepted in matching mode
@@ -1965,7 +1965,7 @@ async function main() {
       );
       assert.equal(liveGotTestUrl.checkoutUrl, null);
       assert.equal(liveGotTestUrl.checkoutId, null);
-      assert.ok(liveGotTestUrl.error?.includes('Live mode rejected a test checkout URL'));
+      assert.equal(liveGotTestUrl.error, 'Réponse invalide de la passerelle de paiement DZD.');
 
       return 'Explicit EDAHABIA/CIB mapping verified, BARIDIMOB rejected before DB insert, and URL parser enforced strict test/live host/port/credential/path isolation';
     });

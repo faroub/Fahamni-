@@ -19,6 +19,7 @@ interface SuiteEntry {
 const ALL_SUITES: SuiteEntry[] = [
   { suite: 'unit', file: 'tests/auth-rbac-security.test.ts' },
   { suite: 'unit', file: 'tests/financial-security.test.ts' },
+  { suite: 'unit', file: 'tests/payment-security.test.ts' },
   { suite: 'unit', file: 'tests/ai-endpoint-security.test.ts' },
   { suite: 'unit', file: 'tests/ai-quota.test.ts' },
   { suite: 'unit', file: 'tests/db-atomicity.test.ts' },
