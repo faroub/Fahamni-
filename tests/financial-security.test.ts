@@ -2140,6 +2140,139 @@ async function main() {
       return 'Validated Number.isSafeInteger, integer bounds, overflow prevention, DB CHECK constraints, negative balance protection & DZD currency invariants';
     });
 
+    // ------------------------------------------------------------------
+    // 14. Webhook Integrity, Raw-Body Byte Tamper Detection, Unknown Event Types & Post-Insertion Rollback
+    // ------------------------------------------------------------------
+    await runTest('14. Webhook raw-body byte tamper, unknown event types & post-insertion transaction rollback', async () => {
+      const uid = await createEphemeralStudent(1000);
+      createdUids.push(uid);
+
+      const chargilySecret = `chg-raw-${crypto.randomBytes(8).toString('hex')}`;
+      process.env.CHARGILY_MODE = 'test';
+      process.env.CHARGILY_API_KEY = `test_sk_raw_${crypto.randomBytes(8).toString('hex')}`;
+      process.env.CHARGILY_WEBHOOK_SECRET = chargilySecret;
+
+      // 14a. 1-byte raw-body tamper breaks signature verification (401)
+      const validPayloadStr = JSON.stringify({
+        id: `evt-raw-${crypto.randomUUID()}`,
+        type: 'checkout.paid',
+        data: {
+          id: `chk-raw-${crypto.randomUUID()}`,
+          amount: 1000,
+          currency: 'dzd',
+          status: 'paid',
+          metadata: { referenceCode: 'FAH-REF-RAW', customerUid: uid },
+        },
+      });
+      const validSig = computeChargilyWebhookSignature(validPayloadStr, chargilySecret);
+
+      // Tamper 1 character in body without changing signature
+      const tamperedBodyStr = validPayloadStr.replace('1000', '2000');
+      const tamperedRes = verifyAndParsePaymentWebhook({
+        rawBody: Buffer.from(tamperedBodyStr),
+        headers: { signature: validSig },
+      });
+      assert.equal(tamperedRes.ok, false);
+      if (!tamperedRes.ok) {
+        assert.equal(tamperedRes.statusCode, 401);
+        assert.equal(tamperedRes.code, 'INVALID_WEBHOOK_SIGNATURE');
+      }
+
+      // 14b. Unknown event type (e.g. 'checkout.refunded') fails schema validation (400)
+      const unknownTypePayload = JSON.stringify({
+        id: `evt-unk-${crypto.randomUUID()}`,
+        type: 'checkout.refunded',
+        data: {
+          id: `chk-unk-${crypto.randomUUID()}`,
+          amount: 1000,
+          currency: 'dzd',
+          status: 'refunded',
+          metadata: { referenceCode: 'FAH-REF-UNK', customerUid: uid },
+        },
+      });
+      const unknownTypeSig = computeChargilyWebhookSignature(unknownTypePayload, chargilySecret);
+      const unknownTypeRes = verifyAndParsePaymentWebhook({
+        rawBody: Buffer.from(unknownTypePayload),
+        headers: { signature: unknownTypeSig },
+      });
+      assert.equal(unknownTypeRes.ok, false);
+      if (!unknownTypeRes.ok) {
+        assert.equal(unknownTypeRes.statusCode, 400);
+        assert.equal(unknownTypeRes.code, 'INVALID_CHARGILY_PAYLOAD');
+      }
+
+      // 14c. Post-event-insertion transaction rollback removes webhook record from DB 100%
+      const rbChkId = `chk_rb_${crypto.randomUUID().slice(0, 8)}`;
+      const prevFetch14 = globalThis.fetch;
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            id: rbChkId,
+            checkout_url: `https://pay.chargily.net/test/checkouts/${rbChkId}`,
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } }
+        )) as typeof fetch;
+
+      let topUp: Awaited<ReturnType<typeof initiateWalletTopUp>>;
+      try {
+        topUp = await initiateWalletTopUp({
+          uid,
+          amountDzd: 1000,
+          paymentMethod: 'EDAHABIA',
+        });
+      } finally {
+        globalThis.fetch = prevFetch14;
+      }
+      const refCode = topUp.payment.referenceCode;
+
+      const rollbackEventId = `evt-rollback-${crypto.randomUUID()}`;
+      const rollbackPayload = JSON.stringify({
+        id: rollbackEventId,
+        type: 'checkout.paid',
+        data: {
+          id: topUp.payment.providerCheckoutId || `chk-rb-${crypto.randomUUID()}`,
+          amount: 1000,
+          currency: 'dzd',
+          status: 'paid',
+          metadata: { referenceCode: refCode, customerUid: uid },
+        },
+      });
+      const rollbackSig = computeChargilyWebhookSignature(rollbackPayload, chargilySecret);
+      const verifiedRollback = verifyAndParsePaymentWebhook({
+        rawBody: Buffer.from(rollbackPayload),
+        headers: { signature: rollbackSig },
+      });
+      assert.equal(verifiedRollback.ok, true);
+      if (!verifiedRollback.ok) throw new Error('Expected valid Chargily sig');
+
+      // Force a transaction failure inside beforeCommitHook AFTER webhook event insertion
+      await assert.rejects(
+        async () => {
+          await settleVerifiedPaymentEvent(verifiedRollback.event, {
+            beforeCommitHook: async () => {
+              throw new Error('SIMULATED_FAILURE_AFTER_WEBHOOK_INSERT');
+            },
+          });
+        },
+        (err: Error) => err.message.includes('SIMULATED_FAILURE_AFTER_WEBHOOK_INSERT')
+      );
+
+      // Verify that paymentWebhookEvents table has NO record of rollbackEventId
+      const webhookRows = await db
+        .select()
+        .from(paymentWebhookEvents)
+        .where(eq(paymentWebhookEvents.eventId, rollbackEventId));
+      assert.equal(webhookRows.length, 0, 'Rolled back webhook event must leave 0 rows in paymentWebhookEvents');
+
+      // Verify payment status remains PENDING and wallet balance remains 1000
+      const [payAfterRb] = await db.select().from(payments).where(eq(payments.referenceCode, refCode));
+      assert.equal(payAfterRb.status, 'PENDING');
+      const [profAfterRb] = await db.select().from(studentProfiles).where(eq(studentProfiles.profileUid, uid));
+      assert.equal(profAfterRb.creditsDzd, 1000);
+
+      return 'Verified raw-body byte tamper detection, unknown event type schema rejection & 100% post-insertion transaction rollback';
+    });
+
     console.log(`\nALL ${results.length} FINANCIAL SECURITY TESTS PASSED.`);
   } finally {
     if (origPaymentSecret === undefined) delete process.env.PAYMENT_WEBHOOK_SECRET;
