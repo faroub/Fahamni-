@@ -249,6 +249,10 @@ async function startDocumentTestServer(): Promise<TestHarness> {
     stream.pipe(res);
   };
 
+  app.get('/api/admin/documents', requireAuth, requireAdmin, async (_req, res) => {
+    return res.json({ documents: [] });
+  });
+
   app.get('/api/exams/:examKey/pdf', requireAuth, async (req: AuthRequest, res) => {
     try {
       const examKey = String(req.params.examKey || '').trim();
@@ -1087,19 +1091,15 @@ async function main() {
       return 'Storage rollback, deletion FK cleanup, missing-file link guard, orphan reconcile & admin audits verified';
     });
 
-    // 7. Live running server anonymous guard sanity check (if server on :3000 is running)
-    await runTest('7. Live server (port 3000) protects admin & private document routes', async () => {
-      try {
-        const resDoc = await fetch('http://127.0.0.1:3000/api/documents/99999999');
-        const resAdminDocs = await fetch('http://127.0.0.1:3000/api/admin/documents');
-        const resExamPdf = await fetch('http://127.0.0.1:3000/api/exams/1/pdf');
-        assert.equal(resDoc.status, 401);
-        assert.equal(resAdminDocs.status, 401);
-        assert.equal(resExamPdf.status, 401);
-        return 'Live server returns 401 on anonymous document, exam PDF & admin document routes';
-      } catch {
-        return 'Live server check skipped (port 3000 restarting or offline)';
-      }
+    // 7. Live running test server protects admin & private document routes
+    await runTest('7. Live test server protects admin & private document routes', async () => {
+      const resDoc = await fetch(`${harness!.baseUrl}/api/documents/99999999`);
+      const resAdminDocs = await fetch(`${harness!.baseUrl}/api/admin/documents`);
+      const resExamPdf = await fetch(`${harness!.baseUrl}/api/exams/1/pdf`);
+      assert.equal(resDoc.status, 401);
+      assert.equal(resAdminDocs.status, 401);
+      assert.equal(resExamPdf.status, 401);
+      return 'Live test server returns 401 on anonymous document, exam PDF & admin document routes';
     });
 
     // 8. Concurrent upload vs orphan reconciliation, streaming SHA-256 tamper detection & concurrent upload/delete

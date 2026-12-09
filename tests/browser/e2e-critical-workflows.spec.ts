@@ -81,7 +81,7 @@ async function bootstrapStudent(page: Page, request: APIRequestContext): Promise
 }
 
 /** Signs in through the Google popup flow and completes the onboarding wizard. */
-async function signInAndOnboard(page: Page): Promise<void> {
+async function signInAndOnboard(page: Page, isMobile = false): Promise<void> {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
 
   // The sign-in gate ships in Arabic; switch to English before signing in.
@@ -114,6 +114,9 @@ async function signInAndOnboard(page: Page): Promise<void> {
   // workspace shell has replaced the wizard. Waiting for it here keeps every
   // later navigation and reload from racing the `PUT /api/me/onboarding` write.
   await expect(appSidebar(page)).toBeAttached();
+  if (isMobile) {
+    await openMobileNavigation(page, true);
+  }
   await expect(
     appSidebar(page).getByRole('button', { name: 'Dashboard', exact: true })
   ).toHaveAttribute('aria-current', 'page');
@@ -181,20 +184,21 @@ test.describe('FAHAMNI critical browser workflows', () => {
   test('signs in with Google, completes onboarding and lands on the dashboard', async ({
     page,
     request,
+    isMobile,
   }) => {
     await bootstrapStudent(page, request);
 
-    await signInAndOnboard(page);
+    await signInAndOnboard(page, isMobile);
 
     // The workspace shell is mounted and the dashboard route is active.
     await expect(appSidebar(page)).toBeAttached();
-    await expect(
-      appSidebar(page).getByRole('button', { name: 'Dashboard', exact: true })
-    ).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
     // The signed-in state survives a full page reload.
     await page.reload({ waitUntil: 'domcontentloaded' });
+    if (isMobile) {
+      await openMobileNavigation(page, true);
+    }
     await expect(
       appSidebar(page).getByRole('button', { name: 'Dashboard', exact: true })
     ).toHaveAttribute('aria-current', 'page');
@@ -206,7 +210,7 @@ test.describe('FAHAMNI critical browser workflows', () => {
     isMobile,
   }) => {
     await bootstrapStudent(page, request);
-    await signInAndOnboard(page);
+    await signInAndOnboard(page, isMobile);
 
     // The onboarding wizard lands on `/`; the router maps it to the dashboard
     // without rewriting the URL, so the dashboard is visited explicitly to
@@ -222,6 +226,7 @@ test.describe('FAHAMNI critical browser workflows', () => {
 
     await page.goBack();
     await expect(page).toHaveURL(/\/dashboard$/);
+    await openMobileNavigation(page, isMobile);
     await expect(
       appSidebar(page).getByRole('button', { name: 'Dashboard', exact: true })
     ).toHaveAttribute('aria-current', 'page');
@@ -237,7 +242,7 @@ test.describe('FAHAMNI critical browser workflows', () => {
     isMobile,
   }) => {
     await bootstrapStudent(page, request);
-    await signInAndOnboard(page);
+    await signInAndOnboard(page, isMobile);
 
     await navigateViaSidebar(page, isMobile, 'Exam Archive');
     await expect(page.getByPlaceholder(/Search by title/)).toBeVisible();
@@ -306,7 +311,7 @@ test.describe('FAHAMNI critical browser workflows', () => {
     isMobile,
   }) => {
     await bootstrapStudent(page, request);
-    await signInAndOnboard(page);
+    await signInAndOnboard(page, isMobile);
 
     await navigateViaSidebar(page, isMobile, 'Exam Archive');
     await expect(page.getByPlaceholder(/Search by title/)).toBeVisible();
@@ -341,7 +346,7 @@ test.describe('FAHAMNI critical browser workflows', () => {
     isMobile,
   }) => {
     await bootstrapStudent(page, request);
-    await signInAndOnboard(page);
+    await signInAndOnboard(page, isMobile);
 
     // The sidebar entry carries a "24/7 AI" badge, so its accessible name is
     // "AI Tutor 24/7 AI".
@@ -372,7 +377,7 @@ test.describe('FAHAMNI critical browser workflows', () => {
     isMobile,
   }) => {
     await bootstrapStudent(page, request);
-    await signInAndOnboard(page);
+    await signInAndOnboard(page, isMobile);
 
     await navigateViaSidebar(page, isMobile, 'Practice Center');
     await expect(page).toHaveURL(/\/practice$/);
@@ -406,7 +411,7 @@ test.describe('FAHAMNI critical browser workflows', () => {
     isMobile,
   }) => {
     await bootstrapStudent(page, request);
-    await signInAndOnboard(page);
+    await signInAndOnboard(page, isMobile);
 
     await openMobileNavigation(page, isMobile);
     await appSidebar(page).getByRole('button', { name: 'Upgrade Plan' }).click();
@@ -426,7 +431,7 @@ test.describe('FAHAMNI critical browser workflows', () => {
 
   test('saves the student profile', async ({ page, request, isMobile }) => {
     await bootstrapStudent(page, request);
-    await signInAndOnboard(page);
+    await signInAndOnboard(page, isMobile);
 
     await navigateViaSidebar(page, isMobile, 'Profile Settings');
     await expect(page).toHaveURL(/\/profile$/);
@@ -440,12 +445,13 @@ test.describe('FAHAMNI critical browser workflows', () => {
 
   test('rejects the admin route for a student account', async ({ page, request, isMobile }) => {
     await bootstrapStudent(page, request);
-    await signInAndOnboard(page);
+    await signInAndOnboard(page, isMobile);
 
     await page.goto('/admin', { waitUntil: 'domcontentloaded' });
 
     // A non-admin account is redirected away from the admin console.
     await expect(page).not.toHaveURL(/\/admin/);
+    await openMobileNavigation(page, isMobile);
     await expect(
       appSidebar(page).getByRole('button', { name: 'Dashboard', exact: true })
     ).toHaveAttribute('aria-current', 'page');
@@ -453,7 +459,7 @@ test.describe('FAHAMNI critical browser workflows', () => {
 
   test('logs out and returns to the sign-in gate', async ({ page, request, isMobile }) => {
     await bootstrapStudent(page, request);
-    await signInAndOnboard(page);
+    await signInAndOnboard(page, isMobile);
 
     await openMobileNavigation(page, isMobile);
     await appSidebar(page).getByRole('button', { name: 'Sign Out' }).click();
@@ -468,5 +474,33 @@ test.describe('FAHAMNI critical browser workflows', () => {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: 'EN', exact: true }).click();
     await expect(page.getByRole('button', { name: /Continue with Google/ })).toBeVisible();
+  });
+
+  test('operates mobile navigation drawer and closes with Escape', async ({ page, request, isMobile }) => {
+    if (!isMobile) return;
+    await bootstrapStudent(page, request);
+    await signInAndOnboard(page, isMobile);
+
+    await openMobileNavigation(page, true);
+    await page.keyboard.press('Escape');
+
+    const sidebar = appSidebar(page);
+    await expect.poll(async () => {
+      const box = await sidebar.boundingBox();
+      return box !== null && box.x < 0;
+    }, { timeout: 5_000 }).toBe(true);
+  });
+
+  test('activates skip link and moves focus to main content', async ({ page, request, isMobile }) => {
+    await bootstrapStudent(page, request);
+    await signInAndOnboard(page, isMobile);
+
+    const skipLink = page.getByRole('link', { name: /Skip to main content/ });
+    await skipLink.focus();
+    await expect(skipLink).toBeFocused();
+
+    await page.keyboard.press('Enter');
+    const mainContent = page.locator('#main-content');
+    await expect(mainContent).toBeFocused();
   });
 });

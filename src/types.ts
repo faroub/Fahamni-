@@ -220,6 +220,7 @@ export interface SimulationConfig {
   durationLabel: string;
   durationSeconds: number;
   mode: 'strict' | 'guided';
-  inputMethod: 'ocr' | 'latex';
+  inputMethod: 'ocr' | 'latex' | 'HANDWRITTEN_OCR' | 'DIGITAL_TYPED';
+  sujetChoice?: 1 | 2;
   reportLang: 'ar_fr' | 'fr' | 'ar';
 }

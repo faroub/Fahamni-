@@ -21,11 +21,21 @@ async function runTest(name: string, fn: () => Promise<void> | void) {
 function validSimConfig(overrides: Partial<SimulationConfig> = {}): SimulationConfig {
   return {
     subject: 'Mathématiques (BAC 3AS)',
+    coeff: 7,
+    durationLabel: '03h 30m',
     durationSeconds: 12600,
+    reportLang: 'ar_fr',
     wilaya: {
       code: '16',
       name: '16 — Alger',
       lycee: 'Lycée Frantz Fanon',
+      subtitle: 'Centre Alger',
+      difficulty: 4,
+      difficultyLabel: 'BAM / Bac National',
+      solvedCount: '1.2k',
+      description: 'Sujet officiel Baccalauréat 2024',
+      sessionTag: 'BAC 2024',
+      sujetCode: 'BAC_2024_MATH',
     },
     inputMethod: 'HANDWRITTEN_OCR',
     sujetChoice: 1,
