@@ -1,6 +1,9 @@
 # FAHAMNI — Independent Final Security, Reliability & Release Audit
 
-**Audit Date:** 2026-12-03  
+> [!NOTE]
+> **Historical Audit Evidence (2026-12-03)**: This audit documents historical security and release verification results. For live QA test suite metrics and active verification results, see [`docs/TESTING.md`](file:///home/faroub/Documents/Projects/Fahamni-/docs/TESTING.md) and [`coverage/qa-report.json`](file:///home/faroub/Documents/Projects/Fahamni-/coverage/qa-report.json).
+
+**Historical Date:** 2026-12-03  
 **Repository:** `faroub/Fahamni-` (`main`)  
 **Scope:** Full-stack backend, PostgreSQL schema/migrations (`0004`–`0011`), KaTeX rendering security, cross-replica SSE (`LISTEN`/`NOTIFY`), document storage & crash recovery, AI execution & quota controls, financial/payment gateway, distributed scheduler, frontend bundle security, dependency audit policy, and CI/CD release safety  
 **Final Verdict:** **CONDITIONAL GO** (Zero open P0, P1, P2, or code-level P3 defects; production release is conditioned strictly on the external deployment & runtime prerequisites in Section 10)

@@ -1,6 +1,9 @@
-# FAHAMNI — Final Application & Infrastructure Security Report (PROMPT 9)
+# FAHAMNI — Final Application & Infrastructure Security Report
 
-**Date:** 2026-11-30  
+> [!NOTE]
+> **Historical Audit Evidence (Prompt 9 — 2026-11-30)**: This report documents historical security posture findings. For active QA and security test results, see [`docs/TESTING.md`](file:///home/faroub/Documents/Projects/Fahamni-/docs/TESTING.md) and [`coverage/qa-report.json`](file:///home/faroub/Documents/Projects/Fahamni-/coverage/qa-report.json).
+
+**Historical Date:** 2026-11-30  
 **Repository:** `faroub/Fahamni-`  
 **Security Posture Verdict:** **PRODUCTION-READY** (`0 P0`, `0 P1`, `0 P2`, `0 P3` unresolved findings)
 

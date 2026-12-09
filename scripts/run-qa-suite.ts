@@ -215,13 +215,27 @@ async function main() {
       );
     }
 
+    let commitSha = 'HEAD';
+    try {
+      commitSha = execFileSync('git', ['rev-parse', 'HEAD'], {
+        cwd: process.cwd(),
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim();
+    } catch {
+      // Fallback if git is uninitialized or absent
+    }
+
     const reportDir = path.resolve(process.cwd(), 'coverage');
     fs.mkdirSync(reportDir, { recursive: true });
+    const nowIso = new Date().toISOString();
     fs.writeFileSync(
       path.join(reportDir, 'qa-report.json'),
       JSON.stringify(
         {
-          generatedAt: new Date().toISOString(),
+          lastVerifiedAt: nowIso,
+          commitSha,
+          generatedAt: nowIso,
           suite,
           database: targetTestDb,
           filesTotal: reports.length,

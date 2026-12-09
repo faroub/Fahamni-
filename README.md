@@ -57,15 +57,16 @@ npm run test:db:start
 #### 2. Run Test Suites
 
 ```bash
-# Run complete 14-file QA suite
+# Run complete 15-file QA suite (145 live measured checks)
 npm test
 
 # Run individual test tiers
-npm run test:frontend   # In-memory React & JSDOM tests (no PostgreSQL required)
-npm run test:unit       # Domain security & repository unit tests
-npm run test:api        # Express API integration tests
-npm run test:e2e        # End-to-end critical workflow tests
-npm run test:coverage   # Full QA suite with c8 V8 coverage reports
+npm run test:frontend   # In-memory React & JSDOM tests (3 files / 28 checks, no PostgreSQL required)
+npm run test:unit       # Domain security & repository unit tests (10 files / 95 checks)
+npm run test:api        # Express API integration tests (1 file / 10 checks)
+npm run test:e2e        # End-to-end critical workflow tests (1 file / 12 checks)
+npm run test:browser    # Playwright Chromium browser E2E workflows (real Chromium instance)
+npm run test:coverage   # Full QA suite with c8 V8 coverage reports (84.47% statements)
 ```
 
 #### 3. Stop PostgreSQL Test Container
