@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import {
+  checkPostgresPreflight,
   ensureQaEnvironmentDefaults,
   initializeQaEnvironmentAndPreflight,
+  resolveIsolatedTestDbName,
   setupIsolatedQaDatabase,
 } from '../scripts/qa-db-setup.ts';
 
@@ -51,6 +53,7 @@ interface TestResult {
 }
 
 const results: TestResult[] = [];
+const trackedUids = new Set<string>();
 
 async function runTest(name: string, fn: () => Promise<string>) {
   try {
@@ -68,6 +71,8 @@ async function runTest(name: string, fn: () => Promise<string>) {
 async function createEphemeralStudent(initialCreditsDzd: number) {
   const uid = `fin-test-${crypto.randomUUID()}`;
   const email = `${uid}@fahamni.test`;
+
+  trackedUids.add(uid);
 
   await db.insert(profiles).values({
     uid,
@@ -123,7 +128,6 @@ async function cleanupEphemeralStudents(uids: string[]) {
 async function main() {
   await initializeQaEnvironmentAndPreflight();
   await setupIsolatedQaDatabase();
-  const createdUids: string[] = [];
   const origPaymentSecret = process.env.PAYMENT_WEBHOOK_SECRET;
   const origChargilySecret = process.env.CHARGILY_WEBHOOK_SECRET;
   const origChargilyKey = process.env.CHARGILY_API_KEY;
@@ -142,7 +146,6 @@ async function main() {
     // ------------------------------------------------------------------
     await runTest('1. Unverified external subscription & wallet top-up stay PENDING', async () => {
       const uid = await createEphemeralStudent(1000);
-      createdUids.push(uid);
 
       const subRes = await requestSubscriptionPlanChange({
         uid,
@@ -206,7 +209,6 @@ async function main() {
     // ------------------------------------------------------------------
     await runTest('2. FREE_TIER attempting to activate PREMIUM / STUDENT_PRO is rejected', async () => {
       const uid = await createEphemeralStudent(0);
-      createdUids.push(uid);
 
       await assert.rejects(
         () =>
@@ -260,7 +262,6 @@ async function main() {
     // ------------------------------------------------------------------
     await runTest('3. Forged webhook signatures, stale timestamps, and tampered settlement fields rejected', async () => {
       const uid = await createEphemeralStudent(500);
-      createdUids.push(uid);
 
       const testSecret = `test-webhook-secret-${crypto.randomBytes(16).toString('hex')}`;
       process.env.PAYMENT_WEBHOOK_SECRET = testSecret;
@@ -421,7 +422,6 @@ async function main() {
     // ------------------------------------------------------------------
     await runTest('4. Replayed webhook events and duplicate deliveries never double-credit', async () => {
       const uid = await createEphemeralStudent(1000);
-      createdUids.push(uid);
 
       const chargilySecret = `chargily-test-secret-${crypto.randomBytes(16).toString('hex')}`;
       delete process.env.PAYMENT_WEBHOOK_SECRET;
@@ -539,7 +539,6 @@ async function main() {
     // ------------------------------------------------------------------
     await runTest('5. Duplicate wallet top-ups enforce idempotency and detect key conflicts', async () => {
       const uid = await createEphemeralStudent(1000);
-      createdUids.push(uid);
 
       delete process.env.CHARGILY_MODE;
       delete process.env.CHARGILY_API_KEY;
@@ -592,7 +591,6 @@ async function main() {
     // ------------------------------------------------------------------
     await runTest('6. Concurrent wallet spending prevents double-spend and negative balance', async () => {
       const uid = await createEphemeralStudent(2000); // Enough for ONLY ONE 1500 DZD Student Pro
-      createdUids.push(uid);
 
       const concurrentAttempts = Array.from({ length: 5 }, (_, i) =>
         requestSubscriptionPlanChange({
@@ -644,7 +642,6 @@ async function main() {
     await runTest('7. Concurrent subscription changes maintain single ACTIVE subscription & exact ledger math', async () => {
       const initialBalance = 5000;
       const uid = await createEphemeralStudent(initialBalance);
-      createdUids.push(uid);
 
       const concurrentOps = [
         requestSubscriptionPlanChange({
@@ -721,7 +718,6 @@ async function main() {
     // ------------------------------------------------------------------
     await runTest('8. Database failure mid-settlement rolls back completely and allows clean retry', async () => {
       const uid = await createEphemeralStudent(1000);
-      createdUids.push(uid);
 
       const secret = `rollback-secret-${crypto.randomBytes(16).toString('hex')}`;
       process.env.PAYMENT_WEBHOOK_SECRET = secret;
@@ -811,7 +807,6 @@ async function main() {
     // ------------------------------------------------------------------
     await runTest('9. Outbound checkout timeout, conflicting duplicate webhook eventId & stale pending payment expiration', async () => {
       const uid = await createEphemeralStudent(1000);
-      createdUids.push(uid);
 
       // 9a. Outbound Chargily checkout timeout aborts hung fetch within bounded timeout
       process.env.CHARGILY_MODE = 'test';
@@ -1004,7 +999,6 @@ async function main() {
     // ------------------------------------------------------------------
     await runTest('10. Payment provider configuration validation fails closed across all modes & runtime drift', async () => {
       const uid = await createEphemeralStudent(500);
-      createdUids.push(uid);
 
       const baseEnv: NodeJS.ProcessEnv = {
         NODE_ENV: 'production',
@@ -1291,7 +1285,6 @@ async function main() {
     // ------------------------------------------------------------------
     await runTest('11. Webhook settlement enforces strict provider binding & required checkout ID without state mutation', async () => {
       const uid = await createEphemeralStudent(1000);
-      createdUids.push(uid);
 
       const chargilySecret = `chg-bind-secret-${crypto.randomBytes(12).toString('hex')}`;
       const genericSecret = `gen-bind-secret-${crypto.randomBytes(12).toString('hex')}`;
@@ -1733,7 +1726,6 @@ async function main() {
     // ------------------------------------------------------------------
     await runTest('12. Explicit payment-method mapping rejects BARIDIMOB and URL parser enforces test/live isolation', async () => {
       const uid = await createEphemeralStudent(500);
-      createdUids.push(uid);
 
       // 12a. Explicit payment method mapping (EDAHABIA -> edahabia, CIB -> cib; BARIDIMOB & unknown throw)
       assert.equal(mapPaymentMethodToChargily('EDAHABIA'), 'edahabia');
@@ -1987,7 +1979,6 @@ async function main() {
     // ------------------------------------------------------------------
     await runTest('13. Numeric safety, integer bounds, overflow prevention & currency invariants', async () => {
       const uid = await createEphemeralStudent(1000);
-      createdUids.push(uid);
 
       // 13a. validateDzdAmount unit checks
       assert.throws(
@@ -2043,7 +2034,6 @@ async function main() {
 
       // 13c. Wallet overflow prevention on settlement when balance + topup > 2,147,483,647 DZD
       const overflowUid = await createEphemeralStudent(2_147_483_000);
-      createdUids.push(overflowUid);
 
       const [overflowPay] = await db
         .insert(payments)
@@ -2145,7 +2135,6 @@ async function main() {
     // ------------------------------------------------------------------
     await runTest('14. Webhook raw-body byte tamper, unknown event types & post-insertion transaction rollback', async () => {
       const uid = await createEphemeralStudent(1000);
-      createdUids.push(uid);
 
       const chargilySecret = `chg-raw-${crypto.randomBytes(8).toString('hex')}`;
       process.env.CHARGILY_MODE = 'test';
@@ -2273,6 +2262,36 @@ async function main() {
       return 'Verified raw-body byte tamper detection, unknown event type schema rejection & 100% post-insertion transaction rollback';
     });
 
+    // ------------------------------------------------------------------
+    // 15. Refusal to run against non-test databases
+    // ------------------------------------------------------------------
+    await runTest('15. Refusal to run against non-test databases', async () => {
+      const origDbName = process.env.SQL_DB_NAME;
+      const origDbTestName = process.env.SQL_DB_NAME_TEST;
+
+      try {
+        delete process.env.SQL_DB_NAME_TEST;
+        process.env.SQL_DB_NAME = 'fahamni_production';
+
+        const preflight = await checkPostgresPreflight('fahamni_production');
+        assert.equal(preflight.ok, false);
+        assert.equal(preflight.errorType, 'NON_TEST_DB');
+
+        assert.throws(
+          () => resolveIsolatedTestDbName(),
+          (err: Error) =>
+            err.message.includes('Refusing QA DB setup') &&
+            err.message.includes('must be alphanumeric/underscore and end with "_test"'),
+          'resolveIsolatedTestDbName must throw when database does not end with _test'
+        );
+      } finally {
+        if (origDbName !== undefined) process.env.SQL_DB_NAME = origDbName; else delete process.env.SQL_DB_NAME;
+        if (origDbTestName !== undefined) process.env.SQL_DB_NAME_TEST = origDbTestName; else delete process.env.SQL_DB_NAME_TEST;
+      }
+
+      return 'Non-test database names strictly refused before establishing database query pools or inserting records';
+    });
+
     console.log(`\nALL ${results.length} FINANCIAL SECURITY TESTS PASSED.`);
   } finally {
     if (origPaymentSecret === undefined) delete process.env.PAYMENT_WEBHOOK_SECRET;
@@ -2290,7 +2309,16 @@ async function main() {
     if (origAppUrl === undefined) delete process.env.APP_URL;
     else process.env.APP_URL = origAppUrl;
 
-    await cleanupEphemeralStudents(createdUids);
+    const allUids = Array.from(trackedUids);
+    await cleanupEphemeralStudents(allUids);
+
+    if (allUids.length > 0) {
+      const remainingProfiles = await db
+        .select({ uid: profiles.uid })
+        .from(profiles)
+        .where(inArray(profiles.uid, allUids));
+      assert.equal(remainingProfiles.length, 0, 'All ephemeral test profiles and dependent rows must be cleaned up 100%');
+    }
   }
 }
 
