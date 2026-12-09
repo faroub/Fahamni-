@@ -8,9 +8,15 @@ import {
 } from '../db/index.ts';
 
 function normalizeHeaderOrigin(rawOrigin: string): string | null {
+  const trimmed = rawOrigin.trim();
+  if (!trimmed) return null;
   try {
-    const parsed = new URL(rawOrigin);
+    const parsed = new URL(trimmed);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    // Reject origins containing embedded credentials (e.g. http://user:pass@evil.com)
+    if (parsed.username || parsed.password) {
       return null;
     }
     return parsed.origin;
@@ -31,12 +37,14 @@ export function isOriginAllowed(
     return true;
   }
 
-  // Allow exact same-origin requests matching the active request Host + protocol
-  const forwardedProtoRaw = req.headers['x-forwarded-proto'];
+  // Allow exact same-origin requests matching active Host + protocol (honoring TRUST_PROXY_HOPS)
   const proto =
-    typeof forwardedProtoRaw === 'string' && forwardedProtoRaw.trim()
-      ? forwardedProtoRaw.split(',')[0].trim().toLowerCase()
+    config.trustProxyHops > 0 &&
+    typeof req.headers['x-forwarded-proto'] === 'string' &&
+    req.headers['x-forwarded-proto'].trim()
+      ? req.headers['x-forwarded-proto'].split(',')[0].trim().toLowerCase()
       : req.protocol || 'http';
+
   const hostHeader = req.get('host');
   if (hostHeader) {
     const sameHostOrigin = normalizeHeaderOrigin(`${proto}://${hostHeader}`);

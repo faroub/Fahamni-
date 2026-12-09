@@ -22,6 +22,7 @@ import {
   createGlobalErrorHandler,
   createInFlightRequestTracker,
   createSecurityHeadersMiddleware,
+  isOriginAllowed,
   registerHealthAndReadinessRoutes,
   registerUnmatchedApiAndProductionStaticRoutes,
 } from '../src/middleware/httpSecurity.ts';
@@ -1435,6 +1436,139 @@ async function main() {
           assert.equal(domainJson.error, 'Email address is already in use.');
           assert.equal(domainJson.code, 'USER_EXISTS');
           assert.equal(domainJson.correlationId, 'corr-secret-test-333');
+        } finally {
+          await closeHttpServer(server);
+        }
+      }
+    );
+
+    await runTest(
+      '16. CORS, Host, X-Forwarded-Proto, X-Forwarded-Host & TRUST_PROXY_HOPS security audit',
+      async () => {
+        const prodEnv = {
+          ...makeValidProdEnv(fakeDistIndex),
+          APP_URL: 'https://fahamni.example.dz',
+          CORS_ALLOWED_ORIGINS: 'https://partner.fahamni.dz',
+          TRUST_PROXY_HOPS: '1',
+        };
+        const prodConfig = validateStartupEnvironment(prodEnv, {
+          requireDistIndex: true,
+          distIndexPath: fakeDistIndex,
+        });
+
+        // 13. APP_URL origin automatically matches CORS allowed origins
+        assert(prodConfig.allowedCorsOrigins.includes('https://fahamni.example.dz'));
+        assert(prodConfig.allowedCorsOrigins.includes('https://partner.fahamni.dz'));
+
+        // 12. TRUST_PROXY_HOPS bounds check: rejects >10 or negative
+        assert.throws(
+          () => validateStartupEnvironment({ ...prodEnv, TRUST_PROXY_HOPS: '99' }),
+          /TRUST_PROXY_HOPS must be an integer between 0 and 10/
+        );
+        assert.throws(
+          () => validateStartupEnvironment({ ...prodEnv, TRUST_PROXY_HOPS: '-1' }),
+          /TRUST_PROXY_HOPS must be an integer between 0 and 10/
+        );
+
+        // 5. Production rejects localhost origins
+        assert.equal(
+          isOriginAllowed('http://localhost:3000', { headers: {}, get: () => '' } as any, prodConfig),
+          false
+        );
+        assert.equal(
+          isOriginAllowed('http://127.0.0.1:5173', { headers: {}, get: () => '' } as any, prodConfig),
+          false
+        );
+
+        // 6. Non-production (dev/test) accepts localhost origins
+        const devConfig = validateStartupEnvironment({ ...prodEnv, NODE_ENV: 'development' });
+        assert.equal(
+          isOriginAllowed('http://localhost:3000', { headers: {}, get: () => '' } as any, devConfig),
+          true
+        );
+
+        // 8. Malicious origin with embedded credentials rejected
+        assert.equal(
+          isOriginAllowed('http://user:pass@fahamni.example.dz', { headers: {}, get: () => '' } as any, prodConfig),
+          false
+        );
+
+        // 9. Malformed origin rejected
+        assert.equal(
+          isOriginAllowed('not-a-valid-url', { headers: {}, get: () => '' } as any, prodConfig),
+          false
+        );
+        assert.equal(
+          isOriginAllowed('javascript:alert(1)', { headers: {}, get: () => '' } as any, prodConfig),
+          false
+        );
+
+        // 14. Fake X-Forwarded-Proto / Host spoofing when trust proxy is 0 is ignored
+        const noTrustProxyConfig = validateStartupEnvironment({ ...prodEnv, TRUST_PROXY_HOPS: '0' });
+        const fakeReq: any = {
+          headers: { 'x-forwarded-proto': 'https' },
+          protocol: 'http',
+          get: (h: string) => (h.toLowerCase() === 'host' ? 'fake-host.com' : undefined),
+        };
+        // When trustProxyHops === 0, req.protocol ('http') is used rather than untrusted X-Forwarded-Proto
+        assert.equal(
+          isOriginAllowed('https://fake-host.com', fakeReq, noTrustProxyConfig),
+          false,
+          'When TRUST_PROXY_HOPS=0, untrusted X-Forwarded-Proto must NOT create a fake same-origin match'
+        );
+
+        // Server setup for HTTP preflight and CORS middleware tests
+        const app = express();
+        app.set('trust proxy', prodConfig.trustProxyHops);
+        app.use(createCorsOriginMiddleware(prodConfig));
+        app.get('/api/test-cors', (_req, res) => res.json({ ok: true }));
+
+        const { server, baseUrl } = await listenEphemeral(app);
+        try {
+          // 1. Arbitrary cross-origin in production rejected with 403 CORS_ORIGIN_FORBIDDEN
+          const arbitraryRes = await fetch(`${baseUrl}/api/test-cors`, {
+            headers: { Origin: 'https://evil-hacker.com' },
+          });
+          assert.equal(arbitraryRes.status, 403);
+          assert.equal(arbitraryRes.headers.get('access-control-allow-origin'), null);
+          const arbJson = (await arbitraryRes.json()) as { code: string };
+          assert.equal(arbJson.code, 'CORS_ORIGIN_FORBIDDEN');
+
+          // 2. Missing Origin header allowed for server-to-server HTTP clients
+          const noOriginRes = await fetch(`${baseUrl}/api/test-cors`);
+          assert.equal(noOriginRes.status, 200);
+
+          // 3. Allowed configured origin accepted
+          const allowedRes = await fetch(`${baseUrl}/api/test-cors`, {
+            headers: { Origin: 'https://partner.fahamni.dz' },
+          });
+          assert.equal(allowedRes.status, 200);
+          assert.equal(allowedRes.headers.get('access-control-allow-origin'), 'https://partner.fahamni.dz');
+          assert.equal(allowedRes.headers.get('access-control-allow-credentials'), 'true');
+          // 7. Wildcard Origin is NEVER emitted
+          assert.notEqual(allowedRes.headers.get('access-control-allow-origin'), '*');
+
+          // 4. Same-origin request accepted
+          const sameOriginRes = await fetch(`${baseUrl}/api/test-cors`, {
+            headers: { Origin: 'https://fahamni.example.dz' },
+          });
+          assert.equal(sameOriginRes.status, 200);
+          assert.equal(sameOriginRes.headers.get('access-control-allow-origin'), 'https://fahamni.example.dz');
+
+          // 10. OPTIONS preflight returns 204 for allowed origin, 403 for disallowed origin
+          const optionsOk = await fetch(`${baseUrl}/api/test-cors`, {
+            method: 'OPTIONS',
+            headers: { Origin: 'https://fahamni.example.dz' },
+          });
+          assert.equal(optionsOk.status, 204);
+          assert.equal(optionsOk.headers.get('access-control-allow-origin'), 'https://fahamni.example.dz');
+
+          const optionsBad = await fetch(`${baseUrl}/api/test-cors`, {
+            method: 'OPTIONS',
+            headers: { Origin: 'https://evil-preflight.com' },
+          });
+          assert.equal(optionsBad.status, 403);
+          assert.equal(optionsBad.headers.get('access-control-allow-origin'), null);
         } finally {
           await closeHttpServer(server);
         }

@@ -65,7 +65,27 @@ FAHAMNI runs safely across multiple Cloud Run / container replicas without requi
 
 ---
 
-## 5. Dependency Vulnerability Notes
+## 5. Reverse-Proxy, CORS & Forwarding Header Requirements
+
+When deploying FAHAMNI behind a reverse-proxy or load balancer (e.g., Cloud Run, NGINX, Cloudflare, Traefik, AWS ALB):
+
+### 1. Reverse-Proxy Hop Configuration (`TRUST_PROXY_HOPS`)
+* Set `TRUST_PROXY_HOPS` to match the exact number of upstream trusted proxy hops in front of the Node application (default: `1`).
+* Allowed range: `0` to `10` (validated at server startup).
+* When `TRUST_PROXY_HOPS=0`, untrusted `X-Forwarded-Proto` and `X-Forwarded-Host` headers sent by clients are ignored to prevent same-origin host spoofing.
+* When `TRUST_PROXY_HOPS > 0`, Express evaluates `X-Forwarded-Proto` and `X-Forwarded-Host` bounded strictly by the configured hop count.
+
+### 2. CORS Allowlist & Origin Policy (`APP_URL` & `CORS_ALLOWED_ORIGINS`)
+* `APP_URL` automatically registers its HTTPS origin in the server CORS allowlist.
+* Additional allowed origins can be specified as a comma-separated list in `CORS_ALLOWED_ORIGINS` (e.g. `https://partner.fahamni.dz`).
+* Wildcard `*` is strictly rejected in production at server startup (`StartupConfigError`).
+* Disallowed cross-origin requests on `/api/*` or `OPTIONS` preflight return `403 CORS_ORIGIN_FORBIDDEN`.
+* Non-browser / server-to-server clients omitting `Origin` headers are permitted to interact with API endpoints.
+* Proxy-stripped `Origin` headers (where an upstream proxy strips `Origin`) cause requests to be treated as non-browser server-to-server calls. Ensure trusted frontends preserve `Origin` headers.
+
+---
+
+## 6. Dependency Vulnerability Notes
 
 CI runs `bun audit` on every push and pull request. Two upstream/transitive advisories exist in dependencies outside the production request path and are tracked intentionally:
 1. `drizzle-kit` pulls an older `esbuild` version for CLI schema migrations only; production runtime & Vite builds use patched `esbuild@0.25+`.
