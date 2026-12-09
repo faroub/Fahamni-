@@ -169,8 +169,15 @@ FAHAMNI enforces strict multi-chunk bundle budgets and privacy-preserving runtim
 * **Vendor KaTeX (`vendor-katex-*.js`)**: `252.98 KB` (Budget: `<= 350 KB` — loaded lazily on math view open only)
 * **Vendor Firebase (`vendor-firebase-*.js`)**: `96.22 KB` (Budget: `<= 150 KB`)
 
-### Anonymized Telemetry (`src/lib/performanceTelemetry.ts`)
-* **PII Exclusion Guarantee**: Zero student UIDs, email addresses, prompt strings, or document titles are recorded in performance events.
+### Anonymized Telemetry (`src/lib/performanceTelemetry.ts` & `POST /api/telemetry/performance`)
+* **Environment Configuration**:
+  * **Development & Production**: Enabled automatically (`VITE_ENABLE_TELEMETRY !== 'false'`). Buffered client metrics flush periodically (every 30s) and on route unload / page hide via `navigator.sendBeacon('/api/telemetry/performance')` or `fetch({ keepalive: true })`.
+  * **Test Environment**: Isolated unit test harness runs with deterministic in-memory buffers; observer cleanup is triggered via `cleanupCoreWebVitalsTelemetry()`.
+* **PII Exclusion Guarantee**: Zero student UIDs, email addresses, prompt text, document filenames, or query parameters are collected or accepted by schema validation.
+* **Backend Endpoint & Database Ingestion**:
+  * `POST /api/telemetry/performance` validates batches (max 50 metrics, payload <= 64 KB) with `performanceTelemetryPayloadSchema`.
+  * Rate-limited to 30 requests/min per IP via `enforceAiRateLimits()`.
+  * Persisted to PostgreSQL `telemetry_performance_records` via `recordTelemetryPerformanceBatch()`.
 * **Core Web Vitals Observer**: Measures `LCP` (<= 2500ms), `FCP` (<= 1800ms), `CLS` (<= 0.1), `TTFB` (<= 800ms), and `INP` (<= 200ms).
-* **Route Load Tracking**: Measures dynamic chunk load start/end durations and registers loading timeouts via `lazyTrackedRoute()`.
+* **Route Load & Observer Cleanup**: Measures dynamic chunk load durations via `lazyTrackedRoute()`. Calling `cleanupCoreWebVitalsTelemetry()` disconnects all active `PerformanceObserver` instances.
 

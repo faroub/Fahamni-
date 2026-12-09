@@ -1,6 +1,7 @@
 import type { Response } from 'express';
 import { and, count, eq, gte, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
+import { logger } from '../lib/logger.ts';
 import {
   dailyGoalMilestones,
   dailyStudyTasks,
@@ -681,7 +682,7 @@ export async function persistStudyGoalProgress(
     if (error instanceof AssessmentError) {
       throw error;
     }
-    console.error('Database error in persistStudyGoalProgress:', error);
+    logger.error('db_error', { operation: 'persistStudyGoalProgress', error });
     throw new Error('Unable to persist study goal progress.', { cause: error });
   }
 }
@@ -759,7 +760,7 @@ export async function createDailyStudyTask(
     if (error instanceof AssessmentError) {
       throw error;
     }
-    console.error('Database error in createDailyStudyTask:', error);
+    logger.error('db_error', { operation: 'createDailyStudyTask', error });
     throw new Error('Unable to create daily study task.', { cause: error });
   }
 }
@@ -924,7 +925,7 @@ export async function toggleDailyStudyTask(
     if (error instanceof AssessmentError) {
       throw error;
     }
-    console.error('Database error in toggleDailyStudyTask:', error);
+    logger.error('db_error', { operation: 'toggleDailyStudyTask', error });
     throw new Error('Unable to update daily study task.', { cause: error });
   }
 }
@@ -1016,7 +1017,7 @@ export async function updateDailyStudyTask(
     if (error instanceof AssessmentError) {
       throw error;
     }
-    console.error('Database error in updateDailyStudyTask:', error);
+    logger.error('db_error', { operation: 'updateDailyStudyTask', error });
     throw new Error('Unable to update daily study task.', { cause: error });
   }
 }
@@ -1057,7 +1058,7 @@ export async function deleteDailyStudyTask(
       dailyGoalProgress,
     };
   } catch (error) {
-    console.error('Database error in deleteDailyStudyTask:', error);
+    logger.error('db_error', { operation: 'deleteDailyStudyTask', error });
     throw new Error('Unable to delete daily study task.', { cause: error });
   }
 }
@@ -1204,7 +1205,7 @@ export async function saveDailyStudyGoalConfig(
       pendingGoalChange: txOutcome.pendingGoalChange,
     };
   } catch (error) {
-    console.error('Database error in saveDailyStudyGoalConfig:', error);
+    logger.error('db_error', { operation: 'saveDailyStudyGoalConfig', error });
     throw new Error('Unable to save daily study goal configuration.', { cause: error });
   }
 }

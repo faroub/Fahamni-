@@ -1063,6 +1063,33 @@ export const notifications = pgTable(
   ]
 );
 
+export const telemetryPerformanceRecords = pgTable(
+  'telemetry_performance_records',
+  {
+    id: serial('id').primaryKey(),
+    metricName: text('metric_name').notNull(),
+    metricValue: doublePrecision('metric_value').notNull(),
+    rating: text('rating').notNull(),
+    routeId: text('route_id'),
+    clientTimestamp: timestamp('client_timestamp', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('telemetry_metric_name_idx').on(table.metricName),
+    index('telemetry_route_id_idx').on(table.routeId),
+    index('telemetry_created_at_idx').on(table.createdAt),
+    check(
+      'telemetry_valid_metric_name',
+      sql`${table.metricName} IN ('LCP', 'FCP', 'CLS', 'FID', 'INP', 'TTFB', 'RouteLoad', 'PdfRender')`
+    ),
+    check(
+      'telemetry_valid_rating',
+      sql`${table.rating} IN ('good', 'needs-improvement', 'poor')`
+    ),
+    check('telemetry_value_non_negative', sql`${table.metricValue} >= 0`),
+  ]
+);
+
 export const auditLogs = pgTable(
   'audit_logs',
   {

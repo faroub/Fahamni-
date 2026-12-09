@@ -1,4 +1,5 @@
 import type express from 'express';
+import { logger } from '../lib/logger.ts';
 import {
   createBranchByAdmin,
   createCourseByAdmin,
@@ -261,7 +262,7 @@ export function registerAdminAndDocumentRoutes(
     stream.on('error', (err) => {
       res.off('close', handleClose);
       if (clientClosed) return;
-      console.error('PDF stream error:', err);
+      logger.error('pdf_stream_error', { error: err });
       if (!res.headersSent) {
         res.status(500).json({ error: 'Unable to stream PDF document.' });
       } else {

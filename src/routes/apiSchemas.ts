@@ -33,6 +33,18 @@ export const dailyGoalConfigSchema = z.object({
   targetExercises: z.number().int().min(1).max(50),
 });
 
+export const performanceTelemetryMetricItemSchema = z.object({
+  name: z.enum(['LCP', 'FCP', 'CLS', 'FID', 'INP', 'TTFB', 'RouteLoad', 'PdfRender']),
+  value: z.number().min(0).max(120_000),
+  rating: z.enum(['good', 'needs-improvement', 'poor']),
+  routeId: z.string().trim().max(50).optional(),
+  timestamp: z.number().min(0).optional(),
+});
+
+export const performanceTelemetryPayloadSchema = z.object({
+  metrics: z.array(performanceTelemetryMetricItemSchema).min(1).max(50),
+});
+
 const PRIVILEGED_ACCOUNT_FIELDS = new Set([
   'role',
   'isadmin',

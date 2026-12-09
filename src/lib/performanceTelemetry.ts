@@ -38,6 +38,10 @@ export const PERFORMANCE_BUDGET_CONFIG: RouteLoadBudgetConfig = {
 
 const telemetryBuffer: PerformanceMetricEvent[] = [];
 const routeStartTimes = new Map<string, number>();
+const activeObservers: PerformanceObserver[] = [];
+let flushIntervalId: number | null = null;
+let visibilityListener: (() => void) | null = null;
+let pagehideListener: (() => void) | null = null;
 
 export function getRatingForMetric(
   name: WebVitalMetricName | 'RouteLoad' | 'PdfRender',
@@ -77,17 +81,31 @@ export function recordPerformanceMetric(
   const roundedValue = Math.round(value * 100) / 100;
   const rating = getRatingForMetric(name, roundedValue);
 
+  // Anonymize route ID to allowlisted route identifiers only (strip any query params / PII)
+  const safeRouteId = routeId ? routeId.split('?')[0].split('#')[0].trim().slice(0, 50) : undefined;
+
   const event: PerformanceMetricEvent = {
     name,
     value: roundedValue,
     rating,
-    routeId,
+    routeId: safeRouteId,
     timestamp: Date.now(),
   };
 
-  telemetryBuffer.push(event);
-  if (telemetryBuffer.length > 200) {
-    telemetryBuffer.shift();
+  // Deduplicate identical events buffered within 100ms
+  const isDuplicate = telemetryBuffer.some(
+    (e) =>
+      e.name === event.name &&
+      e.routeId === event.routeId &&
+      Math.abs(e.value - event.value) < 0.01 &&
+      Math.abs(e.timestamp - event.timestamp) < 100
+  );
+
+  if (!isDuplicate) {
+    telemetryBuffer.push(event);
+    if (telemetryBuffer.length > 100) {
+      telemetryBuffer.shift();
+    }
   }
 
   return event;
@@ -112,9 +130,76 @@ export function trackPdfPageRenderTime(durationMs: number): PerformanceMetricEve
   return recordPerformanceMetric('PdfRender', durationMs, 'pdf-viewer');
 }
 
-export function initCoreWebVitalsTelemetry(): void {
+export async function flushTelemetryBuffer(options?: { useBeacon?: boolean }): Promise<boolean> {
+  if (telemetryBuffer.length === 0) return true;
+
+  const batch = telemetryBuffer.splice(0, 50);
+  const payload = {
+    metrics: batch.map((item) => ({
+      name: item.name,
+      value: item.value,
+      rating: item.rating,
+      routeId: item.routeId,
+      timestamp: item.timestamp,
+    })),
+  };
+
+  const payloadString = JSON.stringify(payload);
+
+  if (options?.useBeacon && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+    const blob = new Blob([payloadString], { type: 'application/json' });
+    const sent = navigator.sendBeacon('/api/telemetry/performance', blob);
+    if (sent) return true;
+  }
+
+  if (typeof fetch === 'function') {
+    try {
+      const res = await fetch('/api/telemetry/performance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payloadString,
+        keepalive: true,
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
+}
+
+export function cleanupCoreWebVitalsTelemetry(): void {
+  for (const obs of activeObservers) {
+    try {
+      obs.disconnect();
+    } catch {
+      // Non-blocking observer disconnect
+    }
+  }
+  activeObservers.length = 0;
+
+  if (typeof window !== 'undefined') {
+    if (flushIntervalId !== null) {
+      window.clearInterval(flushIntervalId);
+      flushIntervalId = null;
+    }
+    if (visibilityListener) {
+      document.removeEventListener('visibilitychange', visibilityListener);
+      visibilityListener = null;
+    }
+    if (pagehideListener) {
+      window.removeEventListener('pagehide', pagehideListener);
+      pagehideListener = null;
+    }
+  }
+
+  void flushTelemetryBuffer({ useBeacon: true });
+}
+
+export function initCoreWebVitalsTelemetry(): () => void {
   if (typeof window === 'undefined' || typeof PerformanceObserver === 'undefined') {
-    return;
+    return () => undefined;
   }
 
   try {
@@ -134,6 +219,7 @@ export function initCoreWebVitalsTelemetry(): void {
       }
     });
     observerFcp.observe({ type: 'paint', buffered: true });
+    activeObservers.push(observerFcp);
 
     const observerLcp = new PerformanceObserver((list) => {
       const entries = list.getEntries();
@@ -143,6 +229,7 @@ export function initCoreWebVitalsTelemetry(): void {
       }
     });
     observerLcp.observe({ type: 'largest-contentful-paint', buffered: true });
+    activeObservers.push(observerLcp);
 
     let clsValue = 0;
     const observerCls = new PerformanceObserver((list) => {
@@ -155,9 +242,28 @@ export function initCoreWebVitalsTelemetry(): void {
       }
     });
     observerCls.observe({ type: 'layout-shift', buffered: true });
+    activeObservers.push(observerCls);
+
+    visibilityListener = () => {
+      if (document.visibilityState === 'hidden') {
+        void flushTelemetryBuffer({ useBeacon: true });
+      }
+    };
+    document.addEventListener('visibilitychange', visibilityListener);
+
+    pagehideListener = () => {
+      void flushTelemetryBuffer({ useBeacon: true });
+    };
+    window.addEventListener('pagehide', pagehideListener);
+
+    flushIntervalId = window.setInterval(() => {
+      void flushTelemetryBuffer();
+    }, 30_000);
   } catch {
     // Non-blocking performance observer initialization
   }
+
+  return cleanupCoreWebVitalsTelemetry;
 }
 
 export function getPerformanceMetricsSummary(): {

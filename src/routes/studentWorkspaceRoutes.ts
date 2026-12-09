@@ -1,5 +1,6 @@
-import type express from 'express';
+import express from 'express';
 import { z } from 'zod';
+import { logger } from '../lib/logger.ts';
 import { getStudentAchievements } from '../db/achievements.ts';
 import {
   getDailyStudyGoalSnapshot,
@@ -29,6 +30,8 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
 } from '../db/notifications.ts';
+import { recordTelemetryPerformanceBatch } from '../db/telemetry.ts';
+import { performanceTelemetryPayloadSchema } from './apiSchemas.ts';
 import { type AnalyticsTimeframe, getStudentProgressAnalytics } from '../db/progress.ts';
 import { auditLogs } from '../db/schema.ts';
 import {
@@ -565,6 +568,39 @@ export function registerStudentDashboardAndExamRoutes(
       return handleApiRouteError(res, req, error, 'Failed to update mastery status.');
     }
   });
+
+  app.post('/api/telemetry/performance', express.json({ limit: '64kb' }), async (req, res) => {
+    try {
+      const rl = await enforceAiRateLimits({
+        uid: (req as AuthRequest).account?.uid || `anon-${extractClientIp(req)}`,
+        ip: extractClientIp(req),
+        endpoint: '/api/telemetry/performance',
+      });
+      if (!rl.ip.allowed) {
+        return res.status(429).json({ error: 'Too many telemetry submissions. Please slow down.' });
+      }
+
+      const payloadResult = performanceTelemetryPayloadSchema.safeParse(req.body);
+      if (!payloadResult.success) {
+        return res.status(400).json({
+          error: payloadResult.error.issues[0]?.message || 'Malformed performance telemetry payload.',
+        });
+      }
+
+      const rows = payloadResult.data.metrics.map((m) => ({
+        metricName: m.name,
+        metricValue: m.value,
+        rating: m.rating,
+        routeId: m.routeId ? String(m.routeId).trim().slice(0, 50) : null,
+        clientTimestamp: m.timestamp ? new Date(m.timestamp) : new Date(),
+      }));
+
+      const recorded = await recordTelemetryPerformanceBatch(rows);
+      return res.json({ status: 'ok', recorded });
+    } catch (error) {
+      return handleApiRouteError(res, req, error, 'Failed to record performance telemetry.');
+    }
+  });
 }
 
 export function registerLearningSubscriptionAndNotificationRoutes(
@@ -855,7 +891,7 @@ export function registerLearningSubscriptionAndNotificationRoutes(
           tzOffsetMinutes,
         });
       } catch (evalErr) {
-        console.warn('Smart peak reminder evaluation skipped:', evalErr);
+        logger.warn('smart_peak_reminder_skipped', { error: evalErr });
       }
       const data = await listUserNotifications(req.account!.uid);
       return res.json({

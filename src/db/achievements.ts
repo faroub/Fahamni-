@@ -1,5 +1,6 @@
 import { and, count, desc, eq, inArray } from 'drizzle-orm';
 import { db } from './index.ts';
+import { logger } from '../lib/logger.ts';
 import {
   dailyStudyTasks,
   exams,
@@ -704,7 +705,7 @@ export async function getStudentAchievements(
       generatedAt: now.toISOString(),
     };
   } catch (error) {
-    console.error('Database error in getStudentAchievements:', error);
+    logger.error('db_error', { operation: 'getStudentAchievements', error });
     throw new Error('Unable to load student achievements.', { cause: error });
   }
 }

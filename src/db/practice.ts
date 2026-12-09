@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { db } from './index.ts';
+import { logger } from '../lib/logger.ts';
 import {
   exercises,
   mockExamGrades,
@@ -114,7 +115,7 @@ export async function listPracticeExercises(filters?: {
 
     return { exercises: items, quizzes: safeQuizzes };
   } catch (error) {
-    console.error('Database error in listPracticeExercises:', error);
+    logger.error('db_error', { operation: 'listPracticeExercises', error });
     throw new Error('Unable to load practice exercises.', { cause: error });
   }
 }
@@ -130,7 +131,7 @@ export async function listStudentAttempts(uid: string, limit = 15) {
 
     return rows;
   } catch (error) {
-    console.error('Database error in listStudentAttempts:', error);
+    logger.error('db_error', { operation: 'listStudentAttempts', error });
     throw new Error('Unable to load attempt history.', { cause: error });
   }
 }
@@ -158,7 +159,7 @@ export async function getPublicExerciseById(exerciseId: number): Promise<PublicE
     if (rows.length === 0) return null;
     return toPublicExerciseItem(rows[0].exercise, rows[0].subjectName, rows[0].subjectArabicName);
   } catch (error) {
-    console.error('Database error in getPublicExerciseById:', error);
+    logger.error('db_error', { operation: 'getPublicExerciseById', error });
     throw new Error('Unable to load exercise.', { cause: error });
   }
 }
@@ -193,7 +194,7 @@ export async function getExerciseById(
 
     return rows[0] ?? null;
   } catch (error) {
-    console.error('Database error in getExerciseById:', error);
+    logger.error('db_error', { operation: 'getExerciseById', error });
     throw new Error('Unable to load exercise.', { cause: error });
   }
 }
@@ -533,7 +534,7 @@ export async function gradeAndPersistExerciseAnswer(
     if (internalOptions?.signal?.aborted && error === internalOptions.signal.reason) {
       throw error;
     }
-    console.error('Database error in gradeAndPersistExerciseAnswer:', error);
+    logger.error('db_error', { operation: 'gradeAndPersistExerciseAnswer', error });
     throw new Error('Unable to record practice answer.', { cause: error });
   } finally {
     if (unauthorizedAuditState.exerciseId !== null) {
@@ -584,7 +585,7 @@ export async function createMockExamSession(params: {
 
     return session;
   } catch (error) {
-    console.error('Database error in createMockExamSession:', error);
+    logger.error('db_error', { operation: 'createMockExamSession', error });
     throw new Error('Unable to start mock examination session.', { cause: error });
   }
 }
@@ -650,7 +651,7 @@ export async function updateMockExamSessionSujet(params: {
     if (error instanceof AssessmentError) {
       throw error;
     }
-    console.error('Database error in updateMockExamSessionSujet:', error);
+    logger.error('db_error', { operation: 'updateMockExamSessionSujet', error });
     throw new Error('Unable to update mock examination subject selection.', { cause: error });
   }
 }
@@ -829,7 +830,7 @@ export async function upsertMockExamSessionGrade(
     if (internalOptions?.signal?.aborted && error === internalOptions.signal.reason) {
       throw error;
     }
-    console.error('Database error in upsertMockExamSessionGrade:', error);
+    logger.error('db_error', { operation: 'upsertMockExamSessionGrade', error });
     throw new Error('Unable to save verified mock exam grade.', { cause: error });
   }
 }
@@ -1110,7 +1111,7 @@ export async function recordMockExamAttempt(
     if (error instanceof AssessmentError) {
       throw error;
     }
-    console.error('Database error in recordMockExamAttempt:', error);
+    logger.error('db_error', { operation: 'recordMockExamAttempt', error });
     throw new Error('Unable to record mock exam session.', { cause: error });
   }
 }

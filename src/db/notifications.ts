@@ -1,6 +1,7 @@
 import { and, desc, eq } from 'drizzle-orm';
 import { db } from './index.ts';
 import { notifications } from './schema.ts';
+import { logger } from '../lib/logger.ts';
 
 export type NotificationCategory = 'EXAM' | 'STUDY' | 'SUBSCRIPTION' | 'SYSTEM';
 
@@ -25,7 +26,7 @@ export async function createNotification(input: {
       .returning();
     return row;
   } catch (error) {
-    console.error('Database error in createNotification:', error);
+    logger.error('db_error', { operation: 'createNotification', error });
     throw new Error('Unable to create notification.', { cause: error });
   }
 }
@@ -81,7 +82,7 @@ export async function listUserNotifications(uid: string, limit = 25) {
     const unreadCount = rows.filter((r) => !r.isRead).length;
     return { notifications: rows, unreadCount };
   } catch (error) {
-    console.error('Database error in listUserNotifications:', error);
+    logger.error('db_error', { operation: 'listUserNotifications', error });
     throw new Error('Unable to fetch notifications.', { cause: error });
   }
 }
@@ -95,7 +96,7 @@ export async function markNotificationRead(uid: string, notificationId: number) 
       .returning();
     return updated ?? null;
   } catch (error) {
-    console.error('Database error in markNotificationRead:', error);
+    logger.error('db_error', { operation: 'markNotificationRead', error });
     throw new Error('Unable to mark notification as read.', { cause: error });
   }
 }
@@ -108,7 +109,7 @@ export async function markAllNotificationsRead(uid: string) {
       .where(and(eq(notifications.profileUid, uid), eq(notifications.isRead, false)));
     return { ok: true };
   } catch (error) {
-    console.error('Database error in markAllNotificationsRead:', error);
+    logger.error('db_error', { operation: 'markAllNotificationsRead', error });
     throw new Error('Unable to mark all notifications as read.', { cause: error });
   }
 }

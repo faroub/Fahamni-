@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
+import { logger } from '../lib/logger.ts';
 import {
   academicYears,
   branches,
@@ -103,7 +104,7 @@ export async function getAcademicTaxonomy() {
       departments: departmentsList,
     };
   } catch (error) {
-    console.error('Database error in getAcademicTaxonomy:', error);
+    logger.error('db_error', { operation: 'getAcademicTaxonomy', error });
     throw new Error('Unable to load academic taxonomy.', { cause: error });
   }
 }
@@ -285,7 +286,7 @@ export async function listExamsForStudent(
 
     return items;
   } catch (error) {
-    console.error('Database error in listExamsForStudent:', error);
+    logger.error('db_error', { operation: 'listExamsForStudent', error });
     throw new Error('Unable to query exam archive right now.', { cause: error });
   }
 }
@@ -439,7 +440,7 @@ export async function getExamDetailAndTrackView(
       relatedExams: relatedRows,
     };
   } catch (error) {
-    console.error('Database error in getExamDetailAndTrackView:', error);
+    logger.error('db_error', { operation: 'getExamDetailAndTrackView', error });
     throw new Error('Unable to load exam details.', { cause: error });
   }
 }
@@ -485,7 +486,7 @@ export async function toggleExamFavorite(uid: string, examId: number): Promise<b
       return true;
     });
   } catch (error) {
-    console.error('Database error in toggleExamFavorite:', error);
+    logger.error('db_error', { operation: 'toggleExamFavorite', error });
     throw new Error('Unable to update favorite status.', { cause: error });
   }
 }
@@ -531,7 +532,7 @@ export async function toggleExamBookmark(uid: string, examId: number): Promise<b
       return true;
     });
   } catch (error) {
-    console.error('Database error in toggleExamBookmark:', error);
+    logger.error('db_error', { operation: 'toggleExamBookmark', error });
     throw new Error('Unable to update bookmark status.', { cause: error });
   }
 }
@@ -576,7 +577,7 @@ export async function toggleExamMastered(uid: string, examId: number): Promise<b
       return upserted?.status === 'MASTERED';
     });
   } catch (error) {
-    console.error('Database error in toggleExamMastered:', error);
+    logger.error('db_error', { operation: 'toggleExamMastered', error });
     throw new Error('Unable to update mastery status.', { cause: error });
   }
 }

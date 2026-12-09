@@ -1,5 +1,6 @@
 import { and, asc, count, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { db } from './index.ts';
+import { logger } from '../lib/logger.ts';
 import {
   aiConversations,
   courses,
@@ -424,7 +425,7 @@ export async function getDailyStudyGoalSnapshot(
       updatedAt: now.toISOString(),
     };
   } catch (error) {
-    console.error('Database error in getDailyStudyGoalSnapshot:', error);
+    logger.error('db_error', { operation: 'getDailyStudyGoalSnapshot', error });
     throw new Error('Unable to compute daily study goal progress.', { cause: error });
   }
 }
@@ -628,7 +629,7 @@ export async function getDailyStudyGoalTrends(
       generatedAt: now.toISOString(),
     };
   } catch (error) {
-    console.error('Database error in getDailyStudyGoalTrends:', error);
+    logger.error('db_error', { operation: 'getDailyStudyGoalTrends', error });
     throw new Error('Unable to load 30-day daily study goal trends.', { cause: error });
   }
 }
@@ -677,7 +678,7 @@ export async function logDailyStudySession(params: {
 
     return await getDailyStudyGoalSnapshot(params.uid);
   } catch (error) {
-    console.error('Database error in logDailyStudySession:', error);
+    logger.error('db_error', { operation: 'logDailyStudySession', error });
     throw new Error('Unable to save study session.', { cause: error });
   }
 }
@@ -1039,7 +1040,7 @@ export async function getStudentDashboardData(
       upcomingExams,
     };
   } catch (error) {
-    console.error('Database error in getStudentDashboardData:', error);
+    logger.error('db_error', { operation: 'getStudentDashboardData', error });
     throw new Error('Unable to load student dashboard metrics.', { cause: error });
   }
 }

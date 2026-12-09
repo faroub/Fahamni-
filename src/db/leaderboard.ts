@@ -1,5 +1,6 @@
 import { and, eq, gte, inArray, lte } from 'drizzle-orm';
 import { db } from './index.ts';
+import { logger } from '../lib/logger.ts';
 import {
   dailyGoalMilestones,
   dailyGoalSchedules,
@@ -316,7 +317,7 @@ export async function getWeeklyTopStudentsLeaderboard(params: {
       generatedAt: now.toISOString(),
     };
   } catch (error) {
-    console.error('Database error in getWeeklyTopStudentsLeaderboard:', error);
+    logger.error('db_error', { operation: 'getWeeklyTopStudentsLeaderboard', error });
     throw new Error('Unable to compute weekly top students leaderboard.', { cause: error });
   }
 }
@@ -404,7 +405,7 @@ export async function getGlobalLearningStreaksLeaderboard(
       generatedAt: now.toISOString(),
     };
   } catch (error) {
-    console.error('Database error in getGlobalLearningStreaksLeaderboard:', error);
+    logger.error('db_error', { operation: 'getGlobalLearningStreaksLeaderboard', error });
     throw new Error('Unable to load global learning streaks.', { cause: error });
   }
 }

@@ -22,6 +22,7 @@ import {
 } from './schema.ts';
 import { ADMIN_MEMBERSHIP_LOCK_KEY, recordAuditLog } from './users.ts';
 import { revokeFirebaseUserSessions } from '../lib/firebase-admin.ts';
+import { logger } from '../lib/logger.ts';
 
 export async function getAdminAnalyticsOverview() {
   try {
@@ -154,7 +155,7 @@ export async function getAdminAnalyticsOverview() {
       recentAudits,
     };
   } catch (error) {
-    console.error('Database error in getAdminAnalyticsOverview:', error);
+    logger.error('db_error', { operation: 'getAdminAnalyticsOverview', error });
     throw new Error('Unable to load administrator overview.', { cause: error });
   }
 }
@@ -379,7 +380,7 @@ export async function updateStudentAccountByAdmin(
     if (error instanceof Error && (error as Error & { statusCode?: number }).statusCode) {
       throw error;
     }
-    console.error('Database error in updateStudentAccountByAdmin:', error);
+    logger.error('db_error', { operation: 'updateStudentAccountByAdmin', error });
     throw new Error('Unable to update user account.', { cause: error });
   }
 }
@@ -453,7 +454,7 @@ export async function listAdminContentCatalog() {
       })),
     };
   } catch (error) {
-    console.error('Database error in listAdminContentCatalog:', error);
+    logger.error('db_error', { operation: 'listAdminContentCatalog', error });
     throw new Error('Unable to load content catalog.', { cause: error });
   }
 }
@@ -531,7 +532,7 @@ export async function createExamByAdmin(
       return created;
     });
   } catch (error) {
-    console.error('Database error in createExamByAdmin:', error);
+    logger.error('db_error', { operation: 'createExamByAdmin', error });
     throw new Error('Unable to create exam.', { cause: error });
   }
 }
@@ -570,7 +571,7 @@ export async function updateExamStatusByAdmin(input: {
       return updated;
     });
   } catch (error) {
-    console.error('Database error in updateExamStatusByAdmin:', error);
+    logger.error('db_error', { operation: 'updateExamStatusByAdmin', error });
     throw new Error('Unable to update exam status.', { cause: error });
   }
 }
@@ -617,7 +618,7 @@ export async function createCourseByAdmin(input: {
       return created;
     });
   } catch (error) {
-    console.error('Database error in createCourseByAdmin:', error);
+    logger.error('db_error', { operation: 'createCourseByAdmin', error });
     throw new Error('Unable to create course.', { cause: error });
   }
 }
@@ -657,7 +658,7 @@ export async function createLessonByAdmin(input: {
       return created;
     });
   } catch (error) {
-    console.error('Database error in createLessonByAdmin:', error);
+    logger.error('db_error', { operation: 'createLessonByAdmin', error });
     throw new Error('Unable to create lesson.', { cause: error });
   }
 }
@@ -710,7 +711,7 @@ export async function createExerciseByAdmin(input: {
       return created;
     });
   } catch (error) {
-    console.error('Database error in createExerciseByAdmin:', error);
+    logger.error('db_error', { operation: 'createExerciseByAdmin', error });
     throw new Error('Unable to create exercise.', { cause: error });
   }
 }
@@ -745,7 +746,7 @@ export async function createSubjectByAdmin(input: {
       return created;
     });
   } catch (error) {
-    console.error('Database error in createSubjectByAdmin:', error);
+    logger.error('db_error', { operation: 'createSubjectByAdmin', error });
     throw new Error('Unable to create subject (code may already exist).', { cause: error });
   }
 }
@@ -780,7 +781,7 @@ export async function createBranchByAdmin(input: {
       return created;
     });
   } catch (error) {
-    console.error('Database error in createBranchByAdmin:', error);
+    logger.error('db_error', { operation: 'createBranchByAdmin', error });
     throw new Error('Unable to create branch (code may already exist).', { cause: error });
   }
 }
@@ -817,7 +818,7 @@ export async function createUniversityByAdmin(input: {
       return created;
     });
   } catch (error) {
-    console.error('Database error in createUniversityByAdmin:', error);
+    logger.error('db_error', { operation: 'createUniversityByAdmin', error });
     throw new Error('Unable to create university (code may already exist).', { cause: error });
   }
 }

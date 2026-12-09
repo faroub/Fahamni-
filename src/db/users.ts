@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from './index.ts';
+import { logger } from '../lib/logger.ts';
 import {
   auditLogs,
   dailyGoalSchedules,
@@ -161,7 +162,7 @@ export async function recordAuditLog(
   try {
     await db.insert(auditLogs).values(values);
   } catch (error) {
-    console.error('Failed to write audit log:', error);
+    logger.error('audit_log_error', { operation: 'recordAuditLog', error });
   }
 }
 
@@ -385,7 +386,7 @@ export async function getOrCreateUserAccount(
     if (error instanceof IdentityError) {
       throw error;
     }
-    console.error('Database error in getOrCreateUserAccount:', error);
+    logger.error('db_error', { operation: 'getOrCreateUserAccount', error });
     throw new Error('Unable to load user account right now. Please try again shortly.', {
       cause: error,
     });
@@ -575,7 +576,7 @@ export async function bootstrapFirstAdministrator(
     if (error instanceof IdentityError) {
       throw error;
     }
-    console.error('Database error in bootstrapFirstAdministrator:', error);
+    logger.error('db_error', { operation: 'bootstrapFirstAdministrator', error });
     throw new Error('Unable to complete administrator bootstrap.', { cause: error });
   }
 }
@@ -771,7 +772,7 @@ export async function completeStudentOnboarding(
     if (error instanceof IdentityError) {
       throw error;
     }
-    console.error('Database error in completeStudentOnboarding:', error);
+    logger.error('db_error', { operation: 'completeStudentOnboarding', error });
     throw new Error('Failed to save onboarding preferences. Please try again.', { cause: error });
   }
 }
@@ -928,7 +929,7 @@ export async function updateStudentProfileData(
     if (error instanceof IdentityError) {
       throw error;
     }
-    console.error('Database error in updateStudentProfileData:', error);
+    logger.error('db_error', { operation: 'updateStudentProfileData', error });
     throw new Error('Failed to update student profile. Please try again.', { cause: error });
   }
 }

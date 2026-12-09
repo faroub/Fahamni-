@@ -100,12 +100,14 @@ export function getDocumentStorageRoot(): string {
   return ensureStorageDir();
 }
 
+import { logger } from '../lib/logger.ts';
+
 export async function safeUnlinkFile(filePath: string): Promise<void> {
   try {
     await fs.promises.unlink(filePath);
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
-      console.error('Failed to remove file from storage:', err);
+      logger.error('document_storage_error', { operation: 'safeUnlinkFile', error: err });
     }
   }
 }

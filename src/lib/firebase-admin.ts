@@ -178,7 +178,7 @@ export async function revokeFirebaseUserSessions(uid: string): Promise<boolean> 
     if (isRevocationApiUnavailableError(err)) {
       firebaseRevocationApiAvailable = false;
     } else if (code !== 'auth/user-not-found') {
-      console.warn(`Firebase refresh token revocation skipped/failed for ${uid}: ${code || 'unknown'}`);
+      logger.warn('firebase_token_revocation_skipped', { uid, code: code || 'unknown' });
     }
     return false;
   }

@@ -3,6 +3,7 @@ import type express from 'express';
 import { lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/index.ts';
+import { logger } from '../lib/logger.ts';
 import { apiRateLimitBuckets, auditLogs } from '../db/schema.ts';
 import { getExerciseById } from '../db/practice.ts';
 import {
@@ -1556,7 +1557,7 @@ export async function recordAiSecurityEvent(input: {
       },
     });
   } catch (err) {
-    console.error('Failed to persist AI security audit event:', redactSensitiveErrorText(String(err)));
+    logger.error('ai_security_audit_error', { operation: 'recordAiSecurityEvent', error: err });
   }
 }
 

@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { db } from './index.ts';
+import { logger } from '../lib/logger.ts';
 import {
   courses,
   educationLevels,
@@ -230,7 +231,7 @@ export async function getLearningWorkspace(account: HydratedUserAccount) {
       revisionSchedule,
     };
   } catch (error) {
-    console.error('Database error in getLearningWorkspace:', error);
+    logger.error('db_error', { operation: 'getLearningWorkspace', error });
     throw new Error('Unable to load learning roadmap.', { cause: error });
   }
 }
@@ -358,7 +359,7 @@ export async function updateLessonProgress(input: {
       return updatedRow;
     });
   } catch (error) {
-    console.error('Database error in updateLessonProgress:', error);
+    logger.error('db_error', { operation: 'updateLessonProgress', error });
     throw new Error('Unable to update lesson progress.', { cause: error });
   }
 }
@@ -465,7 +466,7 @@ export async function updateLearningGoals(
       return updated;
     });
   } catch (error) {
-    console.error('Database error in updateLearningGoals:', error);
+    logger.error('db_error', { operation: 'updateLearningGoals', error });
     throw new Error('Unable to update learning goals.', { cause: error });
   }
 }

@@ -4,6 +4,7 @@ import path from 'path';
 import type { Response } from 'express';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from './index.ts';
+import { logger } from '../lib/logger.ts';
 import {
   branches,
   departments,
@@ -297,7 +298,7 @@ async function safeUnlinkFile(filePath: string): Promise<void> {
     await fs.promises.unlink(filePath);
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
-      console.error('Failed to remove file from storage:', err);
+      logger.error('document_storage_error', { operation: 'remove_file', error: err });
     }
   }
 }
@@ -673,7 +674,7 @@ export async function saveValidatedPdfDocument(
     if (error instanceof DocumentStorageError) {
       throw error;
     }
-    console.error('Database/storage error in saveValidatedPdfDocument:', error);
+    logger.error('document_storage_error', { operation: 'saveValidatedPdfDocument', error });
     throw new DocumentStorageError(500, 'STORAGE_PERSIST_FAILED', 'Failed to store PDF document.', {
       cause: error,
     });
@@ -874,7 +875,7 @@ export async function uploadAndLinkExamPdf(
     if (error instanceof DocumentStorageError) {
       throw error;
     }
-    console.error('Database/storage error in uploadAndLinkExamPdf:', error);
+    logger.error('document_storage_error', { operation: 'uploadAndLinkExamPdf', error });
     throw new DocumentStorageError(
       500,
       'UPLOAD_LINK_FAILED',
@@ -987,7 +988,7 @@ export async function linkPdfToExam(
     if (error instanceof DocumentStorageError) {
       throw error;
     }
-    console.error('Database error in linkPdfToExam:', error);
+    logger.error('db_error', { operation: 'linkPdfToExam', error });
     throw new DocumentStorageError(500, 'LINK_FAILED', 'Failed to link PDF document to exam.', {
       cause: error,
     });
@@ -1103,9 +1104,7 @@ async function authorizeAndLocateDocument(
     verified = await assertConfinedExistingFile(filePath, doc.sizeBytes);
   } catch (err) {
     if (err instanceof DocumentStorageError && err.code === 'DOCUMENT_FILE_MISSING') {
-      console.warn(
-        `[Storage Integrity] Missing backing disk file for document #${doc.id} (${doc.storageKey})`
-      );
+      logger.warn('document_file_missing', { docId: doc.id, storageKey: doc.storageKey });
       return null;
     }
     throw err;
@@ -1156,7 +1155,7 @@ export async function getDocumentStreamForUser(
     if (error instanceof DocumentStorageError) {
       throw error;
     }
-    console.error('Error preparing document stream:', error);
+    logger.error('document_storage_error', { operation: 'prepareDocumentStream', error });
     throw new DocumentStorageError(
       500,
       'DOCUMENT_READ_FAILED',
@@ -1201,7 +1200,7 @@ export async function getDocumentBinaryForUser(
     if (error instanceof DocumentStorageError) {
       throw error;
     }
-    console.error('Error reading document binary:', error);
+    logger.error('document_storage_error', { operation: 'readDocumentBinary', error });
     throw new DocumentStorageError(
       500,
       'DOCUMENT_READ_FAILED',
@@ -1218,7 +1217,7 @@ export async function incrementExamDownloadCount(examId: number): Promise<void> 
       .set({ downloadCount: sql`${exams.downloadCount} + 1` })
       .where(eq(exams.id, examId));
   } catch (error) {
-    console.error('Failed to increment exam download count:', error);
+    logger.error('db_error', { operation: 'incrementExamDownloadCount', error });
   }
 }
 
@@ -1265,7 +1264,7 @@ export async function getExamForPdfStream(examKey: string) {
       solutions,
     };
   } catch (error) {
-    console.error('Database error in getExamForPdfStream:', error);
+    logger.error('db_error', { operation: 'getExamForPdfStream', error });
     throw new Error('Unable to load exam for PDF streaming.', { cause: error });
   }
 }
@@ -1349,7 +1348,7 @@ export async function listDocumentsForAdmin() {
       })),
     };
   } catch (error) {
-    console.error('Database error in listDocumentsForAdmin:', error);
+    logger.error('db_error', { operation: 'listDocumentsForAdmin', error });
     throw new Error('Unable to load admin documents list.', { cause: error });
   }
 }
@@ -1424,7 +1423,7 @@ export async function deleteDocumentForAdmin(
 
     return true;
   } catch (error) {
-    console.error('Database error in deleteDocumentForAdmin:', error);
+    logger.error('db_error', { operation: 'deleteDocumentForAdmin', error });
     throw new Error('Unable to delete PDF document.', { cause: error });
   }
 }

@@ -1,5 +1,6 @@
 import { and, desc, eq, gte, inArray, lte } from 'drizzle-orm';
 import { db } from './index.ts';
+import { logger } from '../lib/logger.ts';
 import {
   courses,
   exams,
@@ -520,7 +521,7 @@ export async function getStudentProgressAnalytics(
       metricFormulas: ANALYTICS_METRIC_FORMULAS,
     };
   } catch (error) {
-    console.error('Database error in getStudentProgressAnalytics:', error);
+    logger.error('db_error', { operation: 'getStudentProgressAnalytics', error });
     throw new Error('Unable to compute progress analytics.', { cause: error });
   }
 }

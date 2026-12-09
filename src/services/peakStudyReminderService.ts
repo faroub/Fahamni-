@@ -1,5 +1,6 @@
 import { and, desc, eq, gte, ilike, isNotNull, ne, or, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
+import { logger } from '../lib/logger.ts';
 import {
   aiConversations,
   aiMessages,
@@ -728,7 +729,7 @@ export async function runAutomatedPeakReminderSweep(options?: {
       ) {
         throw error;
       }
-      console.error(`Peak study reminder sweep failed for ${student.uid}:`, error);
+      logger.error('peak_study_reminder_sweep_failed', { uid: student.uid, error });
     }
   }
 

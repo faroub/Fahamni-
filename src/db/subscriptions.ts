@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { and, desc, eq, inArray, lte, sql } from 'drizzle-orm';
 import { db } from './index.ts';
+import { logger } from '../lib/logger.ts';
 import {
   auditLogs,
   payments,
@@ -220,7 +221,7 @@ export async function getSubscriptionOverview(account: HydratedUserAccount) {
       paymentProvider: getPaymentProviderStatus(),
     };
   } catch (error) {
-    console.error('Database error in getSubscriptionOverview:', error);
+    logger.error('db_error', { operation: 'getSubscriptionOverview', error });
     throw new Error('Unable to load subscription details.', { cause: error });
   }
 }
@@ -778,7 +779,7 @@ export async function requestSubscriptionPlanChange(
     if (error instanceof Error && (error as Error & { statusCode?: number }).statusCode) {
       throw error;
     }
-    console.error('Database error in requestSubscriptionPlanChange:', error);
+    logger.error('db_error', { operation: 'requestSubscriptionPlanChange', error });
     throw new Error('Unable to process subscription plan change.', { cause: error });
   }
 }
@@ -986,7 +987,7 @@ export async function initiateWalletTopUp(
     if (error instanceof FinancialError) {
       throw error;
     }
-    console.error('Database error in initiateWalletTopUp:', error);
+    logger.error('db_error', { operation: 'initiateWalletTopUp', error });
     throw new Error('Unable to initiate DZD wallet top-up.', { cause: error });
   }
 }

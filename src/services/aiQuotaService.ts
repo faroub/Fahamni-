@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { and, desc, eq, lte, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
+import { logger } from '../lib/logger.ts';
 import {
   aiDailyQuotaBuckets,
   aiQuotaOverrides,
@@ -1111,7 +1112,7 @@ export async function executeWithAiQuota<T>(params: {
       reservationToken: reservation.reservationToken,
       failureReason: reason,
     }).catch((releaseErr) => {
-      console.error('Failed to release AI quota reservation after error:', releaseErr);
+      logger.error('ai_quota_release_error', { operation: 'releaseReservedAiQuota', error: releaseErr });
     });
   };
 
@@ -1269,7 +1270,7 @@ export async function executeWithAiQuota<T>(params: {
           await safeReleaseReservation(effectiveError.message);
         }
       })().catch((finalizeErr) => {
-        console.error('Failed to finalize AI quota reservation after late persistence:', finalizeErr);
+        logger.error('ai_quota_finalize_error', { operation: 'finalizeReservedAiQuota', error: finalizeErr });
       });
       trackPendingFinalization(finalizer);
     } else if (persistStarted && persistSucceeded) {
@@ -1286,7 +1287,7 @@ export async function executeWithAiQuota<T>(params: {
       })
         .then(() => undefined)
         .catch((commitErr) => {
-          console.error('Failed to commit AI quota after completed persistence:', commitErr);
+          logger.error('ai_quota_commit_error', { operation: 'commitReservedAiQuota', error: commitErr });
         });
       trackPendingFinalization(commitFinalizer);
     } else {

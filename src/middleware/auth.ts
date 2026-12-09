@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { DecodedIdToken } from 'firebase-admin/auth';
 import { IdTokenVerifier, verifyFirebaseIdToken } from '../lib/firebase-admin.ts';
+import { logger } from '../lib/logger.ts';
 import {
   getOrCreateUserAccount,
   HydratedUserAccount,
@@ -202,7 +203,7 @@ export function createRequireAuthMiddleware(options?: {
           code: error.code,
         });
       }
-      console.error('Account synchronization error in requireAuth:', error);
+      logger.error('auth_sync_error', { operation: 'requireAuth', error });
       return res.status(503).json({
         error: 'Unable to load user account right now. Please try again shortly.',
         code: 'ACCOUNT_SYNC_UNAVAILABLE',
@@ -308,7 +309,7 @@ export function requireSensitiveAdminAction(actionName: string) {
 
       return next();
     } catch (error) {
-      console.error('Failed to verify sensitive admin authorization:', error);
+      logger.error('admin_auth_verification_error', { operation: 'verifySensitiveAdminAuthorization', error });
       return res.status(503).json({
         error: 'Unable to verify administrator authorization right now.',
         code: 'AUTH_CHECK_UNAVAILABLE',

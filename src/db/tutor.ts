@@ -1,6 +1,7 @@
 import path from 'path';
 import { and, asc, count, desc, eq, lt, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
+import { logger } from '../lib/logger.ts';
 import { aiConversations, aiMessages, auditLogs } from './schema.ts';
 import { HydratedUserAccount } from './users.ts';
 import {
@@ -174,7 +175,7 @@ async function auditUnauthorizedConversationAccess(params: {
       },
     });
   } catch (err) {
-    console.error('Failed to record unauthorized conversation access audit:', err);
+    logger.error('audit_log_error', { action: 'CONVERSATION_ACCESS_DENIED', error: err });
   }
 }
 
@@ -186,7 +187,7 @@ export async function getDailyAiUsage(account: HydratedUserAccount): Promise<Dai
   try {
     return await getCentralizedDailyAiUsage(account.uid);
   } catch (error) {
-    console.error('Database error in getDailyAiUsage:', error);
+    logger.error('db_error', { operation: 'getDailyAiUsage', error });
     throw new Error('Unable to check AI usage quota.', { cause: error });
   }
 }
@@ -300,7 +301,7 @@ export async function listUserConversations(
       },
     };
   } catch (error) {
-    console.error('Database error in listUserConversations:', error);
+    logger.error('db_error', { operation: 'listUserConversations', error });
     throw new Error('Unable to load AI tutor conversations.', { cause: error });
   }
 }
@@ -407,7 +408,7 @@ export async function createConversation(
     if (error instanceof TutorPersistenceError) {
       throw error;
     }
-    console.error('Database error in createConversation:', error);
+    logger.error('db_error', { operation: 'createConversation', error });
     throw new Error('Unable to create AI conversation.', { cause: error });
   }
 }
@@ -584,7 +585,7 @@ export async function getConversationWithMessages(
       },
     };
   } catch (error) {
-    console.error('Database error in getConversationWithMessages:', error);
+    logger.error('db_error', { operation: 'getConversationWithMessages', error });
     throw new Error('Unable to load conversation messages.', { cause: error });
   }
 }
@@ -624,7 +625,7 @@ export async function getConversationForPdfExport(uid: string, conversationId: n
       messages: messages.map(toPublicMessageRow),
     };
   } catch (error) {
-    console.error('Database error in getConversationForPdfExport:', error);
+    logger.error('db_error', { operation: 'getConversationForPdfExport', error });
     throw new Error('Unable to export conversation.', { cause: error });
   }
 }
@@ -685,7 +686,7 @@ export async function updateConversation(
 
     return updated ?? null;
   } catch (error) {
-    console.error('Database error in updateConversation:', error);
+    logger.error('db_error', { operation: 'updateConversation', error });
     throw new Error('Unable to update conversation.', { cause: error });
   }
 }
@@ -716,7 +717,7 @@ export async function deleteConversation(uid: string, conversationId: number): P
 
     return deleted.length > 0;
   } catch (error) {
-    console.error('Database error in deleteConversation:', error);
+    logger.error('db_error', { operation: 'deleteConversation', error });
     throw new Error('Unable to delete conversation.', { cause: error });
   }
 }
@@ -952,7 +953,7 @@ export async function appendConversationExchange(
     if (internalOptions?.signal?.aborted && error === internalOptions.signal.reason) {
       throw error;
     }
-    console.error('Database error in appendConversationExchange:', error);
+    logger.error('db_error', { operation: 'appendConversationExchange', error });
     throw new Error('Unable to save AI conversation messages.', { cause: error });
   }
 }
@@ -1007,7 +1008,7 @@ export async function setMessageFeedback(
       return updated ? toPublicMessageRow(updated) : null;
     });
   } catch (error) {
-    console.error('Database error in setMessageFeedback:', error);
+    logger.error('db_error', { operation: 'setMessageFeedback', error });
     throw new Error('Unable to record message feedback.', { cause: error });
   }
 }
