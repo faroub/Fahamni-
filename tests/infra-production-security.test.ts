@@ -411,6 +411,20 @@ async function main() {
           !prodCsp.includes("'unsafe-eval'"),
           `Production document Content-Security-Policy must not include 'unsafe-eval': ${prodCsp}`
         );
+
+        const scriptSrcMatch = /script-src\s+([^;]+)/i.exec(prodCsp);
+        assert.ok(scriptSrcMatch, 'script-src directive must be present');
+        assert(
+          !scriptSrcMatch[1].includes("'unsafe-inline'"),
+          `Production script-src directive must not include 'unsafe-inline': ${scriptSrcMatch[1]}`
+        );
+        assert(prodCsp.includes('https://*.firebaseapp.com'));
+        assert(prodCsp.includes('https://accounts.google.com'));
+
+        const apiOk = await fetch(`${baseUrl}/api/health`);
+        const apiCsp = apiOk.headers.get('content-security-policy') || '';
+        assert(apiCsp.includes("default-src 'none'"));
+
         const htmlText = await spaOk.text();
         assert(htmlText.includes('FAHAMNI_APP'));
 
