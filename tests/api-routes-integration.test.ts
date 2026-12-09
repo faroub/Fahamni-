@@ -210,6 +210,18 @@ async function main() {
       name: 'Sara Khelifi',
       emailVerified: true,
     });
+    const student3Uid = `qa-api-student3-${runSuffix}`;
+    const student3Token = `tok-${student3Uid}`;
+    const student3Headers = {
+      Authorization: `Bearer ${student3Token}`,
+      'Content-Type': 'application/json',
+    };
+    server.tokens.registerUserToken(student3Token, {
+      uid: student3Uid,
+      email: `${student3Uid}@fahamni.test`,
+      name: 'Yacine Zaid',
+      emailVerified: true,
+    });
     server.tokens.registerUserToken(adminToken, {
       uid: adminUid,
       email: `${adminUid}@fahamni.test`,
@@ -1271,7 +1283,223 @@ async function main() {
       return 'Settled 2000 DZD webhook topup, activated STUDENT_PRO (500 DZD remaining), tested cancel & deactivation';
     });
 
-    // 9. Modular route registrars & centralized apiSchemas validation contract (PROMPT 7)
+    // 9. Financial HTTP Integration Matrix (10 cases using real HTTP requests against Express server)
+    await runTest('API: Financial route HTTP security matrix & provider/webhook edge cases', async () => {
+      // 1. Unauthenticated topup, cancel, and change-plan return 401
+      const unauthTopup = await httpJson(server!.baseUrl, '/api/subscriptions/topup', {
+        method: 'POST',
+        body: JSON.stringify({ amountDzd: 1000, paymentMethod: 'EDAHABIA' }),
+      });
+      assert.equal(unauthTopup.status, 401);
+
+      const unauthCancel = await httpJson(server!.baseUrl, '/api/subscriptions/payments/FAH-TOP-REF123/cancel', {
+        method: 'POST',
+      });
+      assert.equal(unauthCancel.status, 401);
+
+      const unauthChange = await httpJson(server!.baseUrl, '/api/subscriptions/change-plan', {
+        method: 'POST',
+        body: JSON.stringify({ planTier: 'STUDENT_PRO', billingCycle: 'MONTHLY', paymentMethod: 'WALLET_DZD' }),
+      });
+      assert.equal(unauthChange.status, 401);
+
+      // 2. Cross-user cancellation is rejected (student3 cannot cancel student1's payment)
+      const topupStudent1 = await withMockedFetch(
+        async () =>
+          new Response(
+            JSON.stringify({ id: `chk_xuser_${runSuffix}`, checkout_url: `https://pay.chargily.net/test/checkouts/chk_xuser_${runSuffix}` }),
+            { status: 201, headers: { 'Content-Type': 'application/json' } }
+          ),
+        () =>
+          httpJson<{ payment: { referenceCode: string; status: string } }>(server!.baseUrl, '/api/subscriptions/topup', {
+            method: 'POST',
+            headers: { ...studentHeaders, 'Idempotency-Key': `topup-xuser-${runSuffix}` },
+            body: JSON.stringify({ amountDzd: 1000, paymentMethod: 'EDAHABIA' }),
+          })
+      );
+      assert.equal(topupStudent1.status, 202);
+      const student1Ref = topupStudent1.data.payment.referenceCode;
+
+      const crossCancelRes = await httpJson<{ error: string }>(
+        server!.baseUrl,
+        `/api/subscriptions/payments/${student1Ref}/cancel`,
+        { method: 'POST', headers: student3Headers }
+      );
+      assert.equal(crossCancelRes.status, 404);
+
+      // 3. Valid & invalid Idempotency-Key values (short or invalid characters return 400)
+      const badKeyShort = await httpJson<{ error: string }>(server!.baseUrl, '/api/subscriptions/topup', {
+        method: 'POST',
+        headers: { ...studentHeaders, 'Idempotency-Key': 'short' },
+        body: JSON.stringify({ amountDzd: 1000, paymentMethod: 'EDAHABIA' }),
+      });
+      assert.equal(badKeyShort.status, 400);
+      assert(badKeyShort.data.error.includes('Idempotency key must be at least 8 characters'));
+
+      const badKeyChars = await httpJson<{ error: string }>(server!.baseUrl, '/api/subscriptions/topup', {
+        method: 'POST',
+        headers: { ...studentHeaders, 'Idempotency-Key': 'bad key spaces!' },
+        body: JSON.stringify({ amountDzd: 1000, paymentMethod: 'EDAHABIA' }),
+      });
+      assert.equal(badKeyChars.status, 400);
+
+      // 4. Reusing idempotency key with conflicting payload returns 409
+      const reuseKey = `idem-conflict-${runSuffix}`;
+      const firstTopup = await withMockedFetch(
+        async () =>
+          new Response(
+            JSON.stringify({ id: `chk_idem1_${runSuffix}`, checkout_url: `https://pay.chargily.net/test/checkouts/chk_idem1_${runSuffix}` }),
+            { status: 201, headers: { 'Content-Type': 'application/json' } }
+          ),
+        () =>
+          httpJson<{ payment: { referenceCode: string } }>(server!.baseUrl, '/api/subscriptions/topup', {
+            method: 'POST',
+            headers: { ...studentHeaders, 'Idempotency-Key': reuseKey },
+            body: JSON.stringify({ amountDzd: 1000, paymentMethod: 'EDAHABIA' }),
+          })
+      );
+      assert.equal(firstTopup.status, 202);
+
+      const conflictTopup = await httpJson<{ code: string }>(server!.baseUrl, '/api/subscriptions/topup', {
+        method: 'POST',
+        headers: { ...studentHeaders, 'Idempotency-Key': reuseKey },
+        body: JSON.stringify({ amountDzd: 2000, paymentMethod: 'CIB' }),
+      });
+      assert.equal(conflictTopup.status, 409);
+      assert.equal(conflictTopup.data.code, 'IDEMPOTENCY_KEY_CONFLICT');
+
+      // 5. Webhook event replay returns DUPLICATE_EVENT and does not alter balance
+      const topupForSettle = await withMockedFetch(
+        async () =>
+          new Response(
+            JSON.stringify({ id: `chk_settle_${runSuffix}`, checkout_url: `https://pay.chargily.net/test/checkouts/chk_settle_${runSuffix}` }),
+            { status: 201, headers: { 'Content-Type': 'application/json' } }
+          ),
+        () =>
+          httpJson<{ payment: { referenceCode: string } }>(server!.baseUrl, '/api/subscriptions/topup', {
+            method: 'POST',
+            headers: { ...studentHeaders, 'Idempotency-Key': `topup-settle-${runSuffix}` },
+            body: JSON.stringify({ amountDzd: 1000, paymentMethod: 'EDAHABIA' }),
+          })
+      );
+      assert.equal(topupForSettle.status, 202);
+      const settleRef = topupForSettle.data.payment.referenceCode;
+
+      const webhookPayload1 = JSON.stringify({
+        id: `evt_matrix_${runSuffix}`,
+        type: 'checkout.paid',
+        data: {
+          id: `chk_settle_${runSuffix}`,
+          amount: 1000,
+          currency: 'dzd',
+          status: 'paid',
+          metadata: { referenceCode: settleRef, customerUid: studentUid },
+        },
+      });
+      const sig1 = signChargilyWebhook(webhookPayload1, webhookSecret);
+
+      const settleRes1 = await httpJson<{ outcome: string }>(server!.baseUrl, '/api/payments/webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', signature: sig1 },
+        body: webhookPayload1,
+      });
+      assert.equal(settleRes1.status, 200);
+      assert.equal(settleRes1.data.outcome, 'SETTLED');
+
+      const replayRes = await httpJson<{ outcome: string }>(server!.baseUrl, '/api/payments/webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', signature: sig1 },
+        body: webhookPayload1,
+      });
+      assert.equal(replayRes.status, 200);
+      assert.equal(replayRes.data.outcome, 'DUPLICATE_EVENT');
+
+      // 6. Replay with conflicting signed payload returns CONFLICTING_EVENT_PAYLOAD (409)
+      const tamperedWebhookPayload = JSON.stringify({
+        id: `evt_matrix_${runSuffix}`,
+        type: 'checkout.paid',
+        data: {
+          id: `chk_settle_${runSuffix}`,
+          amount: 5000,
+          currency: 'dzd',
+          status: 'paid',
+          metadata: { referenceCode: settleRef, customerUid: studentUid },
+        },
+      });
+      const tamperedSig = signChargilyWebhook(tamperedWebhookPayload, webhookSecret);
+      const conflictWebhook = await httpJson<{ outcome: string }>(server!.baseUrl, '/api/payments/webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', signature: tamperedSig },
+        body: tamperedWebhookPayload,
+      });
+      assert.equal(conflictWebhook.status, 409);
+      assert.equal(conflictWebhook.data.outcome, 'CONFLICTING_EVENT_PAYLOAD');
+
+      // 7. Webhook with mismatched amount, currency, or customer is rejected (422)
+      const topupMismatch = await withMockedFetch(
+        async () =>
+          new Response(
+            JSON.stringify({ id: `chk_mismatch_${runSuffix}`, checkout_url: `https://pay.chargily.net/test/checkouts/chk_mismatch_${runSuffix}` }),
+            { status: 201, headers: { 'Content-Type': 'application/json' } }
+          ),
+        () =>
+          httpJson<{ payment: { referenceCode: string } }>(server!.baseUrl, '/api/subscriptions/topup', {
+            method: 'POST',
+            headers: { ...studentHeaders, 'Idempotency-Key': `topup-mismatch-${runSuffix}` },
+            body: JSON.stringify({ amountDzd: 1000, paymentMethod: 'EDAHABIA' }),
+          })
+      );
+      assert.equal(topupMismatch.status, 202);
+      const mismatchRef = topupMismatch.data.payment.referenceCode;
+
+      const mismatchPayload = JSON.stringify({
+        id: `evt_mismatch_${runSuffix}`,
+        type: 'checkout.paid',
+        data: {
+          id: `chk_mismatch_${runSuffix}`,
+          amount: 5000, // Mismatched amount
+          currency: 'dzd',
+          status: 'paid',
+          metadata: { referenceCode: mismatchRef, customerUid: studentUid },
+        },
+      });
+      const mismatchSig = signChargilyWebhook(mismatchPayload, webhookSecret);
+      const mismatchRes = await httpJson<{ outcome: string }>(server!.baseUrl, '/api/payments/webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', signature: mismatchSig },
+        body: mismatchPayload,
+      });
+      assert.equal(mismatchRes.status, 422);
+      assert.equal(mismatchRes.data.outcome, 'VERIFICATION_FAILED');
+
+      // 8. Completed payment cannot be cancelled (409 Conflict)
+      const cancelCompletedRes = await httpJson<{ code: string }>(
+        server!.baseUrl,
+        `/api/subscriptions/payments/${settleRef}/cancel`,
+        { method: 'POST', headers: studentHeaders }
+      );
+      assert.equal(cancelCompletedRes.status, 409);
+
+      // 9. Webhook without signature header returns 401
+      const unconfigWebhookRes = await httpJson<{ code: string }>(server!.baseUrl, '/api/payments/webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'evt_unconfig' }),
+      });
+      assert.equal(unconfigWebhookRes.status, 401);
+
+      // 10. BARIDIMOB or unknown payment method rejected at schema validation (400)
+      const baridimobRes = await httpJson<{ error: string }>(server!.baseUrl, '/api/subscriptions/topup', {
+        method: 'POST',
+        headers: studentHeaders,
+        body: JSON.stringify({ amountDzd: 1000, paymentMethod: 'BARIDIMOB' }),
+      });
+      assert.equal(baridimobRes.status, 400);
+
+      return 'Verified 10 financial HTTP route edge cases via real Express endpoints';
+    });
+
+    // 10. Modular route registrars & centralized apiSchemas validation contract (PROMPT 7)
     await runTest('API: Modular route registrars, centralized apiSchemas validation & structured 404 contracts', async () => {
       const {
         changeSubscriptionSchema,

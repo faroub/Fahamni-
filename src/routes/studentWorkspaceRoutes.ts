@@ -82,6 +82,7 @@ import {
   createDailyTaskSchema,
   dailyGoalConfigSchema,
   evaluateSmartReminderSchema,
+  idempotencyKeySchema,
   learningGoalsSchema,
   lessonProgressSchema,
   logStudySessionSchema,
@@ -732,6 +733,19 @@ export function registerLearningSubscriptionAndNotificationRoutes(
   });
 
   app.post('/api/subscriptions/change-plan', requireAuth, async (req: AuthRequest, res) => {
+    const rawHeaderKey = req.headers['idempotency-key'];
+    const headerKey =
+      typeof rawHeaderKey === 'string' && rawHeaderKey.trim() ? rawHeaderKey.trim() : undefined;
+
+    if (headerKey !== undefined) {
+      const headerParsed = idempotencyKeySchema.safeParse(headerKey);
+      if (!headerParsed.success) {
+        return res.status(400).json({
+          error: headerParsed.error.issues[0]?.message || 'Invalid idempotency key header.',
+        });
+      }
+    }
+
     const parsed = changeSubscriptionSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       return res.status(400).json({
@@ -739,10 +753,6 @@ export function registerLearningSubscriptionAndNotificationRoutes(
       });
     }
 
-    const headerKey =
-      typeof req.headers['idempotency-key'] === 'string'
-        ? req.headers['idempotency-key']
-        : undefined;
     const idempotencyKey = headerKey ?? parsed.data.idempotencyKey;
 
     try {
@@ -770,6 +780,19 @@ export function registerLearningSubscriptionAndNotificationRoutes(
   });
 
   app.post('/api/subscriptions/topup', requireAuth, async (req: AuthRequest, res) => {
+    const rawHeaderKey = req.headers['idempotency-key'];
+    const headerKey =
+      typeof rawHeaderKey === 'string' && rawHeaderKey.trim() ? rawHeaderKey.trim() : undefined;
+
+    if (headerKey !== undefined) {
+      const headerParsed = idempotencyKeySchema.safeParse(headerKey);
+      if (!headerParsed.success) {
+        return res.status(400).json({
+          error: headerParsed.error.issues[0]?.message || 'Invalid idempotency key header.',
+        });
+      }
+    }
+
     const parsed = topUpWalletSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       return res.status(400).json({
@@ -777,10 +800,6 @@ export function registerLearningSubscriptionAndNotificationRoutes(
       });
     }
 
-    const headerKey =
-      typeof req.headers['idempotency-key'] === 'string'
-        ? req.headers['idempotency-key']
-        : undefined;
     const idempotencyKey = headerKey ?? parsed.data.idempotencyKey;
 
     try {
@@ -986,17 +1005,6 @@ export function registerLearningSubscriptionAndNotificationRoutes(
         error,
         'Unable to mark notifications read.'
       );
-    }
-  });
-
-  app.post('/api/notifications/read-all', requireAuth, async (req: AuthRequest, res) => {
-    try {
-      await markAllNotificationsRead(req.account!.uid);
-      return res.json({ ok: true });
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Unable to mark notifications read.';
-      return res.status(500).json({ error: message });
     }
   });
 }
