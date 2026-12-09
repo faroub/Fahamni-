@@ -196,6 +196,7 @@ test.describe('FAHAMNI critical browser workflows', () => {
 
     // The signed-in state survives a full page reload.
     await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     if (isMobile) {
       await openMobileNavigation(page, true);
     }

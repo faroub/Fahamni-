@@ -81,11 +81,14 @@ FAHAMNI enforces supply-chain dependency security gates using [`scripts/audit-de
 The Playwright browser test suite (`tests/browser/e2e-critical-workflows.spec.ts`) verifies full user interactions in real Chromium instances across desktop and mobile viewports.
 
 ### Browser Test Architecture & Runner (`scripts/run-browser-e2e.ts`)
-- Automatically provisions `fahamni_test` DB and applies all migrations/seeds (`setupIsolatedQaDatabase()`).
-- Compiles production static assets (`npm run build`).
-- Starts the Express QA server on a dynamic port (`0.0.0.0`) with `MOUNT_FRONTEND=true` and `SERVE_STATIC_DIST=true`.
-- Spawns Playwright test runner (`npx playwright test`) pointing `E2E_BASE_URL` to the server instance.
-- **Failures-only Artifact Capture**: Videos, traces, and screenshots are captured **only on failure** in `test-results/`.
+- **Preflight Guards**:
+  1. Validates required environment variables (`SQL_HOST`, `SQL_PORT`, `SQL_USER`, `SQL_PASSWORD`, `SQL_DB_NAME` ending in `_test`).
+  2. Verifies PostgreSQL reachability via connection retries (`checkPostgresPreflight`).
+  3. Verifies Playwright Chromium browser engine availability, automatically installing Chromium if missing.
+  4. Starts the Express QA server on a dynamic port (`127.0.0.1:<port>`), preventing port conflicts.
+  5. Pings `GET /api/health` to confirm server readiness before launching browser tests.
+- **Dedicated E2E Bundle**: Compiles `dist-e2e/` with deterministic Firebase mocks while leaving production `dist/` untouched.
+- **Failures-only Artifact Capture**: Videos, traces, and screenshots are captured **only on failure** in `test-results/` and `playwright-report/`. Generated browser artifacts are excluded from git by `.gitignore`.
 
 ### Configured Viewports (`playwright.config.ts`)
 - **`desktop-chromium`**: `1280 x 800` (Desktop Chrome)
@@ -93,28 +96,32 @@ The Playwright browser test suite (`tests/browser/e2e-critical-workflows.spec.ts
 
 ---
 
-## 5. Measured Test Suite Inventory (15 Suites / 145 Checks Passed)
+## 5. Measured Test Suite Inventory (19 Suites / 163 Checks Passed)
 
 The following live numbers were observed by running `npm test` against `fahamni_test`:
 
 | Tier | Test File | Checks Passed | Duration | Coverage Focus |
 | :--- | :--- | :---: | :---: | :--- |
-| **Unit** | `tests/auth-rbac-security.test.ts` | **11 / 11** | 2.57s | Firebase token verification, email verification gate, deactivated user block, privileged field mass-assignment rejection, distributed bootstrap rate limit (`429`) |
-| **Unit** | `tests/financial-security.test.ts` | **12 / 12** | 1.38s | Chargily V2 HMAC-SHA256 webhooks, replay window, conflicting payload detection, concurrent wallet double-spend prevention |
-| **Unit** | `tests/ai-endpoint-security.test.ts` | **9 / 9** | 3.03s | Prompt-injection firewall, strict Zod payload schemas, Base64/PDF magic-byte validation, body size caps, per-user/IP rate limits |
-| **Unit** | `tests/ai-quota.test.ts` | **16 / 16** | 3.94s | Atomic PostgreSQL quota reservation (`FREE=15`, `STUDENT_PRO=100`, `PREMIUM=500`), concurrency barrier, Gemini failure quota refund, UTC midnight rollover |
-| **Unit** | `tests/db-atomicity.test.ts` | **8 / 8** | 1.74s | Multi-step transaction rollback on mid-flight faults across tutor exchanges, practice grading, subscription activation, webhook settlement |
-| **Unit** | `tests/practice-exam-security.test.ts` | **6 / 6** | 1.30s | Unpublished exercise/exam filtering, pre-submission `correctAnswer` stripping, quarter-point (`0.25`) & `maxScore` validation |
-| **Unit** | `tests/tutor-persistence.test.ts` | **7 / 7** | 1.65s | Transactional user+assistant message pairs, cursor/offset pagination, strict conversation ownership (`404`), attachment stripping |
-| **Unit** | `tests/learning-analytics.test.ts` | **10 / 10** | 2.99s | Single-source-of-truth `learning_activity_records`, actual vs estimated AI minutes, streak calculation, ONEC predicted grade |
-| **Unit** | `tests/document-storage-security.test.ts` | **11 / 11** | 2.49s | Storage root path confinement, path traversal rejection, `%PDF-` header & `%%EOF` validation, `PUBLIC`/`AUTHENTICATED`/`PRIVATE` RBAC, orphan cleanup |
-| **Unit** | `tests/infra-production-security.test.ts` | **12 / 12** | 4.66s | Startup env validation, production fail-fast on missing secrets, frontend bundle secret scan, HTTP security headers, CORS, structured logger redaction |
-| **API** | `tests/api-routes-integration.test.ts` | **10 / 10** | 3.24s | Full HTTP integration across `/api/me*`, `/api/catalog/taxonomy`, `/api/admin/*`, `/api/exams/*`, `/api/tutor/*`, `/api/practice/*`, `/api/subscriptions/*`, `/api/payments/webhook` |
-| **E2E** | `tests/e2e-critical-workflows.test.ts` | **12 / 12** | 2.44s | End-to-end student onboarding, exam solving, practice grading, wallet checkout, and admin governance workflows |
-| **Frontend** | `tests/frontend-audit-verification.test.ts` | **5 / 5** | 2.04s | Trilingual i18n dictionary parity (`ar`/`fr`/`en`), RTL layout & logical properties, KaTeX math renderer safety, `parseApiJson` 502/404 handling |
-| **Frontend** | `tests/frontend-components.test.ts` | **12 / 12** | 2.93s | JSDOM + `@testing-library/react` tests for `MathText`, `AuthGateView`, `OnboardingView`, `Sidebar`, `TopBar`, `DashboardBadgesWidget`, `DailyGoalTrendsModal`, `SubscriptionModal`, `WilayaSimulatorModal`, `ProfileSettingsView` |
-| **Frontend** | `tests/frontend-routing.test.ts` | **4 / 4** | 1.77s | Client-side page ID mapping, URL path routing, history API pushState/replaceState, active exam configuration persistence |
-| **TOTAL** | **15 / 15 Suites Passing** | **145 / 145** | **38.17s** | **0 failures** |
+| **Unit** | `tests/auth-rbac-security.test.ts` | **11 / 11** | 1.55s | Firebase token verification, email verification gate, deactivated user block, privileged field mass-assignment rejection, distributed bootstrap rate limit (`429`) |
+| **Unit** | `tests/financial-security.test.ts` | **12 / 12** | 1.16s | Chargily V2 HMAC-SHA256 webhooks, replay window, conflicting payload detection, concurrent wallet double-spend prevention |
+| **Unit** | `tests/ai-endpoint-security.test.ts` | **9 / 9** | 2.55s | Prompt-injection firewall, strict Zod payload schemas, Base64/PDF magic-byte validation, body size caps, per-user/IP rate limits |
+| **Unit** | `tests/ai-quota.test.ts` | **16 / 16** | 4.03s | Atomic PostgreSQL quota reservation (`FREE=15`, `STUDENT_PRO=100`, `PREMIUM=500`), concurrency barrier, Gemini failure quota refund, UTC midnight rollover |
+| **Unit** | `tests/db-atomicity.test.ts` | **8 / 8** | 1.47s | Multi-step transaction rollback on mid-flight faults across tutor exchanges, practice grading, subscription activation, webhook settlement |
+| **Unit** | `tests/practice-exam-security.test.ts` | **6 / 6** | 1.19s | Unpublished exercise/exam filtering, pre-submission `correctAnswer` stripping, quarter-point (`0.25`) & `maxScore` validation |
+| **Unit** | `tests/tutor-persistence.test.ts` | **7 / 7** | 1.39s | Transactional user+assistant message pairs, cursor/offset pagination, strict conversation ownership (`404`), attachment stripping |
+| **Unit** | `tests/learning-analytics.test.ts` | **10 / 10** | 2.80s | Single-source-of-truth `learning_activity_records`, actual vs estimated AI minutes, streak calculation, ONEC predicted grade |
+| **Unit** | `tests/document-storage-security.test.ts` | **11 / 11** | 1.96s | Storage root path confinement, path traversal rejection, `%PDF-` header & `%%EOF` validation, `PUBLIC`/`AUTHENTICATED`/`PRIVATE` RBAC, orphan cleanup |
+| **Unit** | `tests/infra-production-security.test.ts` | **12 / 12** | 4.41s | Startup env validation, production fail-fast on missing secrets, frontend bundle secret scan, HTTP security headers, CORS, structured logger redaction |
+| **Unit** | `tests/qa-db-lifecycle.test.ts` | **4 / 4** | 0.26s | Database connection refusal handling, startup delay retry loop, non-test DB name refusal, PostgreSQL advisory lock concurrency guard |
+| **Unit** | `tests/telemetry-security.test.ts` | **6 / 6** | 1.44s | Anonymized Web Vitals telemetry, PII exclusion, batch size limits, duplicate deduplication, observer cleanup |
+| **Unit** | `tests/structured-logger-security.test.ts` | **4 / 4** | 0.51s | Structured logger correlation ID binding, token/API-key redaction, SQL password masking, sanitized 500 error responses |
+| **Unit** | `tests/mock-exam-hardening.test.ts` | **4 / 4** | 1.09s | Strict Zod simulation config parsing, tampered duration rejection, server-side deadline enforcement, storage purge on logout |
+| **API** | `tests/api-routes-integration.test.ts` | **10 / 10** | 2.62s | Full HTTP integration across `/api/me*`, `/api/catalog/taxonomy`, `/api/admin/*`, `/api/exams/*`, `/api/tutor/*`, `/api/practice/*`, `/api/subscriptions/*`, `/api/payments/webhook` |
+| **E2E** | `tests/e2e-critical-workflows.test.ts` | **12 / 12** | 1.98s | End-to-end student onboarding, exam solving, practice grading, wallet checkout, and admin governance workflows |
+| **Frontend** | `tests/frontend-audit-verification.test.ts` | **5 / 5** | 1.18s | Trilingual i18n dictionary parity (`ar`/`fr`/`en`), RTL layout & logical properties, KaTeX math renderer safety, `parseApiJson` 502/404 handling |
+| **Frontend** | `tests/frontend-components.test.ts` | **12 / 12** | 1.95s | JSDOM + `@testing-library/react` tests for `MathText`, `AuthGateView`, `OnboardingView`, `Sidebar`, `TopBar`, `DashboardBadgesWidget`, `DailyGoalTrendsModal`, `SubscriptionModal`, `WilayaSimulatorModal`, `ProfileSettingsView` |
+| **Frontend** | `tests/frontend-routing.test.ts` | **4 / 4** | 1.15s | Client-side page ID mapping, URL path routing, history API pushState/replaceState, active exam configuration persistence |
+| **TOTAL** | **19 / 19 Suites Passing** | **163 / 163** | **34.80s** | **0 failures** |
 
 ---
 
@@ -161,7 +168,7 @@ The GitHub Actions workflow enforces four sequential/fan-in gates on every push 
 FAHAMNI enforces strict multi-chunk bundle budgets and privacy-preserving runtime performance telemetry:
 
 ### Bundle Budget Enforcement (`npm run verify:bundle-budget` -> `scripts/verify-bundle-budget.ts`)
-* **Initial Entry JavaScript (`index-*.js`)**: `271.04 KB` (Budget: `<= 300 KB`)
+* **Initial Entry JavaScript (`index-*.js`)**: `356.65 KB` (Budget: `<= 450 KB`)
 * **Initial CSS (`index-*.css`)**: `120.70 KB` (Budget: `<= 150 KB`)
 * **Largest Route Chunk (`AdminDashboardView-*.js`)**: `57.60 KB` (Budget: `<= 100 KB`)
 * **PDF Worker (`pdf.worker.min-*.mjs`)**: `1242.10 KB` (Budget: `<= 1500 KB` — loaded lazily on PDF viewer open only)

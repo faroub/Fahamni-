@@ -30,7 +30,7 @@
     "sync:drive": "tsx scripts/sync-google-drive-exams.ts",
     "upload:drive": "tsx scripts/upload-to-google-drive.ts",
     "test:coverage": "tsx scripts/run-qa-suite.ts --suite=all --coverage",
-    "ci": "npm run lint && npm run build && npm run verify:secrets && npm run verify:bundle-budget && npm run audit:deps && npm run test:coverage"
+    "ci": "npm run lint && npm run build && npm run verify:secrets && npm run verify:bundle-budget && npm run audit:deps && npm run test:coverage && npm run test:browser"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",

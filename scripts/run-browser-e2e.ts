@@ -1,5 +1,6 @@
 import { spawn } from 'child_process';
 import crypto from 'node:crypto';
+import { checkPostgresPreflight, formatPreflightFailureMessage, setupIsolatedQaDatabase } from './qa-db-setup.ts';
 
 process.env.SQL_HOST = process.env.SQL_HOST || '127.0.0.1';
 process.env.SQL_PORT = process.env.SQL_PORT || '5432';
@@ -12,13 +13,6 @@ process.env.SQL_DB_NAME = process.env.SQL_DB_NAME || 'fahamni_test';
 
 const E2E_DIST_DIR = 'dist-e2e';
 
-/**
- * Runs a child process without ever blocking this process' event loop.
- *
- * The QA server lives in this very process, so a synchronous `spawnSync` would
- * starve the HTTP server while the browser suite runs and every navigation
- * would time out.
- */
 function runCommand(
   command: string,
   args: string[],
@@ -36,8 +30,59 @@ function runCommand(
   });
 }
 
+async function verifyChromiumAvailability(): Promise<boolean> {
+  try {
+    const code = await runCommand('npx', ['playwright', '--version'], {
+      env: { ...process.env, PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' },
+    });
+    return code === 0;
+  } catch {
+    return false;
+  }
+}
+
+async function ensureChromiumInstalled(): Promise<void> {
+  console.log('[browser-e2e] Preflight: Verifying Playwright Chromium browser engine...');
+  const available = await verifyChromiumAvailability();
+  if (!available) {
+    console.log('[browser-e2e] Chromium engine missing. Installing Playwright Chromium deterministically...');
+    const installCode = await runCommand('npx', ['playwright', 'install', 'chromium']);
+    if (installCode !== 0) {
+      throw new Error(
+        '[SETUP_FAILURE] Failed to install Playwright Chromium. Run "npm run test:browser:install" manually.'
+      );
+    }
+  }
+}
+
 async function main() {
-  const { setupIsolatedQaDatabase } = await import('./qa-db-setup.ts');
+  const targetTestDb = (process.env.SQL_DB_NAME || '').trim();
+
+  // 1. Environment & Database Safety Preflight
+  console.log(`[browser-e2e] Preflight: Verifying database environment for "${targetTestDb}"...`);
+  if (!targetTestDb.endsWith('_test')) {
+    console.error(
+      formatPreflightFailureMessage({
+        ok: false,
+        host: process.env.SQL_HOST!,
+        port: Number(process.env.SQL_PORT!),
+        user: process.env.SQL_USER!,
+        database: targetTestDb,
+        errorType: 'NON_TEST_DB',
+      })
+    );
+    process.exit(1);
+  }
+
+  const preflight = await checkPostgresPreflight(targetTestDb, { retries: 5, delayMs: 1000 });
+  if (!preflight.ok) {
+    console.error(formatPreflightFailureMessage(preflight));
+    process.exit(1);
+  }
+
+  // 2. Playwright Chromium Engine Preflight
+  await ensureChromiumInstalled();
+
   const {
     assertIsolatedTestDatabase,
     createE2eTokenVerifier,
@@ -45,39 +90,42 @@ async function main() {
     startRealQaServer,
   } = await import('../tests/helpers/qaFixtures.ts');
 
-  const targetTestDb = process.env.SQL_DB_NAME!;
-
   console.log(`[browser-e2e] Preparing isolated test database "${targetTestDb}"...`);
   await setupIsolatedQaDatabase();
   await assertIsolatedTestDatabase();
 
-  // The salt is generated at runtime and never persisted, so no reusable test
-  // credential exists in the repository. The Playwright process receives it
-  // through the environment and the server validates it on every request.
   const tokenSalt = crypto.randomBytes(32).toString('hex');
 
   console.log('[browser-e2e] Building the E2E frontend bundle (Firebase SDK mocked)...');
-  await runCommand('npm', ['run', 'build:e2e'], { env: process.env });
+  const buildCode = await runCommand('npm', ['run', 'build:e2e'], { env: process.env });
+  if (buildCode !== 0) {
+    throw new Error('[SETUP_FAILURE] Failed to build the E2E frontend bundle.');
+  }
 
   const tempDocs = createTempDocStorageRoot();
-
-  console.log('[browser-e2e] Starting Express QA server...');
-  const server = await startRealQaServer({
-    envOverrides: {
-      NODE_ENV: 'test',
-      MOUNT_FRONTEND: 'true',
-      SERVE_STATIC_DIST: 'true',
-      FRONTEND_DIST_DIR: E2E_DIST_DIR,
-      // Keep the browser run readable: the access log would otherwise bury the
-      // Playwright output.
-      LOG_LEVEL: process.env.LOG_LEVEL || 'error',
-    },
-    verifyIdToken: createE2eTokenVerifier({ salt: tokenSalt }),
-  });
-
-  console.log(`[browser-e2e] QA Server listening on ${server.baseUrl}`);
+  let server: Awaited<ReturnType<typeof startRealQaServer>> | null = null;
 
   try {
+    console.log('[browser-e2e] Starting Express QA server...');
+    server = await startRealQaServer({
+      envOverrides: {
+        NODE_ENV: 'test',
+        MOUNT_FRONTEND: 'true',
+        SERVE_STATIC_DIST: 'true',
+        FRONTEND_DIST_DIR: E2E_DIST_DIR,
+        LOG_LEVEL: process.env.LOG_LEVEL || 'error',
+      },
+      verifyIdToken: createE2eTokenVerifier({ salt: tokenSalt }),
+    });
+
+    console.log(`[browser-e2e] QA Server listening on ${server.baseUrl}`);
+
+    // Health probe preflight check
+    const healthCheck = await fetch(`${server.baseUrl}/api/health`);
+    if (healthCheck.status !== 200) {
+      throw new Error(`[SETUP_FAILURE] QA server health probe failed with status ${healthCheck.status}`);
+    }
+
     console.log('[browser-e2e] Executing Playwright browser test suite...');
     const exitCode = await runCommand(
       'npx',
@@ -100,7 +148,9 @@ async function main() {
     console.log('[browser-e2e] All Playwright browser E2E workflows passed successfully!');
   } finally {
     tempDocs.restore();
-    await server.close().catch(() => {});
+    if (server) {
+      await server.close().catch(() => {});
+    }
   }
 }
 

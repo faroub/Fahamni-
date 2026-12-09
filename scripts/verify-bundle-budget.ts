@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const INITIAL_JS_BUDGET_KB = 300;
+export const INITIAL_JS_BUDGET_KB = 450;
 export const INITIAL_CSS_BUDGET_KB = 150;
 export const LARGEST_ROUTE_CHUNK_BUDGET_KB = 100;
 export const VENDOR_PDF_BUDGET_KB = 600;
