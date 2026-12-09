@@ -671,12 +671,18 @@ export function computeChargilyWebhookSignature(rawBody: string | Buffer, secret
   return crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
 }
 
+const safeIntegerAmountSchema = z
+  .number()
+  .refine((v) => Number.isFinite(v) && !Number.isNaN(v), 'Amount must be a finite numeric value.')
+  .refine((v) => Number.isSafeInteger(v) && Number.isInteger(v), 'Amount must be a whole integer DZD value.')
+  .refine((v) => v > 0 && v <= 2_147_483_647, 'Amount must be between 1 and 2,147,483,647 DZD.');
+
 const chargilyWebhookSchema = z.object({
   id: z.string().trim().min(1).max(160),
   type: z.enum(['checkout.paid', 'checkout.failed', 'checkout.canceled', 'checkout.expired']),
   data: z.object({
     id: z.string().trim().min(1).max(160),
-    amount: z.number().int().positive(),
+    amount: safeIntegerAmountSchema,
     currency: z.string().trim().min(3).max(8),
     status: z.string().trim().min(1).max(40),
     failure_reason: z.string().max(300).nullable().optional(),
@@ -696,7 +702,7 @@ const canonicalGatewayWebhookSchema = z.object({
   providerTransactionId: z.string().trim().min(2).max(160).nullable().optional(),
   providerCheckoutId: z.string().trim().min(2).max(160).nullable().optional(),
   status: z.enum(['COMPLETED', 'FAILED', 'CANCELLED']),
-  amountDzd: z.number().int().positive(),
+  amountDzd: safeIntegerAmountSchema,
   currency: z.string().trim().min(3).max(8),
   customerUid: z.string().trim().min(1).max(128),
   intendedPlanTier: z.enum(['STUDENT_PRO', 'PREMIUM']).nullable().optional(),

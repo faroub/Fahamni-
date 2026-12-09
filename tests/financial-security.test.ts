@@ -28,6 +28,7 @@ import {
   initiateWalletTopUp,
   requestSubscriptionPlanChange,
   settleVerifiedPaymentEvent,
+  validateDzdAmount,
 } from '../src/db/subscriptions.ts';
 import {
   computeChargilyWebhookSignature,
@@ -1979,6 +1980,164 @@ async function main() {
       assert.equal(liveGotTestUrl.error, 'Réponse invalide de la passerelle de paiement DZD.');
 
       return 'Explicit EDAHABIA/CIB mapping verified, BARIDIMOB rejected before DB insert, and URL parser enforced strict test/live host/port/credential/path isolation';
+    });
+
+    // ------------------------------------------------------------------
+    // 13. Numeric Safety, Integer Bounds, Overflow Prevention & Currency Invariants
+    // ------------------------------------------------------------------
+    await runTest('13. Numeric safety, integer bounds, overflow prevention & currency invariants', async () => {
+      const uid = await createEphemeralStudent(1000);
+      createdUids.push(uid);
+
+      // 13a. validateDzdAmount unit checks
+      assert.throws(
+        () => validateDzdAmount(0),
+        (err: Error) => err instanceof FinancialError && err.statusCode === 400 && err.message.includes('between 1 and')
+      );
+      assert.throws(
+        () => validateDzdAmount(-500),
+        (err: Error) => err instanceof FinancialError && err.statusCode === 400
+      );
+      assert.throws(
+        () => validateDzdAmount(10.5),
+        (err: Error) => err instanceof FinancialError && err.statusCode === 400 && err.message.includes('whole integer')
+      );
+      assert.throws(
+        () => validateDzdAmount(1e-8),
+        (err: Error) => err instanceof FinancialError && err.statusCode === 400
+      );
+      assert.throws(
+        () => validateDzdAmount(NaN),
+        (err: Error) => err instanceof FinancialError && err.statusCode === 400 && err.message.includes('finite')
+      );
+      assert.throws(
+        () => validateDzdAmount(Infinity),
+        (err: Error) => err instanceof FinancialError && err.statusCode === 400
+      );
+      assert.throws(
+        () => validateDzdAmount('1000'),
+        (err: Error) => err instanceof FinancialError && err.statusCode === 400
+      );
+      assert.throws(
+        () => validateDzdAmount(2_147_483_648),
+        (err: Error) => err instanceof FinancialError && err.statusCode === 400
+      );
+      assert.throws(
+        () => validateDzdAmount(Number.MAX_SAFE_INTEGER + 1),
+        (err: Error) => err instanceof FinancialError && err.statusCode === 400
+      );
+
+      // 13b. initiateWalletTopUp rejects non-integer/invalid amounts
+      await assert.rejects(
+        async () => initiateWalletTopUp({ uid, amountDzd: 1000.5 as any, paymentMethod: 'EDAHABIA' }),
+        (err: Error) => err instanceof FinancialError && err.statusCode === 400
+      );
+      await assert.rejects(
+        async () => initiateWalletTopUp({ uid, amountDzd: -1000 as any, paymentMethod: 'EDAHABIA' }),
+        (err: Error) => err instanceof FinancialError && err.statusCode === 400
+      );
+      await assert.rejects(
+        async () => initiateWalletTopUp({ uid, amountDzd: 2_147_483_648 as any, paymentMethod: 'EDAHABIA' }),
+        (err: Error) => err instanceof FinancialError && err.statusCode === 400
+      );
+
+      // 13c. Wallet overflow prevention on settlement when balance + topup > 2,147,483,647 DZD
+      const overflowUid = await createEphemeralStudent(2_147_483_000);
+      createdUids.push(overflowUid);
+
+      const [overflowPay] = await db
+        .insert(payments)
+        .values({
+          profileUid: overflowUid,
+          paymentPurpose: 'WALLET_TOPUP',
+          amountDzd: 1000,
+          currency: 'DZD',
+          provider: 'EDAHABIA',
+          externalProvider: 'CONFIGURED_WEBHOOK_GATEWAY',
+          referenceCode: `FAH-OFLOW-${crypto.randomUUID().slice(0, 8)}`,
+          status: 'PENDING',
+        })
+        .returning();
+
+      const overflowOutcome = await settleVerifiedPaymentEvent({
+        eventId: `evt-oflow-${crypto.randomUUID()}`,
+        eventType: 'payment.completed',
+        provider: 'CONFIGURED_WEBHOOK_GATEWAY',
+        referenceCode: overflowPay.referenceCode,
+        verifiedStatus: 'COMPLETED',
+        providerCheckoutId: null,
+        providerTransactionId: null,
+        amountDzd: 1000,
+        currency: 'DZD',
+        customerUid: overflowUid,
+        intendedPlanTier: null,
+        intendedBillingCycle: null,
+        failureReason: null,
+        signatureHash: 'sig-oflow',
+        payloadSha256: 'sha-oflow',
+      });
+
+      assert.equal(overflowOutcome.outcome, 'VERIFICATION_FAILED');
+      assert.ok(overflowOutcome.reason?.includes('Wallet overflow prevented'));
+
+      const [overflowProf] = await db
+        .select()
+        .from(studentProfiles)
+        .where(eq(studentProfiles.profileUid, overflowUid));
+      assert.equal(overflowProf.creditsDzd, 2_147_483_000, 'Wallet balance must remain unchanged after overflow rejection');
+
+      // 13d. DB CHECK constraint rejects negative student_profiles.credits_dzd
+      await assert.rejects(
+        async () => {
+          await db
+            .update(studentProfiles)
+            .set({ creditsDzd: -50 })
+            .where(eq(studentProfiles.profileUid, uid));
+        },
+        (err: any) => {
+          const msg = `${err?.message || ''} ${err?.cause?.message || ''}`;
+          return msg.includes('student_profiles_credits_non_negative') || msg.includes('violates check constraint');
+        }
+      );
+
+      // 13e. DB CHECK constraint rejects negative wallet_ledger_entries.balance_after_dzd
+      await assert.rejects(
+        async () => {
+          await db.insert(walletLedgerEntries).values({
+            profileUid: uid,
+            entryType: 'SUBSCRIPTION_DEBIT',
+            deltaDzd: -2000,
+            balanceBeforeDzd: 1000,
+            balanceAfterDzd: -1000,
+            currency: 'DZD',
+            referenceCode: `FAH-LEAK-${crypto.randomUUID()}`,
+            idempotencyKey: `leak-key-${crypto.randomUUID()}`,
+          });
+        },
+        (err: any) => {
+          const msg = `${err?.message || ''} ${err?.cause?.message || ''}`;
+          return msg.includes('wallet_ledger_balance_after_non_negative') || msg.includes('violates check constraint');
+        }
+      );
+
+      // 13f. DB CHECK constraint rejects non-DZD currency in payments & ledger
+      await assert.rejects(
+        async () => {
+          await db.insert(payments).values({
+            profileUid: uid,
+            amountDzd: 1000,
+            currency: 'USD',
+            provider: 'EDAHABIA',
+            referenceCode: `FAH-USD-${crypto.randomUUID().slice(0, 8)}`,
+          });
+        },
+        (err: any) => {
+          const msg = `${err?.message || ''} ${err?.cause?.message || ''}`;
+          return msg.includes('payments_valid_currency') || msg.includes('violates check constraint');
+        }
+      );
+
+      return 'Validated Number.isSafeInteger, integer bounds, overflow prevention, DB CHECK constraints, negative balance protection & DZD currency invariants';
     });
 
     console.log(`\nALL ${results.length} FINANCIAL SECURITY TESTS PASSED.`);

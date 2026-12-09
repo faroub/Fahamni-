@@ -112,6 +112,32 @@ export class FinancialError extends Error {
   }
 }
 
+export const MAX_SAFE_DZD_AMOUNT = 2_147_483_647;
+
+export function validateDzdAmount(
+  amount: unknown,
+  options?: { min?: number; max?: number; fieldName?: string }
+): number {
+  const min = options?.min ?? 1;
+  const max = options?.max ?? MAX_SAFE_DZD_AMOUNT;
+  const fieldName = options?.fieldName ?? 'Amount';
+
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || Number.isNaN(amount)) {
+    throw new FinancialError(400, 'INVALID_AMOUNT', `${fieldName} must be a valid finite numeric value.`);
+  }
+  if (!Number.isSafeInteger(amount) || !Number.isInteger(amount)) {
+    throw new FinancialError(400, 'INVALID_AMOUNT', `${fieldName} must be a whole integer DZD value.`);
+  }
+  if (amount < min || amount > max) {
+    throw new FinancialError(
+      400,
+      'INVALID_AMOUNT',
+      `${fieldName} must be an integer between ${min} and ${max.toLocaleString('fr-FR')} DZD.`
+    );
+  }
+  return amount;
+}
+
 export function assertValidPaymentTransition(fromStatus: string, toStatus: PaymentStatus): void {
   const normalizedFrom = fromStatus as PaymentStatus;
   const allowed = ALLOWED_PAYMENT_TRANSITIONS[normalizedFrom];
@@ -802,6 +828,7 @@ export async function initiateWalletTopUp(
   },
   internalOptions?: { beforeCommitHook?: () => Promise<void> }
 ) {
+  validateDzdAmount(input.amountDzd, { min: 500, max: 5000, fieldName: 'Top-up amount' });
   if (!ALLOWED_TOPUP_SET.has(input.amountDzd)) {
     throw new FinancialError(400, 'INVALID_TOPUP_AMOUNT', 'Unsupported DZD wallet top-up amount.');
   }
@@ -1599,11 +1626,28 @@ export async function settleVerifiedPaymentEvent(
     let finalPlanTier = lockedProfile.planTier;
 
     if (payment.paymentPurpose === 'WALLET_TOPUP') {
-      const balanceBefore = lockedProfile.creditsDzd;
+      const balanceBefore = validateDzdAmount(lockedProfile.creditsDzd, {
+        min: 0,
+        max: MAX_SAFE_DZD_AMOUNT,
+        fieldName: 'Current wallet balance',
+      });
+      const topUpAmount = validateDzdAmount(payment.amountDzd, {
+        min: 1,
+        max: MAX_SAFE_DZD_AMOUNT,
+        fieldName: 'Top-up payment amount',
+      });
+
+      const targetBalance = balanceBefore + topUpAmount;
+      if (!Number.isSafeInteger(targetBalance) || targetBalance > MAX_SAFE_DZD_AMOUNT) {
+        return failVerification(
+          `Wallet overflow prevented: balance ${balanceBefore} DZD + ${topUpAmount} DZD exceeds maximum capacity ${MAX_SAFE_DZD_AMOUNT} DZD.`
+        );
+      }
+
       const [updatedProfile] = await tx
         .update(studentProfiles)
         .set({
-          creditsDzd: sql`${studentProfiles.creditsDzd} + ${payment.amountDzd}`,
+          creditsDzd: sql`${studentProfiles.creditsDzd} + ${topUpAmount}`,
           updatedAt: now,
         })
         .where(eq(studentProfiles.profileUid, payment.profileUid))

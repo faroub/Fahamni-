@@ -109,17 +109,27 @@ BEGIN
   END IF;
 END $$;
 
--- 5. payments.currency domain constraint
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint WHERE conname = 'payments_valid_currency'
-  ) THEN
-    ALTER TABLE payments
-      ADD CONSTRAINT payments_valid_currency
-      CHECK (currency = 'DZD');
-  END IF;
-END $$;
+-- 5. Payments, student_profiles & wallet_ledger_entries numeric safety constraints
+ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_amount_positive;
+ALTER TABLE payments ADD CONSTRAINT payments_amount_positive CHECK (amount_dzd > 0 AND amount_dzd <= 2147483647);
+
+ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_valid_currency;
+ALTER TABLE payments ADD CONSTRAINT payments_valid_currency CHECK (currency = 'DZD');
+
+ALTER TABLE wallet_ledger_entries DROP CONSTRAINT IF EXISTS wallet_ledger_balance_after_non_negative;
+ALTER TABLE wallet_ledger_entries ADD CONSTRAINT wallet_ledger_balance_after_non_negative CHECK (balance_after_dzd >= 0 AND balance_after_dzd <= 2147483647);
+
+ALTER TABLE wallet_ledger_entries DROP CONSTRAINT IF EXISTS wallet_ledger_balance_before_non_negative;
+ALTER TABLE wallet_ledger_entries ADD CONSTRAINT wallet_ledger_balance_before_non_negative CHECK (balance_before_dzd >= 0 AND balance_before_dzd <= 2147483647);
+
+ALTER TABLE wallet_ledger_entries DROP CONSTRAINT IF EXISTS wallet_ledger_math_consistent;
+ALTER TABLE wallet_ledger_entries ADD CONSTRAINT wallet_ledger_math_consistent CHECK (balance_before_dzd + delta_dzd = balance_after_dzd);
+
+ALTER TABLE wallet_ledger_entries DROP CONSTRAINT IF EXISTS wallet_ledger_valid_currency;
+ALTER TABLE wallet_ledger_entries ADD CONSTRAINT wallet_ledger_valid_currency CHECK (currency = 'DZD');
+
+ALTER TABLE student_profiles DROP CONSTRAINT IF EXISTS student_profiles_credits_non_negative;
+ALTER TABLE student_profiles ADD CONSTRAINT student_profiles_credits_non_negative CHECK (credits_dzd >= 0 AND credits_dzd <= 2147483647);
 
 -- 6. wallet_ledger_entries.entry_type domain constraint
 DO $$
