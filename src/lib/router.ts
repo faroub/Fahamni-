@@ -200,13 +200,25 @@ export function clearActiveSimConfig(): void {
   }
 }
 
+export const pendingTutorRequestSchema = z
+  .object({
+    prompt: z.string().trim().min(1, 'Prompt must not be empty.').max(4000).optional(),
+    subject: z.string().trim().min(1, 'Subject must not be empty.').max(120).optional(),
+  })
+  .strict()
+  .refine(
+    (data) => Boolean((data.prompt && data.prompt.length > 0) || (data.subject && data.subject.length > 0)),
+    { message: 'At least one of prompt or subject must be provided.' }
+  );
+
 /**
  * Persists pending AI tutor prompts across client navigations and page refreshes.
  */
 export function savePendingTutorRequest(request: PendingTutorRequest): void {
   if (typeof window === 'undefined') return;
   try {
-    window.sessionStorage.setItem(STORAGE_KEY_PENDING_TUTOR, JSON.stringify(request));
+    const validated = pendingTutorRequestSchema.parse(request);
+    window.sessionStorage.setItem(STORAGE_KEY_PENDING_TUTOR, JSON.stringify(validated));
   } catch {
     // Non-blocking storage fallback
   }
@@ -214,13 +226,22 @@ export function savePendingTutorRequest(request: PendingTutorRequest): void {
 
 export function loadPendingTutorRequest(): PendingTutorRequest | null {
   if (typeof window === 'undefined') return null;
+
+  const raw = window.sessionStorage.getItem(STORAGE_KEY_PENDING_TUTOR);
+  if (!raw) return null;
+
   try {
-    const raw = window.sessionStorage.getItem(STORAGE_KEY_PENDING_TUTOR);
-    if (!raw) return null;
-    return JSON.parse(raw) as PendingTutorRequest;
+    const parsed = JSON.parse(raw);
+    const result = pendingTutorRequestSchema.safeParse(parsed);
+    if (result.success) {
+      return result.data;
+    }
   } catch {
-    return null;
+    // Fallthrough to clear stale storage
   }
+
+  clearPendingTutorRequest();
+  return null;
 }
 
 export function clearPendingTutorRequest(): void {

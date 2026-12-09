@@ -126,12 +126,69 @@ async function main() {
     clearPendingTutorRequest();
     assert.equal(loadPendingTutorRequest(), null);
 
+    // Valid prompt and subject
     const req = { prompt: 'Explain Ebbinghaus curve in Algerian BAC context', subject: 'Maths' };
     savePendingTutorRequest(req);
     const restored = loadPendingTutorRequest();
     assert.ok(restored);
     assert.equal(restored?.prompt, req.prompt);
     assert.equal(restored?.subject, req.subject);
+
+    // Missing subject (prompt only)
+    clearPendingTutorRequest();
+    savePendingTutorRequest({ prompt: 'Prompt only without subject' });
+    const promptOnly = loadPendingTutorRequest();
+    assert.ok(promptOnly);
+    assert.equal(promptOnly?.prompt, 'Prompt only without subject');
+
+    // Missing prompt (subject only)
+    clearPendingTutorRequest();
+    savePendingTutorRequest({ subject: 'Maths' });
+    const subjectOnly = loadPendingTutorRequest();
+    assert.ok(subjectOnly);
+    assert.equal(subjectOnly?.subject, 'Maths');
+
+    // Prompt exceeding maximum length (> 4000 chars)
+    clearPendingTutorRequest();
+    window.sessionStorage.setItem('fahamni_pending_tutor_request', JSON.stringify({
+      prompt: 'a'.repeat(4001),
+      subject: 'Maths',
+    }));
+    assert.equal(loadPendingTutorRequest(), null);
+    assert.equal(window.sessionStorage.getItem('fahamni_pending_tutor_request'), null, 'storage cleared');
+
+    // Subject exceeding maximum length (> 120 chars)
+    clearPendingTutorRequest();
+    window.sessionStorage.setItem('fahamni_pending_tutor_request', JSON.stringify({
+      prompt: 'Valid prompt',
+      subject: 'x'.repeat(121),
+    }));
+    assert.equal(loadPendingTutorRequest(), null);
+
+    // Both prompt and subject missing / empty
+    clearPendingTutorRequest();
+    window.sessionStorage.setItem('fahamni_pending_tutor_request', JSON.stringify({}));
+    assert.equal(loadPendingTutorRequest(), null);
+
+    // Malformed JSON
+    clearPendingTutorRequest();
+    window.sessionStorage.setItem('fahamni_pending_tutor_request', '{ prompt: malformed json }');
+    assert.equal(loadPendingTutorRequest(), null);
+
+    // Null and primitive JSON values
+    for (const primitive of ['null', '123', '"string"', 'true']) {
+      clearPendingTutorRequest();
+      window.sessionStorage.setItem('fahamni_pending_tutor_request', primitive);
+      assert.equal(loadPendingTutorRequest(), null);
+    }
+
+    // Extra unknown fields (fails strict schema)
+    clearPendingTutorRequest();
+    window.sessionStorage.setItem('fahamni_pending_tutor_request', JSON.stringify({
+      prompt: 'Valid prompt',
+      unknownField: 'hacked',
+    }));
+    assert.equal(loadPendingTutorRequest(), null);
 
     clearPendingTutorRequest();
     assert.equal(loadPendingTutorRequest(), null);
