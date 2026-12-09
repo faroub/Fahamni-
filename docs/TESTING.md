@@ -153,3 +153,24 @@ The GitHub Actions workflow enforces four sequential/fan-in gates on every push 
    - Uploads `coverage/qa-report.json`, `coverage/coverage-summary.json`, and `coverage/lcov.info` as CI artifacts.
 3. **`deploy-gate`**:
    - Requires both `build-verify-and-audit` and `qa-suite-and-coverage` to succeed (`result == 'success'`). Any typecheck, build, secret scan, supply-chain audit, or test failure blocks deployment.
+
+---
+
+## 8. Frontend Performance Budgets & Anonymized Telemetry
+
+FAHAMNI enforces strict multi-chunk bundle budgets and privacy-preserving runtime performance telemetry:
+
+### Bundle Budget Enforcement (`npm run verify:bundle-budget` -> `scripts/verify-bundle-budget.ts`)
+* **Initial Entry JavaScript (`index-*.js`)**: `271.04 KB` (Budget: `<= 300 KB`)
+* **Initial CSS (`index-*.css`)**: `120.70 KB` (Budget: `<= 150 KB`)
+* **Largest Route Chunk (`AdminDashboardView-*.js`)**: `57.60 KB` (Budget: `<= 100 KB`)
+* **PDF Worker (`pdf.worker.min-*.mjs`)**: `1242.10 KB` (Budget: `<= 1500 KB` — loaded lazily on PDF viewer open only)
+* **Vendor PDF (`vendor-pdf-*.js`)**: `432.67 KB` (Budget: `<= 600 KB` — loaded lazily on PDF viewer open only)
+* **Vendor KaTeX (`vendor-katex-*.js`)**: `252.98 KB` (Budget: `<= 350 KB` — loaded lazily on math view open only)
+* **Vendor Firebase (`vendor-firebase-*.js`)**: `96.22 KB` (Budget: `<= 150 KB`)
+
+### Anonymized Telemetry (`src/lib/performanceTelemetry.ts`)
+* **PII Exclusion Guarantee**: Zero student UIDs, email addresses, prompt strings, or document titles are recorded in performance events.
+* **Core Web Vitals Observer**: Measures `LCP` (<= 2500ms), `FCP` (<= 1800ms), `CLS` (<= 0.1), `TTFB` (<= 800ms), and `INP` (<= 200ms).
+* **Route Load Tracking**: Measures dynamic chunk load start/end durations and registers loading timeouts via `lazyTrackedRoute()`.
+

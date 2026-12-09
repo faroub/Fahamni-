@@ -30,40 +30,64 @@ import {
   UiLang,
 } from './types';
 
-const AITutorView = lazy(() =>
+import {
+  initCoreWebVitalsTelemetry,
+  markRouteLoadEnd,
+  markRouteLoadStart,
+} from './lib/performanceTelemetry.ts';
+
+function lazyTrackedRoute<T extends React.ComponentType<any>>(
+  routeId: string,
+  importFn: () => Promise<{ default: T }>
+) {
+  return lazy(() => {
+    markRouteLoadStart(routeId);
+    return importFn()
+      .then((m) => {
+        markRouteLoadEnd(routeId, true);
+        return m;
+      })
+      .catch((err) => {
+        markRouteLoadEnd(routeId, false);
+        throw err;
+      });
+  });
+}
+
+const AITutorView = lazyTrackedRoute('ai-tutor', () =>
   import('./views/AITutorView').then((m) => ({ default: m.AITutorView }))
 );
-const ExamArchiveView = lazy(() =>
+const ExamArchiveView = lazyTrackedRoute('exam-archive', () =>
   import('./views/ExamArchiveView').then((m) => ({ default: m.ExamArchiveView }))
 );
-const SideBySideViewerView = lazy(() =>
+const SideBySideViewerView = lazyTrackedRoute('pdf-viewer', () =>
   import('./views/SideBySideViewerView').then((m) => ({ default: m.SideBySideViewerView }))
 );
-const PracticeCenterView = lazy(() =>
+const PracticeCenterView = lazyTrackedRoute('practice-center', () =>
   import('./views/PracticeCenterView').then((m) => ({ default: m.PracticeCenterView }))
 );
-const WilayaSimulatorModal = lazy(() =>
+const WilayaSimulatorModal = lazyTrackedRoute('wilaya-simulator', () =>
   import('./views/WilayaSimulatorModal').then((m) => ({ default: m.WilayaSimulatorModal }))
 );
-const ActiveExamSessionView = lazy(() =>
+const ActiveExamSessionView = lazyTrackedRoute('active-exam', () =>
   import('./views/ActiveExamSessionView').then((m) => ({ default: m.ActiveExamSessionView }))
 );
-const LearningRoadmapView = lazy(() =>
+const LearningRoadmapView = lazyTrackedRoute('my-learning', () =>
   import('./views/LearningRoadmapView').then((m) => ({ default: m.LearningRoadmapView }))
 );
-const ProgressAnalyticsView = lazy(() =>
+const ProgressAnalyticsView = lazyTrackedRoute('my-progress', () =>
   import('./views/ProgressAnalyticsView').then((m) => ({ default: m.ProgressAnalyticsView }))
 );
-const AchievementsView = lazy(() =>
+const AchievementsView = lazyTrackedRoute('achievements', () =>
   import('./views/AchievementsView').then((m) => ({ default: m.AchievementsView }))
 );
-const ProfileSettingsView = lazy(() =>
+const ProfileSettingsView = lazyTrackedRoute('profile-settings', () =>
   import('./views/ProfileSettingsView').then((m) => ({ default: m.ProfileSettingsView }))
 );
-const AdminDashboardView = lazy(() =>
+const AdminDashboardView = lazyTrackedRoute('admin-dashboard', () =>
   import('./views/AdminDashboardView').then((m) => ({ default: m.AdminDashboardView }))
 );
-const SubscriptionModal = lazy(() =>
+const SubscriptionModal = lazyTrackedRoute('subscription-modal', () =>
   import('./components/SubscriptionModal').then((m) => ({ default: m.SubscriptionModal }))
 );
 
@@ -210,6 +234,10 @@ function FahamniWorkspace() {
       // Non-blocking mastered hydration
     }
   }, [account]);
+
+  useEffect(() => {
+    initCoreWebVitalsTelemetry();
+  }, []);
 
   useEffect(() => {
     void syncMasteredPapers();
