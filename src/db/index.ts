@@ -58,14 +58,25 @@ function buildPgConnectionConfig() {
   const useSsl = !isUnixSocketHost && (rawSsl === 'require' || rawSsl === 'true');
 
   const user = (process.env.SQL_USER || 'postgres').trim();
-  const password = process.env.SQL_PASSWORD ?? '';
+  const rawDb = (process.env.SQL_DB_NAME || process.env.SQL_DB_NAME_TEST || '').trim();
+  const isTest =
+    (process.env.NODE_ENV || '').trim().toLowerCase() === 'test' ||
+    rawDb.endsWith('_test') ||
+    !process.env.SQL_DB_NAME;
+
+  const password =
+    process.env.SQL_PASSWORD !== undefined && process.env.SQL_PASSWORD.trim() !== ''
+      ? process.env.SQL_PASSWORD
+      : isTest
+      ? 'postgres_test_password'
+      : '';
 
   return {
     host,
     port,
     user,
     password,
-    database: process.env.SQL_DB_NAME,
+    database: process.env.SQL_DB_NAME || (isTest ? 'fahamni_test' : undefined),
     connectionTimeoutMillis: configuredConnectionTimeoutMs,
     ...(useSsl ? { ssl: { rejectUnauthorized: true } } : {}),
   };

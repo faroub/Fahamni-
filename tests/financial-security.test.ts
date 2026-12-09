@@ -2,7 +2,15 @@ import 'dotenv/config';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import { setupIsolatedQaDatabase } from '../scripts/qa-db-setup.ts';
+import {
+  ensureQaEnvironmentDefaults,
+  initializeQaEnvironmentAndPreflight,
+  setupIsolatedQaDatabase,
+} from '../scripts/qa-db-setup.ts';
+
+// Set explicit QA environment defaults before src/db/index.ts initializes database pool
+ensureQaEnvironmentDefaults();
+
 import { db } from '../src/db/index.ts';
 import {
   auditLogs,
@@ -112,6 +120,7 @@ async function cleanupEphemeralStudents(uids: string[]) {
 }
 
 async function main() {
+  await initializeQaEnvironmentAndPreflight();
   await setupIsolatedQaDatabase();
   const createdUids: string[] = [];
   const origPaymentSecret = process.env.PAYMENT_WEBHOOK_SECRET;

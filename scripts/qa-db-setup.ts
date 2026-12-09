@@ -31,10 +31,36 @@ export function parseSqlHostAndPort(rawHost: string, defaultPort = 5432): { host
   return { host: hostTrimmed, port: defaultPort };
 }
 
-export function resolveIsolatedTestDbName(): string {
+export function ensureQaEnvironmentDefaults(): string {
+  const currentNodeEnv = (process.env.NODE_ENV || '').trim().toLowerCase();
+  if (currentNodeEnv !== 'production') {
+    process.env.NODE_ENV = 'test';
+    process.env.SQL_HOST = process.env.SQL_HOST || '127.0.0.1';
+    process.env.SQL_USER = process.env.SQL_USER || 'postgres';
+    process.env.SQL_PASSWORD = process.env.SQL_PASSWORD || 'postgres_test_password';
+    process.env.SQL_ADMIN_USER = process.env.SQL_ADMIN_USER || process.env.SQL_USER || 'postgres';
+    process.env.SQL_ADMIN_PASSWORD =
+      process.env.SQL_ADMIN_PASSWORD || process.env.SQL_PASSWORD || 'postgres_test_password';
+    process.env.SQL_DB_NAME = process.env.SQL_DB_NAME || process.env.SQL_DB_NAME_TEST || 'fahamni_test';
+    process.env.SCHEDULER_ENABLED = 'false';
+  }
   const explicitTest = (process.env.SQL_DB_NAME_TEST || '').trim();
   const fromEnv = (process.env.SQL_DB_NAME || '').trim();
-  const candidate = explicitTest || fromEnv || 'fahamni_test';
+  return explicitTest || fromEnv || 'fahamni_test';
+}
+
+export async function initializeQaEnvironmentAndPreflight(): Promise<string> {
+  const targetTestDb = ensureQaEnvironmentDefaults();
+  const preflight = await checkPostgresPreflight(targetTestDb);
+  if (!preflight.ok) {
+    console.error(formatPreflightFailureMessage(preflight));
+    process.exit(1);
+  }
+  return targetTestDb;
+}
+
+export function resolveIsolatedTestDbName(): string {
+  const candidate = ensureQaEnvironmentDefaults();
 
   if (!/^[a-zA-Z0-9_]+$/.test(candidate) || !candidate.endsWith('_test')) {
     throw new Error(
