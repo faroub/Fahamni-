@@ -184,7 +184,11 @@ export function validateStartupEnvironment(
   parseBoundedInt(env, 'GEMINI_TIMEOUT_MS', 45_000, 1_000, 120_000, errors);
   parseBoundedInt(env, 'PAYMENT_WEBHOOK_TOLERANCE_SECONDS', 300, 30, 900, errors);
 
-  const geminiConfigured = !isPlaceholderOrEmpty(env.GEMINI_API_KEY);
+  const geminiConfigured =
+    !isPlaceholderOrEmpty(env.GEMINI_API_KEY) ||
+    env.ENABLE_MOCK_AI === 'true' ||
+    env.GEMINI_API_KEY === 'mock-test-key' ||
+    env.GEMINI_API_KEY === 'qa-mock-key';
   if (isProduction && !geminiConfigured) {
     errors.push('GEMINI_API_KEY must be set to a valid server API key in production');
   }

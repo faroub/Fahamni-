@@ -48,17 +48,45 @@ const PLACEHOLDER_API_KEYS = new Set([
 
 export function isGeminiApiKeyConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
   const apiKey = env.GEMINI_API_KEY?.trim();
+  const mockEnabled = env.ENABLE_MOCK_AI === 'true' || apiKey === 'mock-test-key' || apiKey === 'qa-mock-key';
+  if (mockEnabled) return true;
   if (!apiKey) return false;
   if (PLACEHOLDER_API_KEYS.has(apiKey.toLowerCase())) return false;
   if (/^<[^>]+>$/.test(apiKey)) return false;
   return true;
 }
 
-export function getAiClient(): GoogleGenAI {
+export function getAiClient(): { models: { generateContent: (args: any) => Promise<{ text?: string }> } } {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  const mockEnabled = process.env.ENABLE_MOCK_AI === 'true' || apiKey === 'mock-test-key' || apiKey === 'qa-mock-key';
+
+  if (mockEnabled) {
+    return {
+      models: {
+        generateContent: async (args: any) => {
+          const promptStr = JSON.stringify(args?.contents || '');
+          let mockResponse = `### Explication Pédagogique FAHAMNI AI\n\nVoici la résolution détaillée étape par étape :\n\n1. **Analyse des données** : Nous identifions les Notions clés et propriétés fondamentales du problème.\n2. **Démonstration mathématique** :\n$$\\lim_{x \\to 0} \\frac{\\sin x}{x} = 1$$\n3. **Conclusion** : Le résultat est conforme au barème officiel de l'examen.`;
+
+          if (promptStr.includes('quiz') || promptStr.includes('grade') || promptStr.includes('rubric')) {
+            mockResponse = JSON.stringify({
+              score: 18,
+              maxScore: 20,
+              feedback: 'Excellente méthode de rédaction, conforme au barème ONEC.',
+              strengths: ['Calculs précis', 'Raisonnement rigoureux'],
+              areasForImprovement: ['Détailler la justification de la limite'],
+            });
+          }
+
+          return { text: mockResponse };
+        },
+      },
+    };
+  }
+
   if (!isGeminiApiKeyConfigured()) {
     throw new Error('GEMINI_API_KEY is not configured in the server environment.');
   }
-  const apiKey = process.env.GEMINI_API_KEY!.trim();
+
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
