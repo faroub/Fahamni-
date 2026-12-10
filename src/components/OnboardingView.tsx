@@ -22,12 +22,18 @@ interface OnboardingViewProps {
   onLogout: () => Promise<void>;
 }
 
+interface BranchOption {
+  code: string;
+  label: string;
+  arabicLabel: string;
+}
+
 const LEVEL_OPTIONS: {
   id: EducationLevel;
   title: string;
   arabicTitle: string;
   years: string[];
-  branches: string[];
+  branches: BranchOption[];
 }[] = [
   {
     id: 'BAC',
@@ -35,12 +41,12 @@ const LEVEL_OPTIONS: {
     arabicTitle: 'التعليم الثانوي — البكالوريا (3AS)',
     years: ['3AS'],
     branches: [
-      'Sciences Expérimentales',
-      'Mathématiques',
-      'Techniques Mathématiques',
-      'Gestion et Économie',
-      'Lettres et Philosophie',
-      'Langues Étrangères',
+      { code: 'Sciences Expérimentales', label: 'Sciences Expérimentales', arabicLabel: 'علوم تجريبية' },
+      { code: 'Mathématiques', label: 'Mathématiques', arabicLabel: 'رياضيات' },
+      { code: 'Techniques Mathématiques', label: 'Techniques Mathématiques', arabicLabel: 'تقني رياضي' },
+      { code: 'Gestion et Économie', label: 'Gestion et Économie', arabicLabel: 'تسيير واقتصاد' },
+      { code: 'Lettres et Philosophie', label: 'Lettres et Philosophie', arabicLabel: 'آداب وفلسفة' },
+      { code: 'Langues Étrangères', label: 'Langues Étrangères', arabicLabel: 'لغات أجنبية' },
     ],
   },
   {
@@ -48,7 +54,9 @@ const LEVEL_OPTIONS: {
     title: 'Middle School — BEM (4AM)',
     arabicTitle: 'التعليم المتوسط — البيام (4AM)',
     years: ['4AM'],
-    branches: ['Tronc Commun BEM'],
+    branches: [
+      { code: 'Tronc Commun BEM', label: 'Tronc Commun BEM', arabicLabel: 'جذع مشترك متوسط' },
+    ],
   },
   {
     id: 'UNIVERSITY',
@@ -56,12 +64,12 @@ const LEVEL_OPTIONS: {
     arabicTitle: 'التعليم الجامعي — ليسانس وماستر',
     years: ['L1', 'L2', 'L3', 'M1', 'M2'],
     branches: [
-      'Mathématiques & Informatique (MI)',
-      'Sciences & Technologie (ST)',
-      'Médecine & Pharmacie',
-      'Sciences de la Nature et de la Vie (SNV)',
-      'Sciences Économiques & Gestion',
-      'Droit & Sciences Politiques',
+      { code: 'Mathématiques & Informatique (MI)', label: 'Mathématiques & Informatique (MI)', arabicLabel: 'رياضيات وإعلام آلي (MI)' },
+      { code: 'Sciences & Technologie (ST)', label: 'Sciences & Technologie (ST)', arabicLabel: 'علوم وتكنولوجيا (ST)' },
+      { code: 'Médecine & Pharmacie', label: 'Médecine & Pharmacie', arabicLabel: 'الطب والصيدلة' },
+      { code: 'Sciences de la Nature et de la Vie (SNV)', label: 'Sciences de la Nature et de la Vie (SNV)', arabicLabel: 'علوم الطبيعة والحياة (SNV)' },
+      { code: 'Sciences Économiques & Gestion', label: 'Sciences Économiques & Gestion', arabicLabel: 'علوم اقتصادية وتسيير' },
+      { code: 'Droit & Sciences Politiques', label: 'Droit & Sciences Politiques', arabicLabel: 'حقوق وعلوم سياسية' },
     ],
   },
 ];
@@ -115,7 +123,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
     setEducationLevel(lvl);
     const meta = LEVEL_OPTIONS.find((item) => item.id === lvl)!;
     setAcademicYear(meta.years[0]);
-    setBranch(meta.branches[0]);
+    setBranch(meta.branches[0].code);
   };
 
   const handleSubmit = async () => {
@@ -311,8 +319,8 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                         className="h-11 px-3.5 pe-8 rounded-xl bg-surface-container-low text-sm font-medium text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 cursor-pointer w-full truncate"
                       >
                         {selectedLevelMeta.branches.map((b) => (
-                          <option key={b} value={b}>
-                            {b}
+                          <option key={b.code} value={b.code}>
+                            {uiLang === 'ar' ? b.arabicLabel : b.label}
                           </option>
                         ))}
                       </select>

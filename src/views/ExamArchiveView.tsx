@@ -24,9 +24,12 @@ import { apiFetch, parseApiJson } from '../lib/api';
 import { notifyStudyProgressUpdated } from '../lib/studyProgressEvents';
 import { UserExamUploadModal } from '../components/UserExamUploadModal';
 
+import { UiLang } from '../types';
+
 interface ExamArchiveViewProps {
   onOpenExam: (paperSlug: string, mode: 'split' | 'pdf' | 'ai') => void;
   masteredPaperIds: string[];
+  uiLang?: UiLang;
 }
 
 interface TaxonomyData {
@@ -82,6 +85,7 @@ const YEARS_QUICK = [2024, 2023, 2022, 2021, 2020];
 export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
   onOpenExam,
   masteredPaperIds,
+  uiLang = 'ar',
 }) => {
   const [taxonomy, setTaxonomy] = useState<TaxonomyData | null>(null);
   const [exams, setExams] = useState<DbExamItem[]>([]);
@@ -437,10 +441,10 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
               aria-label="Filter by branch"
               className="bg-surface-container-lowest text-on-surface text-xs font-semibold px-3.5 py-2.5 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer"
             >
-              <option value="">All Branches / كل الشعب</option>
+              <option value="">{uiLang === 'ar' ? 'جميع الشعب' : uiLang === 'fr' ? 'Toutes les filières' : 'All Branches'}</option>
               {(taxonomy?.branches ?? []).map((b) => (
                 <option key={b.id} value={String(b.id)}>
-                  {b.name}
+                  {uiLang === 'ar' && b.arabicName ? b.arabicName : b.name}
                 </option>
               ))}
             </select>
@@ -451,10 +455,10 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
               aria-label="Filter by subject"
               className="bg-surface-container-lowest text-on-surface text-xs font-semibold px-3.5 py-2.5 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer"
             >
-              <option value="">All Subjects / كل المواد</option>
+              <option value="">{uiLang === 'ar' ? 'جميع المواد' : uiLang === 'fr' ? 'Toutes les matières' : 'All Subjects'}</option>
               {(taxonomy?.subjects ?? []).map((s) => (
                 <option key={s.id} value={String(s.id)}>
-                  {s.name}
+                  {uiLang === 'ar' && s.arabicName ? s.arabicName : s.name}
                 </option>
               ))}
             </select>

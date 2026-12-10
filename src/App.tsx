@@ -491,6 +491,7 @@ function FahamniWorkspace() {
                 <ExamArchiveView
                   onOpenExam={handleOpenExam}
                   masteredPaperIds={masteredPaperIds}
+                  uiLang={uiLang}
                 />
               )}
 
