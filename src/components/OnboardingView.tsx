@@ -31,6 +31,7 @@ interface BranchOption {
 const LEVEL_OPTIONS: {
   id: EducationLevel;
   title: string;
+  frenchTitle: string;
   arabicTitle: string;
   years: string[];
   branches: BranchOption[];
@@ -38,6 +39,7 @@ const LEVEL_OPTIONS: {
   {
     id: 'BAC',
     title: 'Secondary — BAC (3AS)',
+    frenchTitle: 'Secondaire — BAC (3AS)',
     arabicTitle: 'التعليم الثانوي — البكالوريا (3AS)',
     years: ['3AS'],
     branches: [
@@ -52,6 +54,7 @@ const LEVEL_OPTIONS: {
   {
     id: 'BEM',
     title: 'Middle School — BEM (4AM)',
+    frenchTitle: 'Moyen — BEM (4AM)',
     arabicTitle: 'التعليم المتوسط — البيام (4AM)',
     years: ['4AM'],
     branches: [
@@ -61,6 +64,7 @@ const LEVEL_OPTIONS: {
   {
     id: 'UNIVERSITY',
     title: 'University — LMD',
+    frenchTitle: 'Université — LMD',
     arabicTitle: 'التعليم الجامعي — ليسانس وماستر',
     years: ['L1', 'L2', 'L3', 'M1', 'M2'],
     branches: [
@@ -282,9 +286,8 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                       }`}
                     >
                       <GraduationCap className="w-5 h-5" aria-hidden="true" />
-                      <span className="text-sm font-bold">{lvl.title}</span>
-                      <span className="text-xs font-arabic text-on-surface-variant">
-                        {lvl.arabicTitle}
+                      <span className="text-sm font-bold">
+                        {uiLang === 'ar' ? lvl.arabicTitle : uiLang === 'fr' ? lvl.frenchTitle : lvl.title}
                       </span>
                     </button>
                   );

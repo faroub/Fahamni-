@@ -228,6 +228,16 @@ export async function ingestExamDocumentsFromManifest(options?: {
   let examPdfsLinked = 0;
   let solutionPdfsLinked = 0;
 
+  // Ensure default education levels exist
+  const levelSeeds = [
+    { code: 'BEM', name: 'Middle School (BEM)', arabicName: 'التعليم المتوسط — البيام', sortOrder: 1 },
+    { code: 'BAC', name: 'Secondary (BAC)', arabicName: 'التعليم الثانوي — البكالوريا', sortOrder: 2 },
+    { code: 'UNIVERSITY', name: 'University (LMD)', arabicName: 'التعليم الجامعي', sortOrder: 3 },
+  ];
+  for (const lvl of levelSeeds) {
+    await db.insert(educationLevels).values(lvl).onConflictDoNothing();
+  }
+
   for (const entry of entries) {
     const subjectId = await resolveSubjectId(entry.subject, entry.subjectArabic);
     const branchId = await resolveBranchId(entry.branch, entry.branchArabic);
