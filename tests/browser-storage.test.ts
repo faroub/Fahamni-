@@ -168,6 +168,77 @@ async function main() {
     }
   });
 
+  // 10. Both localStorage and sessionStorage unavailable simultaneously
+  await runTest('Both localStorage and sessionStorage unavailable handled gracefully without crashing', async () => {
+    const origLocal = window.localStorage;
+    const origSession = window.sessionStorage;
+
+    try {
+      const securityErrStorage = {
+        getItem: () => { throw new DOMException('Insecure', 'SecurityError'); },
+        setItem: () => { throw new DOMException('Insecure', 'SecurityError'); },
+        removeItem: () => { throw new DOMException('Insecure', 'SecurityError'); },
+        clear: () => { throw new DOMException('Insecure', 'SecurityError'); },
+      };
+
+      Object.defineProperty(window, 'localStorage', { value: securityErrStorage, writable: true, configurable: true });
+      Object.defineProperty(window, 'sessionStorage', { value: securityErrStorage, writable: true, configurable: true });
+
+      assert.equal(isStorageAvailable('localStorage'), false);
+      assert.equal(isStorageAvailable('sessionStorage'), false);
+      assert.equal(syncAuthoritativeStorageItem('sync_both_unavailable', sampleSchema), null);
+      clearAuthoritativeStorageItem('clear_both_unavailable');
+    } finally {
+      Object.defineProperty(window, 'localStorage', { value: origLocal, writable: true, configurable: true });
+      Object.defineProperty(window, 'sessionStorage', { value: origSession, writable: true, configurable: true });
+    }
+  });
+
+  // 11. QuotaExceededError handling on setItem
+  await runTest('QuotaExceededError handled gracefully during setItem', async () => {
+    const origStorage = window.localStorage;
+
+    try {
+      Object.defineProperty(window, 'localStorage', {
+        value: {
+          getItem: () => null,
+          setItem: () => {
+            throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+          },
+          removeItem: () => {},
+        },
+        writable: true,
+        configurable: true,
+      });
+
+      const setOk = setParsedStorageItem('localStorage', 'quota_key', sampleSchema, { name: 'Alpha', count: 10 });
+      assert.equal(setOk, false, 'setItem must return false on QuotaExceededError');
+    } finally {
+      Object.defineProperty(window, 'localStorage', { value: origStorage, writable: true, configurable: true });
+    }
+  });
+
+  // 12. Idempotent storage purge and repeated cleanup
+  await runTest('Storage purge and cleanup actions are idempotent with 0 side effects on second run', async () => {
+    window.localStorage.setItem('idempotent_purge_key', '{ malformed json: true ');
+
+    // First run: detects malformed JSON and purges key
+    const run1 = getParsedStorageItem('localStorage', 'idempotent_purge_key', sampleSchema);
+    assert.equal(run1, null);
+    assert.equal(window.localStorage.getItem('idempotent_purge_key'), null);
+
+    // Second run: key is already purged, returns null with 0 side effects
+    const run2 = getParsedStorageItem('localStorage', 'idempotent_purge_key', sampleSchema);
+    assert.equal(run2, null);
+    assert.equal(window.localStorage.getItem('idempotent_purge_key'), null);
+
+    // Clear authoritative item twice
+    clearAuthoritativeStorageItem('authoritative_key');
+    clearAuthoritativeStorageItem('authoritative_key');
+    assert.equal(window.localStorage.getItem('authoritative_key'), null);
+    assert.equal(window.sessionStorage.getItem('authoritative_key'), null);
+  });
+
   console.log(`\nALL ${passedCount}/${passedCount} BROWSER STORAGE TESTS PASSED.`);
 }
 
