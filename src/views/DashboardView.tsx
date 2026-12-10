@@ -21,6 +21,7 @@ import {
   RefreshCw,
   Route,
   SearchCheck,
+  ShieldCheck,
   Sparkles,
   Terminal,
   Verified,
@@ -460,7 +461,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
           <div className="flex items-center gap-4 shrink-0 bg-surface-container-low px-5 py-4 rounded-xl shadow-inner min-w-[230px]">
             <div className="flex items-center justify-center w-12 h-12 rounded-lg bg-primary-container text-on-primary shrink-0">
-              <Hourglass className="w-6 h-6" aria-hidden="true" />
+              {nextMilestone ? (
+                <Hourglass className="w-6 h-6" aria-hidden="true" />
+              ) : (
+                <ShieldCheck className="w-6 h-6" aria-hidden="true" />
+              )}
             </div>
             {nextMilestone ? (
               <div className="flex flex-col">
@@ -481,22 +486,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </span>
               </div>
             ) : (
-              <div className="flex flex-col gap-1">
+              <div className="flex flex-col gap-0.5">
                 <span className="text-[11px] text-on-surface-variant uppercase tracking-wider font-semibold">
-                  {uiLang === 'ar' ? 'الموعد القادم' : uiLang === 'fr' ? 'Prochaine échéance' : 'Next Milestone'}
+                  {uiLang === 'ar' ? 'فضاء دراسي موثق' : uiLang === 'fr' ? 'Espace Homologué' : 'Verified Academic Space'}
                 </span>
-                <span className="text-xs font-medium text-on-surface-variant">
-                  {loading
-                    ? uiLang === 'ar'
-                      ? 'جاري تحميل المواعيد...'
-                      : uiLang === 'fr'
-                        ? 'Chargement du calendrier...'
-                        : 'Loading calendar...'
-                    : uiLang === 'ar'
-                      ? 'لا توجد مواعيد مسجلة'
-                      : uiLang === 'fr'
-                        ? 'Aucune échéance planifiée'
-                        : 'No upcoming dates'}
+                <span className="text-xs font-bold text-primary">
+                  {levelLabel} · {profile.branch || 'Scolaire'}
+                </span>
+                <span className="text-[11px] text-secondary font-semibold">
+                  {uiLang === 'ar' ? 'منهاج وزارة التربية الوطنية' : 'Ministère de l’Éducation'}
                 </span>
               </div>
             )}

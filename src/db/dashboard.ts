@@ -961,21 +961,12 @@ export async function getStudentDashboardData(
       colorToken: s.colorToken,
     }));
 
-    const upcomingExams =
-      levelCode === 'BEM'
-        ? [
-            { title: 'BEM Blanc Régional (4AM)', dateLabel: 'Mai 2026', daysLeft: 42, badge: 'BEM' },
-            { title: 'Session Officielle BEM (ONEC)', dateLabel: 'Juin 2026', daysLeft: 76, badge: 'ONEC' },
-          ]
-        : levelCode === 'UNIVERSITY'
-          ? [
-              { title: 'Contrôles Continus & TP S1', dateLabel: 'Décembre 2026', daysLeft: 18, badge: 'LMD S1' },
-              { title: 'Examens Finaux Semestre 1', dateLabel: 'Janvier 2027', daysLeft: 45, badge: 'LMD' },
-            ]
-          : [
-              { title: 'BAC Blanc National (Wilaya)', dateLabel: 'Mai 2026', daysLeft: 48, badge: '3AS' },
-              { title: 'Baccalauréat Officiel (ONEC)', dateLabel: 'Juin 2026', daysLeft: 84, badge: 'ONEC' },
-            ];
+    const upcomingExams: Array<{
+      title: string;
+      dateLabel: string;
+      daysLeft: number;
+      badge: string;
+    }> = [];
 
     const masteredExamIdSet = new Set(
       progressRows

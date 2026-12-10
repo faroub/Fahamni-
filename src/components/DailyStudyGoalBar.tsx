@@ -14,6 +14,7 @@ import {
   Target,
   Trash2,
   TrendingUp,
+  X,
 } from 'lucide-react';
 import {
   createDashboardDailyTask,
@@ -761,6 +762,12 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
         {showAddTask && (
           <form
             onSubmit={handleCreateTask}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                setShowAddTask(false);
+                setNewTaskTitle('');
+              }
+            }}
             className="p-3.5 rounded-xl bg-surface-container-lowest grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center shadow-xs"
           >
             <input
@@ -771,7 +778,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
               maxLength={140}
               required
               placeholder="New study task (e.g., Résoudre Exercice 3 BAC Physique 2024)"
-              className="sm:col-span-6 px-3 py-2 rounded-lg bg-surface-container-low text-xs text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="sm:col-span-5 px-3 py-2 rounded-lg bg-surface-container-low text-xs text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             />
             <select
               value={newTaskCategory}
@@ -798,18 +805,34 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
               />
               <span className="text-xs text-on-surface-variant shrink-0">min</span>
             </div>
-            <button
-              type="submit"
-              disabled={addingTask}
-              className="sm:col-span-2 py-2 px-3 rounded-lg bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
-            >
-              {addingTask ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Check className="w-3.5 h-3.5" />
-              )}
-              <span>Add</span>
-            </button>
+            <div className="sm:col-span-3 flex items-center gap-1.5">
+              <button
+                type="submit"
+                disabled={addingTask}
+                className="flex-1 py-2 px-2.5 rounded-lg bg-primary text-on-primary text-xs font-semibold hover:bg-primary/90 transition-colors flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                {addingTask ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Check className="w-3.5 h-3.5" />
+                )}
+                <span>Add</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAddTask(false);
+                  setNewTaskTitle('');
+                }}
+                title="Cancel adding task (Esc)"
+                aria-label="Cancel adding task"
+                className="py-2 px-2.5 rounded-lg bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest hover:text-on-surface text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Cancel</span>
+              </button>
+            </div>
           </form>
         )}
 
