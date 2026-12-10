@@ -283,39 +283,43 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 })}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {selectedLevelMeta.years.length > 1 && (
-                  <label className="flex flex-col gap-1.5 text-xs font-semibold text-on-surface">
-                    <span>{uiLang === 'ar' ? 'السنة الدراسية' : uiLang === 'fr' ? 'Niveau d\'Études' : 'Academic Year'}</span>
-                    <select
-                      value={academicYear}
-                      onChange={(e) => setAcademicYear(e.target.value)}
-                      className="h-11 px-3.5 rounded-xl bg-surface-container-low text-sm text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-                    >
-                      {selectedLevelMeta.years.map((y) => (
-                        <option key={y} value={y}>
-                          {y}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
+              {(selectedLevelMeta.years.length > 1 || selectedLevelMeta.branches.length > 1) && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                  {selectedLevelMeta.years.length > 1 && (
+                    <label className="flex flex-col gap-1.5 text-xs font-semibold text-on-surface sm:col-span-1">
+                      <span>{uiLang === 'ar' ? 'السنة الدراسية' : uiLang === 'fr' ? 'Niveau d\'Études' : 'Academic Year'}</span>
+                      <select
+                        value={academicYear}
+                        onChange={(e) => setAcademicYear(e.target.value)}
+                        className="h-11 px-3.5 rounded-xl bg-surface-container-low text-sm font-medium text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 cursor-pointer w-full"
+                      >
+                        {selectedLevelMeta.years.map((y) => (
+                          <option key={y} value={y}>
+                            {y}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
 
-                <label className={`flex flex-col gap-1.5 text-xs font-semibold text-on-surface ${selectedLevelMeta.years.length <= 1 ? 'sm:col-span-2' : ''}`}>
-                  <span>{uiLang === 'ar' ? 'الشعبة / التخصص' : uiLang === 'fr' ? 'Filière / Spécialité' : 'Branch / Specialty'}</span>
-                  <select
-                    value={branch}
-                    onChange={(e) => setBranch(e.target.value)}
-                    className="h-11 px-3.5 rounded-xl bg-surface-container-low text-sm text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-                  >
-                    {selectedLevelMeta.branches.map((b) => (
-                      <option key={b} value={b}>
-                        {b}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
+                  {selectedLevelMeta.branches.length > 1 && (
+                    <label className="flex flex-col gap-1.5 text-xs font-semibold text-on-surface sm:col-span-2">
+                      <span>{uiLang === 'ar' ? 'الشعبة / التخصص' : uiLang === 'fr' ? 'Filière / Spécialité' : 'Branch / Specialty'}</span>
+                      <select
+                        value={branch}
+                        onChange={(e) => setBranch(e.target.value)}
+                        className="h-11 px-3.5 pe-8 rounded-xl bg-surface-container-low text-sm font-medium text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 cursor-pointer w-full truncate"
+                      >
+                        {selectedLevelMeta.branches.map((b) => (
+                          <option key={b} value={b}>
+                            {b}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
+              )}
             </>
           )}
 
