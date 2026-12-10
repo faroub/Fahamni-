@@ -26,6 +26,9 @@ npm install
 
 ## Core Scripts & Commands
 
+> [!TIP]
+> **Local Developer Guide**: For a dedicated step-by-step guide on building, running, and testing locally, see [`docs/LOCAL_TESTING.md`](docs/LOCAL_TESTING.md).
+
 ```bash
 # Typecheck TypeScript source
 npm run lint
