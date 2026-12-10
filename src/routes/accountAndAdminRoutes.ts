@@ -1,5 +1,8 @@
 import type express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
 import { logger } from '../lib/logger.ts';
+import { sanitizeActivePdfBuffer } from '../../scripts/scrape-algeria-bac-exams.ts';
 import {
   createBranchByAdmin,
   createCourseByAdmin,
@@ -328,6 +331,57 @@ export function registerAdminAndDocumentRoutes(
             pdfSource: 'uploaded',
           });
           return pipeConfinedPdfStream(res, storedStream.createReadStream);
+        }
+      }
+
+      // Fallback: If physical PDF was missing in storage/documents, check exam_doc archive directly
+      const manifestPath = path.resolve(process.cwd(), 'exam_doc', 'manifest.json');
+      if (fs.existsSync(manifestPath)) {
+        try {
+          const rawManifest = fs.readFileSync(manifestPath, 'utf8');
+          const manifest = JSON.parse(rawManifest) as {
+            exams?: Array<{ slug: string; examPdfPath?: string; solutionPdfPath?: string }>;
+          };
+          const manifestItem = (manifest.exams || []).find((x) => x.slug === detail.exam.slug);
+          const relPdfPath =
+            kind === 'official_solution'
+              ? manifestItem?.solutionPdfPath
+              : manifestItem?.examPdfPath;
+
+          if (relPdfPath) {
+            const diskPdfPath = path.resolve(process.cwd(), 'exam_doc', relPdfPath);
+            if (fs.existsSync(diskPdfPath)) {
+              const diskBuf = fs.readFileSync(diskPdfPath);
+              if (diskBuf.length > 500) {
+                const cleanBuffer = sanitizeActivePdfBuffer(diskBuf);
+                const filename = path.basename(relPdfPath);
+
+                void uploadAndLinkExamPdf({
+                  examId: detail.exam.id,
+                  target: kind === 'official_solution' ? 'OFFICIAL_SOLUTION' : 'ORIGINAL_EXAM',
+                  fileBase64: cleanBuffer.toString('base64'),
+                  originalFilename: filename,
+                  actorUid: req.account!.uid,
+                  visibility: 'PUBLIC',
+                });
+
+                if (isDownload) {
+                  await incrementExamDownloadCount(detail.exam.id);
+                }
+
+                applyPdfSecurityHeaders(res, {
+                  disposition: isDownload ? 'attachment' : 'inline',
+                  filename,
+                  contentLength: cleanBuffer.length,
+                  cacheMode: 'no-store',
+                  pdfSource: 'uploaded',
+                });
+                return res.send(cleanBuffer);
+              }
+            }
+          }
+        } catch (manifestErr) {
+          logger.warn('exam_doc_fallback_failed', { slug: detail.exam.slug, error: manifestErr });
         }
       }
 
