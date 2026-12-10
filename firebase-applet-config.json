@@ -1,12 +1,12 @@
 {
-  "projectId": "khedmapro-69441",
-  "appId": "1:1056713348064:web:313a1109237f424fbe9185",
-  "apiKey": "AIzaSyAdxmhfclnUoMlXtiVxxbmvHCrJMHoAVdM",
-  "authDomain": "khedmapro-69441.firebaseapp.com",
+  "projectId": "fahamni-app",
+  "appId": "1:1043450321789:web:f94af90880f234665b8a14",
+  "apiKey": "AIzaSyBqDWMsgae3RftDvKkD0okkM8AvvT5Gq0w",
+  "authDomain": "fahamni-app.firebaseapp.com",
   "firestoreDatabaseId": "ai-studio-fahamni-5b47082f-8490-4a1a-8fc0-5332ca989902",
-  "storageBucket": "khedmapro-69441.firebasestorage.app",
-  "messagingSenderId": "1056713348064",
-  "measurementId": "",
-  "oAuthClientId": "1056713348064-lhedmf43olc8ubejrr6q1cb4lg6b7kd2.apps.googleusercontent.com",
+  "storageBucket": "fahamni-app.firebasestorage.app",
+  "messagingSenderId": "1043450321789",
+  "measurementId": "G-5NDB5QERQ4",
+  "oAuthClientId": "1043450321789-v3ik1tbu6huj2p9nk9l692o2le850jk1.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }
