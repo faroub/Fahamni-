@@ -24,9 +24,12 @@ import {
   fetchDailyStudyGoalTrends,
 } from '../services/studyGoalClientService';
 
+import { UiLang } from '../types';
+
 interface DailyGoalsWidgetProps {
   snapshot: DailyStudyGoalSnapshot;
   loading?: boolean;
+  uiLang?: UiLang;
   onSnapshotUpdated: (next: DailyStudyGoalSnapshot) => void;
   onStreakUpdated?: (nextStreakDays: number) => void;
   onGoalUpdated?: () => Promise<void> | void;
@@ -49,6 +52,7 @@ function formatWeekdayShort(dateKey: string): string {
 export const DailyGoalsWidget: React.FC<DailyGoalsWidgetProps> = ({
   snapshot,
   loading = false,
+  uiLang = 'ar',
   onSnapshotUpdated,
   onStreakUpdated,
   onGoalUpdated,
@@ -158,10 +162,9 @@ export const DailyGoalsWidget: React.FC<DailyGoalsWidgetProps> = ({
         <div className="flex items-center gap-2">
           <Target className="w-4 h-4 text-primary shrink-0" />
           <div className="flex flex-col">
-            <h2 className="text-base font-bold text-on-surface leading-tight">Daily Goals</h2>
-            <span className="text-[11px] font-arabic font-semibold text-primary" dir="rtl">
-              الهدف اليومي
-            </span>
+            <h2 className="text-base font-bold text-on-surface leading-tight">
+              {uiLang === 'ar' ? 'الهدف اليومي' : uiLang === 'fr' ? 'Objectif Quotidien' : 'Daily Goals'}
+            </h2>
           </div>
         </div>
 
@@ -180,7 +183,7 @@ export const DailyGoalsWidget: React.FC<DailyGoalsWidgetProps> = ({
                 : 'text-on-surface-variant hover:text-on-surface'
             }`}
           >
-            Time
+            {uiLang === 'ar' ? 'الوقت' : uiLang === 'fr' ? 'Temps' : 'Time'}
           </button>
           <button
             type="button"
@@ -191,7 +194,7 @@ export const DailyGoalsWidget: React.FC<DailyGoalsWidgetProps> = ({
                 : 'text-on-surface-variant hover:text-on-surface'
             }`}
           >
-            Exercises
+            {uiLang === 'ar' ? 'التمارين' : uiLang === 'fr' ? 'Exercices' : 'Exercises'}
           </button>
         </div>
       </div>
@@ -250,11 +253,13 @@ export const DailyGoalsWidget: React.FC<DailyGoalsWidgetProps> = ({
             </span>
             <span className="text-xs font-bold font-code-formula tabular-nums text-on-surface mt-1">
               {isExercisesView
-                ? `${completedExercises} / ${targetExercises} ex`
-                : `${loggedMinutes}m / ${targetMinutes}m`}
+                ? `${completedExercises} / ${targetExercises} ${uiLang === 'ar' ? 'تمرين' : 'ex'}`
+                : `${loggedMinutes}${uiLang === 'ar' ? 'د' : 'm'} / ${targetMinutes}${uiLang === 'ar' ? 'د' : 'm'}`}
             </span>
             <span className="text-[10px] text-on-surface-variant mt-0.5">
-              {activeGoalType === inspectMode ? 'Active target' : 'Secondary metric'}
+              {activeGoalType === inspectMode
+                ? (uiLang === 'ar' ? 'الهدف المستهدف' : uiLang === 'fr' ? 'Objectif Actif' : 'Active target')
+                : (uiLang === 'ar' ? 'مؤشر ثانوي' : uiLang === 'fr' ? 'Indicateur Sec.' : 'Secondary metric')}
             </span>
           </div>
         </div>
@@ -266,8 +271,8 @@ export const DailyGoalsWidget: React.FC<DailyGoalsWidgetProps> = ({
               <CheckCircle2 className="w-4 h-4 text-secondary shrink-0" />
               <span className="font-semibold text-secondary">
                 {isExercisesView
-                  ? `All ${targetExercises} daily exercises completed!`
-                  : `Daily ${targetMinutes}m target achieved!`}
+                  ? (uiLang === 'ar' ? `تم إنجاز جميع التمارين اليومية (${targetExercises})!` : uiLang === 'fr' ? `Tous les ${targetExercises} exercices réalisés !` : `All ${targetExercises} daily exercises completed!`)
+                  : (uiLang === 'ar' ? `تم تحقيق الهدف اليومي (${targetMinutes}د)!` : uiLang === 'fr' ? `Objectif de ${targetMinutes}m atteint !` : `Daily ${targetMinutes}m target achieved!`)}
               </span>
             </>
           ) : (
@@ -275,30 +280,30 @@ export const DailyGoalsWidget: React.FC<DailyGoalsWidgetProps> = ({
               <TrendingUp className="w-4 h-4 text-primary shrink-0" />
               <span className="text-on-surface-variant font-code-formula tabular-nums">
                 {isExercisesView
-                  ? `${remainingExercises} ${remainingExercises === 1 ? 'exercise' : 'exercises'} left today`
-                  : `${remainingMinutes}m left to reach target`}
+                  ? (uiLang === 'ar' ? `متبقي ${remainingExercises} تمارين اليوم` : uiLang === 'fr' ? `${remainingExercises} exercices restants` : `${remainingExercises} exercises left today`)
+                  : (uiLang === 'ar' ? `متبقي ${remainingMinutes}د للوصول للهدف` : uiLang === 'fr' ? `${remainingMinutes}m restants pour l'objectif` : `${remainingMinutes}m left to reach target`)}
               </span>
             </>
           )}
         </div>
       </div>
 
-      {/* Compact Breakdown Rows (Zero-Pill Clean Layout) */}
+      {/* Compact Breakdown Rows */}
       <div className="grid grid-cols-3 gap-2 pt-3 border-t border-outline-variant/25 text-center">
         <div className="flex flex-col gap-0.5">
           <span className="text-[10px] text-on-surface-variant inline-flex items-center justify-center gap-1">
             <Clock className="w-3 h-3 text-primary" />
-            <span>Focus</span>
+            <span>{uiLang === 'ar' ? 'التركيز' : uiLang === 'fr' ? 'Focus' : 'Focus'}</span>
           </span>
           <span className="text-xs font-bold text-on-surface font-code-formula tabular-nums">
-            {loggedMinutes}m
+            {loggedMinutes}{uiLang === 'ar' ? 'د' : 'm'}
           </span>
         </div>
 
         <div className="flex flex-col gap-0.5 border-x border-outline-variant/20">
           <span className="text-[10px] text-on-surface-variant inline-flex items-center justify-center gap-1">
             <Target className="w-3 h-3 text-secondary" />
-            <span>Exercises</span>
+            <span>{uiLang === 'ar' ? 'التمارين' : uiLang === 'fr' ? 'Exercices' : 'Exercises'}</span>
           </span>
           <span className="text-xs font-bold text-on-surface font-code-formula tabular-nums">
             {completedExercises}/{targetExercises}
@@ -308,7 +313,7 @@ export const DailyGoalsWidget: React.FC<DailyGoalsWidgetProps> = ({
         <div className="flex flex-col gap-0.5">
           <span className="text-[10px] text-on-surface-variant inline-flex items-center justify-center gap-1">
             <ListChecks className="w-3 h-3 text-primary" />
-            <span>Tasks</span>
+            <span>{uiLang === 'ar' ? 'المهام' : uiLang === 'fr' ? 'Tâches' : 'Tasks'}</span>
           </span>
           <span className="text-xs font-bold text-on-surface font-code-formula tabular-nums">
             {tasksCompleted}/{tasksTotal}
@@ -325,7 +330,7 @@ export const DailyGoalsWidget: React.FC<DailyGoalsWidgetProps> = ({
           className="flex-1 py-2 px-3 rounded-lg bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-colors flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
         >
           <SlidersHorizontal className="w-3.5 h-3.5" />
-          <span>Define Daily Goal</span>
+          <span>{uiLang === 'ar' ? 'تعديل الهدف اليومي' : uiLang === 'fr' ? 'Ajuster l\'Objectif' : 'Define Daily Goal'}</span>
         </button>
 
         <button
@@ -340,7 +345,7 @@ export const DailyGoalsWidget: React.FC<DailyGoalsWidgetProps> = ({
           }`}
         >
           <History className="w-3.5 h-3.5" />
-          <span>View History</span>
+          <span>{uiLang === 'ar' ? 'السجل التاريخي' : uiLang === 'fr' ? 'Historique' : 'View History'}</span>
           <ChevronDown
             className={`w-3.5 h-3.5 transition-transform duration-200 ${
               historyOpen ? 'rotate-180' : ''

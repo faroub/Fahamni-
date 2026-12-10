@@ -1,4 +1,47 @@
 import { PlanTier, UiLang } from '../types';
+import ar from '../locales/ar.json';
+import fr from '../locales/fr.json';
+import en from '../locales/en.json';
+
+const dictionaries: Record<UiLang, Record<string, unknown>> = { ar, fr, en };
+
+export function t(
+  uiLang: UiLang,
+  keyPath: string,
+  params?: Record<string, string | number>
+): string {
+  const dict = dictionaries[uiLang] || dictionaries.ar;
+  const parts = keyPath.split('.');
+  let current: unknown = dict;
+
+  for (const part of parts) {
+    if (current && typeof current === 'object' && part in (current as Record<string, unknown>)) {
+      current = (current as Record<string, unknown>)[part];
+    } else {
+      let fallback: unknown = dictionaries.en;
+      for (const p of parts) {
+        if (fallback && typeof fallback === 'object' && p in (fallback as Record<string, unknown>)) {
+          fallback = (fallback as Record<string, unknown>)[p];
+        } else {
+          fallback = null;
+          break;
+        }
+      }
+      current = fallback || keyPath;
+      break;
+    }
+  }
+
+  let text = typeof current === 'string' ? current : keyPath;
+
+  if (params) {
+    for (const [paramKey, paramVal] of Object.entries(params)) {
+      text = text.replace(new RegExp(`\\{${paramKey}\\}`, 'g'), String(paramVal));
+    }
+  }
+
+  return text;
+}
 
 export function getLocaleTag(uiLang: UiLang): string {
   if (uiLang === 'ar') return 'ar-DZ';

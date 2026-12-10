@@ -16,6 +16,7 @@ import {
   formatLocalizedDate,
   getLocaleTag,
   localizePlanMeta,
+  t,
 } from '../src/lib/i18n.ts';
 import {
   ApiError,
@@ -209,6 +210,36 @@ async function main() {
     const k1 = createIdempotencyKey('exam');
     const k2 = createIdempotencyKey('exam');
     assert.ok(k1.startsWith('exam-') && k1 !== k2);
+
+    // Verify JSON translation dictionaries exist and have matching keys
+    const arDict = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'src/locales/ar.json'), 'utf8'));
+    const frDict = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'src/locales/fr.json'), 'utf8'));
+    const enDict = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'src/locales/en.json'), 'utf8'));
+
+    function getKeys(obj: any, prefix = ''): string[] {
+      let keys: string[] = [];
+      for (const k of Object.keys(obj)) {
+        const val = obj[k];
+        const keyName = prefix ? `${prefix}.${k}` : k;
+        if (val && typeof val === 'object' && !Array.isArray(val)) {
+          keys.push(...getKeys(val, keyName));
+        } else {
+          keys.push(keyName);
+        }
+      }
+      return keys;
+    }
+
+    const arKeys = getKeys(arDict).sort();
+    const frKeys = getKeys(frDict).sort();
+    const enKeys = getKeys(enDict).sort();
+
+    assert.deepEqual(arKeys, enKeys, 'Arabic dictionary keys must match English dictionary keys');
+    assert.deepEqual(frKeys, enKeys, 'French dictionary keys must match English dictionary keys');
+
+    assert.equal(t('ar', 'common.loading'), 'جاري التحميل...');
+    assert.equal(t('fr', 'common.loading'), 'Chargement...');
+    assert.equal(t('en', 'common.loading'), 'Loading...');
   });
 
   await runTest('parseApiJson handles JSON success, structured server errors, HTML 502 pages, and empty bodies', async () => {

@@ -950,6 +950,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <DailyGoalsWidget
             snapshot={activeDailyGoalSnapshot}
             loading={loading}
+            uiLang={uiLang}
             onSnapshotUpdated={applyDailyGoalSnapshot}
             onStreakUpdated={(nextStreakDays) => {
               setData((prev) =>
