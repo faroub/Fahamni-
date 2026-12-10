@@ -125,7 +125,7 @@ export async function listExamsForStudent(
     if (filters.subjectId) {
       conditions.push(eq(exams.subjectId, filters.subjectId));
     }
-    if (filters.branchId) {
+    if (filters.branchId && (!filters.program || filters.program.toUpperCase() === 'BAC' || filters.program.toUpperCase() === 'ALL')) {
       conditions.push(eq(exams.branchId, filters.branchId));
     }
     if (filters.universityId) {

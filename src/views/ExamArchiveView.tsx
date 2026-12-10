@@ -406,7 +406,12 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
                 key={tab.id}
                 type="button"
                 aria-pressed={programFilter === tab.id}
-                onClick={() => setProgramFilter(tab.id)}
+                onClick={() => {
+                  setProgramFilter(tab.id);
+                  if (tab.id === 'BEM' || tab.id === 'UNIVERSITY') {
+                    setBranchId('');
+                  }
+                }}
                 className={`px-4 py-2 rounded-lg text-xs transition-all whitespace-nowrap cursor-pointer ${
                   programFilter === tab.id
                     ? 'bg-surface-container-lowest text-primary font-bold shadow-sm'

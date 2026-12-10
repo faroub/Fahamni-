@@ -290,6 +290,26 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                     />
                   </div>
                   <div className="flex flex-col gap-1.5">
+                    <label htmlFor="profile-education-level" className="text-xs font-semibold text-on-surface">
+                      Niveau d&apos;Études / الطور الدراسي
+                    </label>
+                    <select
+                      id="profile-education-level"
+                      value={draft.educationLevel}
+                      onChange={(e) => {
+                        const newLevel = e.target.value as 'BAC' | 'BEM' | 'UNIVERSITY';
+                        const newYear = newLevel === 'BEM' ? '4AM' : newLevel === 'UNIVERSITY' ? 'L1' : '3AS';
+                        const newBranch = newLevel === 'BEM' ? 'Tronc Commun BEM' : newLevel === 'UNIVERSITY' ? 'Informatique LMD' : draft.branch || 'Sciences Expérimentales';
+                        setDraft({ ...draft, educationLevel: newLevel, academicYear: newYear, branch: newBranch });
+                      }}
+                      className="w-full h-11 px-3.5 rounded-lg bg-surface-container-low text-on-surface text-sm focus:outline-none"
+                    >
+                      <option value="BEM">BEM (4AM - التعليم المتوسط)</option>
+                      <option value="BAC">BAC (3AS - التعليم الثانوي)</option>
+                      <option value="UNIVERSITY">UNIVERSITY (LMD - التعليم الجامعي)</option>
+                    </select>
+                  </div>
+                  <div className="flex flex-col gap-1.5">
                     <label htmlFor="profile-wilaya" className="text-xs font-semibold text-on-surface">Wilaya de Résidence &amp; Examen</label>
                     <select
                       id="profile-wilaya"
