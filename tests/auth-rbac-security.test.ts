@@ -134,8 +134,31 @@ async function startRbacTestServer(): Promise<TestHarness> {
     },
   });
 
+  const testOptionalAuth = createRequireAuthMiddleware({
+    optional: true,
+    verifyIdToken: async (token: string) => {
+      const entry = tokenMap.get(token);
+      if (!entry) {
+        const err = new Error('Malformed or unknown token') as Error & { code?: string };
+        err.code = 'auth/argument-error';
+        throw err;
+      }
+      if (entry instanceof Error) {
+        throw entry;
+      }
+      return entry;
+    },
+  });
+
   app.get('/api/me', testRequireAuth, (req: AuthRequest, res) => {
     return res.json({ account: req.account });
+  });
+
+  app.get('/api/optional-feed', testOptionalAuth, (req: AuthRequest, res) => {
+    if (req.account) {
+      return res.json({ publicData: 'Welcome', accountData: { uid: req.account.uid, email: req.account.email } });
+    }
+    return res.json({ publicData: 'Welcome Anonymous' });
   });
 
   app.put('/api/me/profile', testRequireAuth, async (req: AuthRequest, res) => {
@@ -427,6 +450,26 @@ async function main() {
         return e;
       };
 
+      // Create a valid student for baseline tests
+      const validStudent = await createEphemeralUser();
+      const validTok = `tok-valid-${crypto.randomUUID()}`;
+      harness.tokenMap.set(
+        validTok,
+        makeDecodedToken({
+          uid: validStudent.uid,
+          email: validStudent.email,
+          email_verified: true,
+        })
+      );
+
+      // Baseline: Valid verified token returns 200 with hydrated account
+      const validResp = await fetch(`${harness.baseUrl}/api/me`, {
+        headers: { Authorization: `Bearer ${validTok}` },
+      });
+      assert.equal(validResp.status, 200);
+      const validBody = await validResp.json();
+      assert.equal(validBody.account.uid, validStudent.uid);
+
       harness.tokenMap.set('tok-expired', makeFbErr('auth/id-token-expired', 'Token expired'));
       harness.tokenMap.set('tok-revoked', makeFbErr('auth/id-token-revoked', 'Token revoked'));
       harness.tokenMap.set('tok-disabled', makeFbErr('auth/user-disabled', 'User disabled'));
@@ -447,9 +490,89 @@ async function main() {
         assert.equal(resp.status, c.expectedStatus, `Token ${c.token} expected ${c.expectedStatus}`);
         const body = await resp.json();
         assert.equal(body.code, c.expectedCode, `Token ${c.token} expected code ${c.expectedCode}`);
+
+        // Verify audit log recorded for revocation denial
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        const auditRows = await db
+          .select()
+          .from(auditLogs)
+          .where(eq(auditLogs.action, `AUTH_REJECTED_${c.expectedCode}`));
+        assert.ok(auditRows.length >= 1, `Audit log must record AUTH_REJECTED_${c.expectedCode}`);
       }
 
-      return 'Expired (401), revoked (401), disabled (403), deleted (401) & invalid (401) tokens enforced';
+      // Token format, malformed Bearer, and length checks
+      const noHeader = await fetch(`${harness.baseUrl}/api/me`);
+      assert.equal(noHeader.status, 401);
+      assert.equal((await noHeader.json()).code, 'AUTH_REQUIRED');
+
+      const basicHeader = await fetch(`${harness.baseUrl}/api/me`, {
+        headers: { Authorization: 'Basic dXNlcjpwYXNz' },
+      });
+      assert.equal(basicHeader.status, 401);
+      assert.equal((await basicHeader.json()).code, 'AUTH_REQUIRED');
+
+      const emptyBearer = await fetch(`${harness.baseUrl}/api/me`, {
+        headers: { Authorization: 'Bearer' },
+      });
+      assert.equal(emptyBearer.status, 401);
+      assert.equal((await emptyBearer.json()).code, 'AUTH_REQUIRED');
+
+      const oversizedBearer = await fetch(`${harness.baseUrl}/api/me`, {
+        headers: { Authorization: `Bearer ${'a'.repeat(9000)}` },
+      });
+      assert.equal(oversizedBearer.status, 401);
+      assert.equal((await oversizedBearer.json()).code, 'INVALID_TOKEN');
+
+      // Optional-auth route tests: anonymous succeeds (200), revoked fails closed (401/403)
+      const optAnonRes = await fetch(`${harness.baseUrl}/api/optional-feed`);
+      assert.equal(optAnonRes.status, 200);
+      assert.equal((await optAnonRes.json()).publicData, 'Welcome Anonymous');
+
+      const optValidRes = await fetch(`${harness.baseUrl}/api/optional-feed`, {
+        headers: { Authorization: `Bearer ${validTok}` },
+      });
+      assert.equal(optValidRes.status, 200);
+      const optValidBody = await optValidRes.json();
+      assert.equal(optValidBody.accountData.uid, validStudent.uid);
+
+      const optRevokedRes = await fetch(`${harness.baseUrl}/api/optional-feed`, {
+        headers: { Authorization: 'Bearer tok-revoked' },
+      });
+      assert.equal(optRevokedRes.status, 401);
+      assert.equal((await optRevokedRes.json()).code, 'SESSION_REVOKED');
+
+      // Injected test verifier bounds: unverified email & empty UID fail closed
+      const unverifiedTok = `tok-unver-injected-${crypto.randomUUID()}`;
+      harness.tokenMap.set(
+        unverifiedTok,
+        makeDecodedToken({
+          uid: 'uid-injected-1',
+          email: 'injected@fahamni.test',
+          email_verified: false,
+        })
+      );
+      const unverRes = await fetch(`${harness.baseUrl}/api/me`, {
+        headers: { Authorization: `Bearer ${unverifiedTok}` },
+      });
+      assert.equal(unverRes.status, 403);
+      assert.equal((await unverRes.json()).code, 'EMAIL_NOT_VERIFIED');
+
+      const emptyUidTok = `tok-empty-uid-${crypto.randomUUID()}`;
+      harness.tokenMap.set(
+        emptyUidTok,
+        makeDecodedToken({
+          uid: '   ',
+          email: 'injected@fahamni.test',
+          email_verified: true,
+        })
+      );
+      const emptyUidRes = await fetch(`${harness.baseUrl}/api/me`, {
+        headers: { Authorization: `Bearer ${emptyUidTok}` },
+      });
+      assert.equal(emptyUidRes.status, 401);
+      assert.equal((await emptyUidRes.json()).code, 'INVALID_TOKEN');
+
+      return 'Expired (401), revoked (401), disabled (403), deleted (401), malformed Bearer, optional-auth fail-closed & audit logs enforced';
     });
 
     // 4. Unverified email accounts rejected (middleware + DB layer)

@@ -125,6 +125,19 @@ export function createRequireAuthMiddleware(options?: {
       decoded = await verifyToken(token);
     } catch (error) {
       const classified = classifyFirebaseAuthError(error);
+      void recordAuditLog({
+        actorUid: null,
+        action: `AUTH_REJECTED_${classified.code}`,
+        entityType: 'auth_session',
+        entityId: classified.code,
+        metadata: {
+          code: classified.code,
+          status: classified.status,
+          path: req.path,
+          method: req.method,
+        },
+      }).catch(() => {});
+
       return res.status(classified.status).json({
         error: classified.message,
         code: classified.code,
