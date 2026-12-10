@@ -26,7 +26,7 @@ import {
 
 import { getAiClient, isGeminiApiKeyConfigured } from '../routes/aiRouteHelpers.ts';
 
-const COMPANION_MODEL = 'gemini-4-hydrogen';
+const COMPANION_MODEL = (process.env.GEMINI_MODEL_NAME || 'gemini-1.5-flash').trim();
 const CACHE_TTL_MS = 10 * 60 * 1000;
 
 export interface StudyCompanionRecommendation {

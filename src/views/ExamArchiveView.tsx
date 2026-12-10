@@ -300,7 +300,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
   return (
     <div className="flex flex-col w-full">
       {/* Breadcrumbs Ribbon */}
-      <div className="px-6 lg:px-8 py-4 bg-surface-container-low flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="px-4 sm:px-6 lg:px-8 py-3.5 sm:py-4 bg-surface-container-low flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
         <div className="flex items-center gap-2 text-on-surface-variant text-xs font-medium flex-wrap">
           <FolderOpen className="w-4 h-4 text-primary" aria-hidden="true" />
           <span>FAHAMNI Academic Core</span>
@@ -329,7 +329,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
       </div>
 
       {/* Hero Search Header */}
-      <div className="px-6 lg:px-8 pt-8 pb-8 bg-surface-container-lowest shadow-sm relative overflow-hidden">
+      <div className="px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 pb-6 sm:pb-8 bg-surface-container-lowest shadow-sm relative overflow-hidden">
         <div className="max-w-6xl relative z-10">
           <div className="flex items-center gap-2 text-primary text-xs font-semibold mb-3">
             <Database className="w-3.5 h-3.5" aria-hidden="true" />
@@ -398,7 +398,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
       </div>
 
       {/* Multi-Layer Filter Console */}
-      <div className="px-6 lg:px-8 py-6 bg-surface flex flex-col gap-4">
+      <div className="px-4 sm:px-6 lg:px-8 py-4 sm:py-6 bg-surface flex flex-col gap-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="inline-flex p-1 rounded-xl bg-surface-container-high shadow-inner overflow-x-auto max-w-full">
             {(

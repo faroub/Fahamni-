@@ -23,7 +23,7 @@ import {
 } from '../services/aiSecurityService.ts';
 import { AssessmentError } from '../services/gradingValidation.ts';
 
-export const MODEL_NAME = 'gemini-4-hydrogen';
+export const MODEL_NAME = (process.env.GEMINI_MODEL_NAME || 'gemini-1.5-flash').trim();
 
 export interface GeminiModelsClient {
   models: {
