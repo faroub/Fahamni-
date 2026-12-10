@@ -715,13 +715,23 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
               <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{detailError}</span>
             </div>
-            <button
-              type="button"
-              onClick={loadExamDetail}
-              className="px-3 py-1 rounded-lg bg-surface-container-lowest text-on-surface text-xs font-bold cursor-pointer"
-            >
-              Réessayer
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={loadExamDetail}
+                className="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface text-xs font-bold cursor-pointer hover:bg-surface-container-low transition-colors"
+              >
+                Réessayer
+              </button>
+              <button
+                type="button"
+                onClick={onBackToArchive}
+                className="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-bold cursor-pointer hover:bg-primary/90 transition-colors flex items-center gap-1.5"
+              >
+                <Archive className="w-3.5 h-3.5" />
+                <span>Retour aux Archives</span>
+              </button>
+            </div>
           </div>
         )}
 
