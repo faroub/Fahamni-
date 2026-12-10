@@ -504,4 +504,23 @@ test.describe('FAHAMNI critical browser workflows', () => {
     const mainContent = page.locator('#main-content');
     await expect(mainContent).toBeFocused();
   });
+
+  test('handles 404 unknown routes and recovers back to the dashboard', async ({
+    page,
+    request,
+    isMobile,
+  }) => {
+    await bootstrapStudent(page, request);
+    await signInAndOnboard(page, isMobile);
+
+    await page.goto('/unknown-page-path-123', { waitUntil: 'domcontentloaded' });
+
+    await expect(
+      page.getByRole('heading', { name: /Page Not Found|الصفحة غير موجودة|Page introuvable/ })
+    ).toBeVisible();
+
+    await page.getByRole('button', { name: /Return to Dashboard|العودة للرئيسية|Retour au tableau de bord/ }).click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  });
 });

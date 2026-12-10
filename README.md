@@ -86,7 +86,7 @@ The QA test suite entries are configured in [`scripts/run-qa-suite.ts`](scripts/
 * **Frontend Suite (`npm run test:frontend`)**: The frontend suite contains all entries classified as frontend tests in `ALL_SUITES`, covering React component rendering, client-side routing, browser storage utilities, and MathText KaTeX parsing in an in-memory JSDOM environment without requiring PostgreSQL.
 * **API Suite (`npm run test:api`)**: The API suite contains all entries classified as API integration tests in `ALL_SUITES`, covering real Express route handlers, middleware pipelines, and HTTP request/response contracts.
 * **E2E Suite (`npm run test:e2e`)**: The E2E suite contains all entries classified as E2E workflow tests in `ALL_SUITES`, covering multi-step student and administrator workflows.
-* **Browser Suite (`npm run test:browser`)**: The browser suite executes Playwright Chromium E2E workflows against a live Express test server instance.
+* **Browser Suite (`npm run test:browser`)**: The browser suite executes Playwright Chromium E2E workflows across desktop (`desktop-chromium`) and mobile (`mobile-chromium` / Pixel 5) viewports against a live Express test server instance. It validates Google sign-in auth, 3-step onboarding, paid-plan & wallet UI states, mobile drawer navigation, side-by-side canvas PDF rendering and downloads, multi-turn AI tutor conversations, active exam session persistence across reloads, 403 admin route restrictions, durable logout, skip links, and 401/403/404/500 UI error recovery.
 
 The actual check count for each file and suite is printed by the QA runner during execution.
 
