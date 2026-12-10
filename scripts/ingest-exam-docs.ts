@@ -103,17 +103,29 @@ async function resolveSubjectId(
     return existing.id;
   }
 
+  const baseCode = subjectName.toUpperCase().replace(/[^A-Z0-9]/g, '_').replace(/_+/g, '_').slice(0, 22);
+  const code = `${baseCode}_${crypto.randomUUID().slice(0, 6)}`;
+
   const [inserted] = await db
     .insert(subjects)
     .values({
-      code: subjectName.toUpperCase().replace(/[^A-Z0-9]/g, '_').slice(0, 30),
+      code,
       name: subjectName,
       arabicName: arabicName || subjectName,
       coefficient: 4,
     })
+    .onConflictDoNothing()
     .returning({ id: subjects.id });
 
-  return inserted.id;
+  if (inserted) return inserted.id;
+
+  const [fallback] = await db
+    .select({ id: subjects.id })
+    .from(subjects)
+    .where(eq(subjects.name, subjectName))
+    .limit(1);
+
+  return fallback.id;
 }
 
 async function resolveBranchId(
@@ -139,18 +151,29 @@ async function resolveBranchId(
     .limit(1);
 
   const levelId = secLevel?.id ?? 1;
+  const baseCode = branchName.toUpperCase().replace(/[^A-Z0-9]/g, '_').replace(/_+/g, '_').slice(0, 22);
+  const code = `${baseCode}_${crypto.randomUUID().slice(0, 6)}`;
 
   const [inserted] = await db
     .insert(branches)
     .values({
       levelId,
-      code: branchName.toUpperCase().replace(/[^A-Z0-9]/g, '_').slice(0, 30),
+      code,
       name: branchName,
       arabicName: branchArabic || branchName,
     })
+    .onConflictDoNothing()
     .returning({ id: branches.id });
 
-  return inserted.id;
+  if (inserted) return inserted.id;
+
+  const [fallback] = await db
+    .select({ id: branches.id })
+    .from(branches)
+    .where(eq(branches.name, branchName))
+    .limit(1);
+
+  return fallback?.id ?? null;
 }
 
 export async function ingestExamDocumentsFromManifest(options?: {

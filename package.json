@@ -12,6 +12,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "db:migrate": "tsx scripts/migrate.ts",
+    "db:setup": "npm run db:migrate && npm run ingest:bac",
     "verify:migrations": "tsx scripts/verify-migrations-pure.ts",
     "verify:secrets": "tsx scripts/verify-bundle-secrets.ts",
     "verify:bundle-budget": "tsx scripts/verify-bundle-budget.ts",
