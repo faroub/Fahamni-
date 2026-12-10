@@ -17,10 +17,12 @@ import {
   Search,
   Sparkles,
   Timer,
+  Upload,
   Verified,
 } from 'lucide-react';
 import { apiFetch, parseApiJson } from '../lib/api';
 import { notifyStudyProgressUpdated } from '../lib/studyProgressEvents';
+import { UserExamUploadModal } from '../components/UserExamUploadModal';
 
 interface ExamArchiveViewProps {
   onOpenExam: (paperSlug: string, mode: 'split' | 'pdf' | 'ai') => void;
@@ -87,6 +89,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [favPendingId, setFavPendingId] = useState<number | null>(null);
   const [bookmarkPendingId, setBookmarkPendingId] = useState<number | null>(null);
+  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
 
   // Full multi-layer Algerian filters (BAC, BEM & University)
   const [searchQuery, setSearchQuery] = useState('');
@@ -300,6 +303,14 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
           </span>
         </div>
         <div className="flex items-center gap-4 text-xs">
+          <button
+            type="button"
+            onClick={() => setIsUploadModalOpen(true)}
+            className="px-3.5 py-1.5 bg-primary text-on-primary text-xs font-bold rounded-xl shadow-xs hover:bg-primary/90 transition-all flex items-center gap-2 cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>Upload Custom Exam (<span className="font-arabic">إختبار خاص</span>)</span>
+          </button>
           <span className="text-on-surface-variant">
             <strong className="text-on-surface font-code-formula">{exams.length}</strong> Matching Papers
           </span>
@@ -828,6 +839,15 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
           </div>
         )}
       </div>
+
+      <UserExamUploadModal
+        isOpen={isUploadModalOpen}
+        onClose={() => setIsUploadModalOpen(false)}
+        uiLang="fr"
+        onExamCreated={(slug) => {
+          onOpenExam(slug, 'split');
+        }}
+      />
     </div>
   );
 };

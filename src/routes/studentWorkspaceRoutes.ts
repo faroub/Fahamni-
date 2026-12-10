@@ -7,6 +7,7 @@ import {
   getDailyStudyGoalTrends,
   getStudentDashboardData,
 } from '../db/dashboard.ts';
+import { uploadAndLinkExamPdf } from '../db/documents.ts';
 import {
   getAcademicTaxonomy,
   getExamDetailAndTrackView,
@@ -31,9 +32,10 @@ import {
   markNotificationRead,
 } from '../db/notifications.ts';
 import { recordTelemetryPerformanceBatch } from '../db/telemetry.ts';
-import { performanceTelemetryPayloadSchema } from './apiSchemas.ts';
+import { and, eq, or } from 'drizzle-orm';
+import { performanceTelemetryPayloadSchema, userCustomExamUploadSchema } from './apiSchemas.ts';
 import { type AnalyticsTimeframe, getStudentProgressAnalytics } from '../db/progress.ts';
-import { auditLogs } from '../db/schema.ts';
+import { auditLogs, branches, exams, subjects } from '../db/schema.ts';
 import {
   cancelPendingPayment,
   FinancialError,
@@ -567,6 +569,144 @@ export function registerStudentDashboardAndExamRoutes(
       return res.json({ examId, isMastered });
     } catch (error) {
       return handleApiRouteError(res, req, error, 'Failed to update mastery status.');
+    }
+  });
+
+  app.post('/api/exams/custom-upload', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const parsed = userCustomExamUploadSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Invalid custom exam upload payload.',
+          code: 'INVALID_UPLOAD_PAYLOAD',
+        });
+      }
+
+      const { title, program, year, subjectName, branchName, examPdfBase64, solutionPdfBase64, visibility } = parsed.data;
+
+      // 1. Resolve or create subject & branch
+      const [existingSub] = await db
+        .select({ id: subjects.id })
+        .from(subjects)
+        .where(eq(subjects.name, subjectName))
+        .limit(1);
+
+      let subjectId = existingSub?.id;
+      if (!subjectId) {
+        const subCode = `SUB_${subjectName.toUpperCase().replace(/[^A-Z0-9]/g, '_').slice(0, 15)}_${crypto.randomUUID().slice(0, 6)}`;
+        const [newSub] = await db
+          .insert(subjects)
+          .values({
+            code: subCode,
+            name: subjectName,
+            arabicName: subjectName,
+            coefficient: 4,
+          })
+          .returning({ id: subjects.id });
+        subjectId = newSub.id;
+      }
+
+      let branchId: number | null = null;
+      if (branchName) {
+        const [existingBranch] = await db
+          .select({ id: branches.id })
+          .from(branches)
+          .where(eq(branches.name, branchName))
+          .limit(1);
+        if (existingBranch) {
+          branchId = existingBranch.id;
+        } else {
+          const brCode = `BR_${branchName.toUpperCase().replace(/[^A-Z0-9]/g, '_').slice(0, 15)}_${crypto.randomUUID().slice(0, 6)}`;
+          const [newBranch] = await db
+            .insert(branches)
+            .values({
+              levelId: 1,
+              code: brCode,
+              name: branchName,
+              arabicName: branchName,
+            })
+            .returning({ id: branches.id });
+          branchId = newBranch.id;
+        }
+      }
+
+      const cleanTitle = title.trim();
+      const slugTitle = cleanTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+      const slug = `custom-${slugTitle.slice(0, 40)}-${crypto.randomUUID().slice(0, 8)}`;
+      const pubStatus = visibility === 'PUBLIC' ? 'PUBLISHED' : 'PRIVATE';
+
+      // 2. Insert new custom exam record
+      const [newExam] = await db
+        .insert(exams)
+        .values({
+          slug,
+          title: cleanTitle,
+          arabicTitle: cleanTitle,
+          program,
+          year,
+          sessionLabel: 'Examen Personnel',
+          subjectId,
+          branchId,
+          coeff: 4,
+          durationMinutes: 180,
+          difficultyScore: 3,
+          difficultyLabel: 'Moyen',
+          topicsJson: ['Examen Personnel'],
+          source: `Téléversé par ${req.account!.fullName || req.account!.email}`,
+          verificationStatus: 'VERIFIED',
+          publicationStatus: pubStatus,
+        })
+        .returning();
+
+      // 3. Upload & Link Sujet PDF
+      const sujetLink = await uploadAndLinkExamPdf({
+        examId: newExam.id,
+        target: 'ORIGINAL_EXAM',
+        fileBase64: examPdfBase64,
+        originalFilename: `${slugTitle.slice(0, 30)}-sujet.pdf`,
+        actorUid: req.account!.uid,
+        visibility: visibility === 'PUBLIC' ? 'PUBLIC' : 'PRIVATE',
+      });
+
+      let solutionLink = null;
+      if (solutionPdfBase64) {
+        solutionLink = await uploadAndLinkExamPdf({
+          examId: newExam.id,
+          target: 'OFFICIAL_SOLUTION',
+          fileBase64: solutionPdfBase64,
+          originalFilename: `${slugTitle.slice(0, 30)}-corrige.pdf`,
+          actorUid: req.account!.uid,
+          visibility: visibility === 'PUBLIC' ? 'PUBLIC' : 'PRIVATE',
+        });
+      }
+
+      void recordAuditLog({
+        actorUid: req.account!.uid,
+        action: 'USER_UPLOAD_CUSTOM_EXAM',
+        entityType: 'exam',
+        entityId: String(newExam.id),
+        metadata: {
+          title: newExam.title,
+          slug: newExam.slug,
+          hasSolution: Boolean(solutionPdfBase64),
+          visibility,
+        },
+      });
+
+      return res.status(201).json({
+        ok: true,
+        exam: {
+          id: newExam.id,
+          slug: newExam.slug,
+          title: newExam.title,
+          program: newExam.program,
+          year: newExam.year,
+        },
+        sujetDocumentId: sujetLink.document.id,
+        solutionDocumentId: solutionLink?.document.id ?? null,
+      });
+    } catch (error) {
+      return handleApiRouteError(res, req, error, 'Failed to upload custom exam.');
     }
   });
 

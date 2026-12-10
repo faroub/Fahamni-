@@ -127,6 +127,19 @@ export const adminPdfUploadSchema = z
   })
   .strict();
 
+export const userCustomExamUploadSchema = z
+  .object({
+    title: z.string().trim().min(3, 'Title must be at least 3 characters.').max(120),
+    program: z.enum(['BAC', 'BEM', 'UNIVERSITY']).optional().default('BAC'),
+    year: z.number().int().min(1995).max(2030).optional().default(new Date().getFullYear()),
+    subjectName: z.string().trim().min(1, 'Subject is required.').max(120),
+    branchName: z.string().trim().max(120).optional().nullable(),
+    examPdfBase64: z.string().min(40, 'Exam PDF file is required.').max(MAX_PDF_BASE64_CHARS + 128, 'Exam PDF exceeds 12 MB limit.'),
+    solutionPdfBase64: z.string().max(MAX_PDF_BASE64_CHARS + 128, 'Solution PDF exceeds 12 MB limit.').optional().nullable(),
+    visibility: z.enum(['PRIVATE', 'AUTHENTICATED', 'PUBLIC']).optional().default('PRIVATE'),
+  })
+  .strict();
+
 export const createConversationSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
   subjectName: z.string().trim().min(1).max(80).optional(),
