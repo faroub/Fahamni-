@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { Pool } from 'pg';
 import { runDatabaseMigrations } from './migrate.ts';
+import { ingestExamDocumentsFromManifest } from './ingest-exam-docs.ts';
 
 export const QA_DB_SETUP_ADVISORY_LOCK_ID = 887463201;
 
@@ -405,13 +406,11 @@ async function seedDeterministicTaxonomy(testDbName: string): Promise<void> {
        WHERE item_type = 'EXAM'
          AND item_id IN (
            SELECT id FROM exams
-           WHERE NOT (slug = ANY($1::text[]))
-         );`,
-      [[...DETERMINISTIC_EXAM_SLUGS]]
+           WHERE slug LIKE 'qa-%'
+         );`
     );
     await pool.query(
-      `DELETE FROM exams WHERE NOT (slug = ANY($1::text[]));`,
-      [[...DETERMINISTIC_EXAM_SLUGS]]
+      `DELETE FROM exams WHERE slug LIKE 'qa-%';`
     );
 
     const levelSeeds = [
@@ -763,6 +762,13 @@ export async function setupIsolatedQaDatabase(options?: { allowConcurrent?: bool
 
     await applySqlMigrations(testDbName);
     await seedDeterministicTaxonomy(testDbName);
+    if (process.env.INGEST_TEST_EXAMS === 'true') {
+      try {
+        await ingestExamDocumentsFromManifest({ dryRun: false });
+      } catch (ingestErr) {
+        console.warn('[qa-db-setup] Manifest ingestion warning:', ingestErr);
+      }
+    }
   } finally {
     if (lockAcquired) {
       await lockPool.query('SELECT pg_advisory_unlock($1)', [QA_DB_SETUP_ADVISORY_LOCK_ID]).catch(() => undefined);

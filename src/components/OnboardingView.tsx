@@ -31,9 +31,9 @@ const LEVEL_OPTIONS: {
 }[] = [
   {
     id: 'BAC',
-    title: 'Secondary — BAC',
-    arabicTitle: 'التعليم الثانوي — البكالوريا',
-    years: ['3AS', '2AS', '1AS'],
+    title: 'Secondary — BAC (3AS)',
+    arabicTitle: 'التعليم الثانوي — البكالوريا (3AS)',
+    years: ['3AS'],
     branches: [
       'Sciences Expérimentales',
       'Mathématiques',
@@ -45,9 +45,9 @@ const LEVEL_OPTIONS: {
   },
   {
     id: 'BEM',
-    title: 'Middle School — BEM',
-    arabicTitle: 'التعليم المتوسط — شهادة التعليم المتوسط',
-    years: ['4AM', '3AM', '2AM', '1AM'],
+    title: 'Middle School — BEM (4AM)',
+    arabicTitle: 'التعليم المتوسط — البيام (4AM)',
+    years: ['4AM'],
     branches: ['Tronc Commun BEM'],
   },
   {
@@ -284,27 +284,29 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <label className="flex flex-col gap-1.5 text-xs font-semibold text-on-surface">
-                  <span>{uiLang === 'ar' ? 'السنة الدراسية' : 'Academic Year'}</span>
-                  <select
-                    value={academicYear}
-                    onChange={(e) => setAcademicYear(e.target.value)}
-                    className="h-11 px-3.5 rounded-xl bg-surface-container-low text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30"
-                  >
-                    {selectedLevelMeta.years.map((y) => (
-                      <option key={y} value={y}>
-                        {y}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                {selectedLevelMeta.years.length > 1 && (
+                  <label className="flex flex-col gap-1.5 text-xs font-semibold text-on-surface">
+                    <span>{uiLang === 'ar' ? 'السنة الدراسية' : uiLang === 'fr' ? 'Niveau d\'Études' : 'Academic Year'}</span>
+                    <select
+                      value={academicYear}
+                      onChange={(e) => setAcademicYear(e.target.value)}
+                      className="h-11 px-3.5 rounded-xl bg-surface-container-low text-sm text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                    >
+                      {selectedLevelMeta.years.map((y) => (
+                        <option key={y} value={y}>
+                          {y}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
 
-                <label className="flex flex-col gap-1.5 text-xs font-semibold text-on-surface">
-                  <span>{uiLang === 'ar' ? 'الشعبة / التخصص' : 'Branch / Specialty'}</span>
+                <label className={`flex flex-col gap-1.5 text-xs font-semibold text-on-surface ${selectedLevelMeta.years.length <= 1 ? 'sm:col-span-2' : ''}`}>
+                  <span>{uiLang === 'ar' ? 'الشعبة / التخصص' : uiLang === 'fr' ? 'Filière / Spécialité' : 'Branch / Specialty'}</span>
                   <select
                     value={branch}
                     onChange={(e) => setBranch(e.target.value)}
-                    className="h-11 px-3.5 rounded-xl bg-surface-container-low text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30"
+                    className="h-11 px-3.5 rounded-xl bg-surface-container-low text-sm text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
                   >
                     {selectedLevelMeta.branches.map((b) => (
                       <option key={b} value={b}>

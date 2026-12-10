@@ -201,7 +201,7 @@ async function main() {
     );
 
     // Step 1 -> select BEM, verify academic year updates cleanly -> Continue to Step 2
-    fireEvent.click(screen.getByText('Middle School — BEM'));
+    fireEvent.click(screen.getByText(/Middle School — BEM/i));
     fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
 
     // Step 2 -> clear Full Name, proceed to Step 3 and submit -> verify validation brings user back with alert
