@@ -618,6 +618,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             void Promise.resolve(onGoalUpdated?.());
           }}
           onGoalUpdated={onGoalUpdated}
+          uiLang={uiLang}
         />
 
         {/* Proactive Study Assistant: Daily Pace Diagnosis & Actionable Micro-Tips */}
@@ -628,6 +629,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           subjectMastery={data?.subjectMastery}
           recommendedLessons={data?.recommendedLessons}
           loading={loading}
+          uiLang={uiLang}
           onNavigate={onNavigate}
           onStartQuickSession={handleStartQuickSessionFromToast}
           onStartSimulator={onStartSimulator}
@@ -643,14 +645,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <span className="w-10 h-10 rounded-xl bg-primary-container text-on-primary flex items-center justify-center">
                 <Bot className="w-5 h-5" aria-hidden="true" />
               </span>
-              <span className="text-[11px] font-bold text-secondary">OCR &amp; Multilingual</span>
+              <span className="text-[11px] font-bold text-secondary">
+                {uiLang === 'ar' ? 'ذكاء متعدد اللغات' : uiLang === 'fr' ? 'OCR & Multilingue' : 'OCR & Multilingual'}
+              </span>
             </div>
             <div>
-              <h2 className="text-lg font-bold text-on-surface">Ask AI Tutor</h2>
-              <span className="text-xs text-primary font-bold font-arabic">أستاذك الذكي 24/7</span>
+              <h2 className="text-lg font-bold text-on-surface">
+                {uiLang === 'ar' ? 'الأستاذ الذكي 24/7' : uiLang === 'fr' ? 'Tuteur IA FAHAMNI' : 'Ask AI Tutor'}
+              </h2>
             </div>
             <p className="text-xs text-on-surface-variant leading-relaxed">
-              Step-by-step pedagogical explanations in Arabic, Algerian Darija, French, or English with image &amp; PDF parsing.
+              {uiLang === 'ar'
+                ? 'شرح بيداغوجي مبسط خطوة بخطوة باللغات العربية، الدارجة الجزائرية، والفرنسية مع استخراج النصوص من الصور والملفات.'
+                : uiLang === 'fr'
+                  ? 'Explications pédagogiques étape par étape en arabe, darija, français ou anglais.'
+                  : 'Step-by-step pedagogical explanations in Arabic, Algerian Darija, French, or English with image & PDF parsing.'}
             </p>
           </div>
           <button
@@ -659,7 +668,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             className="mt-5 w-full py-2.5 px-4 rounded-lg bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-all flex items-center justify-center gap-2 shadow-[0_2px_8px_rgba(36,89,211,0.25)] cursor-pointer whitespace-nowrap"
           >
             <Sparkles className="w-4 h-4" aria-hidden="true" />
-            <span>Launch AI Tutor</span>
+            <span>{uiLang === 'ar' ? 'طرح سؤال على الأستاذ الذكي' : uiLang === 'fr' ? 'Lancer le Tuteur IA' : 'Launch AI Tutor'}</span>
           </button>
         </div>
 
@@ -677,11 +686,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </span>
             </div>
             <div>
-              <h2 className="text-lg font-bold text-on-surface">BAC, BEM &amp; Univ Archive</h2>
-              <span className="text-xs text-primary font-bold font-arabic">بنك الامتحانات الرسمية</span>
+              <h2 className="text-lg font-bold text-on-surface">
+                {levelLabel === 'BEM'
+                  ? (uiLang === 'ar' ? 'أرشيف امتحانات البيام (BEM)' : uiLang === 'fr' ? 'Archives Épreuves BEM' : 'BEM Exam Archive')
+                  : levelLabel === 'UNIVERSITY'
+                    ? (uiLang === 'ar' ? 'أرشيف الامتحانات الجامعية' : uiLang === 'fr' ? 'Archives Universitaires' : 'University Exam Archive')
+                    : (uiLang === 'ar' ? 'أرشيف البكالوريا والامتحانات' : uiLang === 'fr' ? 'Archives Examens BAC' : 'BAC & Exam Archive')}
+              </h2>
             </div>
             <p className="text-xs text-on-surface-variant leading-relaxed">
-              Official ministry &amp; Algerian university exams filterable by branch, faculty, semester, and year.
+              {levelLabel === 'BEM'
+                ? (uiLang === 'ar'
+                    ? 'مواضيع وحلول شهادة التعليم المتوسط من سنة 2018 إلى 2026 مع التصحيح النموذجي.'
+                    : uiLang === 'fr'
+                      ? 'Sujets et corrigés officiels du BEM (4AM) de 2018 à 2026.'
+                      : 'Official BEM middle school exam papers and official solutions from 2018 to 2026.')
+                : (uiLang === 'ar'
+                    ? 'مواضيع وحلول الامتحانات الرسمية من وزارة التربية والتعليم العالي مقسمة حسب السنوات والشعب.'
+                    : uiLang === 'fr'
+                      ? 'Sujets et corrigés officiels du Ministère et des universités algériennes.'
+                      : 'Official ministry & Algerian university exams filterable by branch, faculty, semester, and year.')}
             </p>
           </div>
           <button
@@ -690,7 +714,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             className="mt-5 w-full py-2.5 px-4 rounded-lg bg-surface-container-low text-on-surface text-xs font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
           >
             <SearchCheck className="w-4 h-4" aria-hidden="true" />
-            <span>Browse Exam Archive</span>
+            <span>{uiLang === 'ar' ? 'تصفح أرشيف الامتحانات' : uiLang === 'fr' ? 'Parcourir les Archives' : 'Browse Exam Archive'}</span>
           </button>
         </div>
 
@@ -700,14 +724,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <span className="w-10 h-10 rounded-xl bg-secondary-container text-on-secondary-container flex items-center justify-center">
                 <Brain className="w-5 h-5" aria-hidden="true" />
               </span>
-              <span className="text-[11px] font-bold text-secondary">Timed Modes</span>
+              <span className="text-[11px] font-bold text-secondary">
+                {uiLang === 'ar' ? 'تحديات مؤقتة' : uiLang === 'fr' ? 'Modes Chronométrés' : 'Timed Modes'}
+              </span>
             </div>
             <div>
-              <h2 className="text-lg font-bold text-on-surface">Practice Center</h2>
-              <span className="text-xs text-primary font-bold font-arabic">مركز التدريب والتحديات</span>
+              <h2 className="text-lg font-bold text-on-surface">
+                {uiLang === 'ar' ? 'مركز التدريب والتحديات' : uiLang === 'fr' ? 'Centre d\'Entraînement' : 'Practice Center'}
+              </h2>
             </div>
             <p className="text-xs text-on-surface-variant leading-relaxed">
-              Interactive quizzes, flashcards, and timed Wilaya BAC Blanc simulations with automatic AI grading.
+              {uiLang === 'ar'
+                ? 'اختبارات كويز تفاعلية، بطاقات مراجعة، وتمارين محاكاة بالوقت مع تصحيح ذكي فوري.'
+                : uiLang === 'fr'
+                  ? 'Quizz interactifs, flashcards et simulations d\'examens chronométrés.'
+                  : 'Interactive quizzes, flashcards, and timed Wilaya BAC Blanc simulations with automatic AI grading.'}
             </p>
           </div>
           <button
@@ -716,7 +747,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             className="mt-5 w-full py-2.5 px-4 rounded-lg bg-surface-container-low text-on-surface text-xs font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
           >
             <PlayCircle className="w-4 h-4" aria-hidden="true" />
-            <span>Start Practice Drill</span>
+            <span>{uiLang === 'ar' ? 'بدء التمارين والتحديات' : uiLang === 'fr' ? 'Commencer l\'Entraînement' : 'Start Practice Drill'}</span>
           </button>
         </div>
 
@@ -726,14 +757,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <span className="w-10 h-10 rounded-xl bg-surface-container-high text-primary flex items-center justify-center">
                 <Route className="w-5 h-5" aria-hidden="true" />
               </span>
-              <span className="text-[11px] font-semibold text-on-surface-variant">Digital Paths</span>
+              <span className="text-[11px] font-semibold text-on-surface-variant">
+                {uiLang === 'ar' ? 'مسارات رقمية' : uiLang === 'fr' ? 'Parcours Numériques' : 'Digital Paths'}
+              </span>
             </div>
             <div>
-              <h2 className="text-lg font-bold text-on-surface">Learning Roadmap</h2>
-              <span className="text-xs text-primary font-bold font-arabic">خطة المراجعة الذكية</span>
+              <h2 className="text-lg font-bold text-on-surface">
+                {uiLang === 'ar' ? 'خطة المراجعة الذكية' : uiLang === 'fr' ? 'Plan de Révision' : 'Learning Roadmap'}
+              </h2>
             </div>
             <p className="text-xs text-on-surface-variant leading-relaxed">
-              Structured digital lessons and revision schedules prioritized by official Algerian coefficients.
+              {uiLang === 'ar'
+                ? 'دروس ملخصة وجداول مراجعة مرتبة حسب المعاملات الرسمية لوزارة التربية الوطنية.'
+                : uiLang === 'fr'
+                  ? 'Leçons condensées et programmes de révision priorisés par les coefficients officiels.'
+                  : 'Structured digital lessons and revision schedules prioritized by official Algerian coefficients.'}
             </p>
           </div>
           <button
@@ -742,7 +780,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             className="mt-5 w-full py-2.5 px-4 rounded-lg bg-surface-container-low text-on-surface text-xs font-semibold hover:bg-surface-container transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
           >
             <Calendar className="w-4 h-4" aria-hidden="true" />
-            <span>View Study Plan</span>
+            <span>{uiLang === 'ar' ? 'عرض خطة المراجعة' : uiLang === 'fr' ? 'Voir le Plan' : 'View Study Plan'}</span>
           </button>
         </div>
       </section>
@@ -764,24 +802,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <section className="flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <h2 className="text-xl font-bold text-on-surface tracking-tight">
-                Recommended Digital Lessons{' '}
-                <span className="text-on-surface-variant font-normal text-base font-arabic">
-                  / دروس موصى بها لمستواك
-                </span>
+                {uiLang === 'ar'
+                  ? 'دروس دراسية موصى بها لمستواك'
+                  : uiLang === 'fr'
+                    ? 'Leçons Numériques Recommandées'
+                    : 'Recommended Digital Lessons'}
               </h2>
               <button
                 type="button"
                 onClick={() => onNavigate('my-learning')}
                 className="text-xs text-primary hover:underline font-semibold flex items-center gap-1 cursor-pointer"
               >
-                Full Roadmap <ChevronRight className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
+                {uiLang === 'ar' ? 'الخطة الكاملة' : uiLang === 'fr' ? 'Parcours Complet' : 'Full Roadmap'} <ChevronRight className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
               </button>
             </div>
 
             {loading ? (
               <div className="rounded-2xl bg-surface-container-lowest p-8 flex items-center justify-center gap-2 text-xs text-on-surface-variant">
                 <Loader2 className="w-4 h-4 animate-spin text-primary" aria-hidden="true" />
-                <span>Loading recommended courses from PostgreSQL...</span>
+                <span>{uiLang === 'ar' ? 'جاري تحميل الدروس الموصى بها...' : uiLang === 'fr' ? 'Chargement des leçons recommandées...' : 'Loading recommended courses from PostgreSQL...'}</span>
               </div>
             ) : (
               <div className="flex flex-col gap-3.5">
@@ -802,7 +841,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             <span className="font-code-formula">Coeff {course.coefficient}</span>
                             <span aria-hidden="true">·</span>
                             <span className="font-code-formula text-secondary font-semibold">
-                              {course.progressPercent}% Complete
+                              {course.progressPercent}% {uiLang === 'ar' ? 'مكتمل' : 'Complete'}
                             </span>
                           </div>
                           <h3 className="text-base text-on-surface font-bold mt-0.5">
@@ -821,7 +860,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         className="shrink-0 py-2 px-4 rounded-lg bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-all flex items-center justify-center gap-2 shadow-xs cursor-pointer whitespace-nowrap"
                       >
                         <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
-                        <span>Study with AI</span>
+                        <span>{uiLang === 'ar' ? 'دراسة مع الأستاذ الذكي' : uiLang === 'fr' ? 'Étudier avec l\'IA' : 'Study with AI'}</span>
                       </button>
                     </div>
 
@@ -834,11 +873,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       </div>
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between text-xs text-on-surface-variant gap-1">
                         <span>
-                          Next Lesson:{' '}
+                          {uiLang === 'ar' ? 'الدرس القادم:' : uiLang === 'fr' ? 'Prochaine leçon:' : 'Next Lesson:'}{' '}
                           <strong className="text-on-surface">{course.nextLessonTitle}</strong>
                         </span>
                         <span className="font-code-formula text-xs">
-                          {course.completedCount}/{course.lessonsCount} lessons · {course.estimatedMinutes} min
+                          {course.completedCount}/{course.lessonsCount} {uiLang === 'ar' ? 'دروس' : 'lessons'} · {course.estimatedMinutes} min
                         </span>
                       </div>
                     </div>
@@ -865,7 +904,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <section className="rounded-2xl bg-gradient-to-br from-primary-container to-primary text-on-primary p-6 sm:p-7 shadow-md relative overflow-hidden flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-3 relative z-10">
               <span className="text-xs font-bold text-secondary-fixed uppercase tracking-wider">
-                Timed Mock Exam Simulation · محاكاة رسمية
+                {uiLang === 'ar' ? 'محاكاة رسمية بالوقت' : uiLang === 'fr' ? 'Simulation Chronométrée Officielle' : 'Timed Mock Exam Simulation'}
               </span>
               <span className="font-code-formula text-xs text-on-primary-container">
                 ONEC 0.25-pt Rubric
@@ -874,16 +913,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             <div className="flex flex-col gap-1.5 relative z-10">
               <h3 className="text-xl font-bold text-on-primary leading-snug">
-                Wilaya BAC Blanc Simulator &amp; Instant AI Grading
+                {uiLang === 'ar'
+                  ? `محاكاة امتحان ${levelLabel} التجريبي والتصحيح الفوري`
+                  : uiLang === 'fr'
+                    ? `Simulation d'Examen ${levelLabel} & Correction Instantanée`
+                    : `Wilaya ${levelLabel} Blanc Simulator & Instant AI Grading`}
               </h3>
               <p className="text-xs sm:text-sm text-on-primary-container max-w-2xl leading-relaxed">
-                Practice under authentic timed exam conditions with Sujet 1 / Sujet 2 selection, handwritten sheet upload, and immediate step-by-step AI grading.
+                {uiLang === 'ar'
+                  ? 'تدرب في ظروف امتحان رسمية بالوقت المحدد مع اختيار الموضوع الأول أو الثاني والتصحيح الفوري بالذكاء الاصطناعي.'
+                  : uiLang === 'fr'
+                    ? 'Entraînez-vous dans les conditions officielles d\'examen chronométré avec correction IA instantanée.'
+                    : 'Practice under authentic timed exam conditions with Sujet 1 / Sujet 2 selection and immediate step-by-step AI grading.'}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-4 pt-2 relative z-10">
               <span className="text-xs text-on-primary-container">
-                Tailored to {profile.branch} ({levelLabel})
+                {uiLang === 'ar' ? `مخصص لـ ${profile.branch || levelLabel}` : `Tailored to ${profile.branch} (${levelLabel})`}
               </span>
               <button
                 type="button"
@@ -891,7 +938,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 className="py-2.5 px-5 rounded-lg bg-surface-container-lowest text-primary text-xs font-bold hover:bg-surface-container-low transition-all shadow-sm flex items-center gap-2 cursor-pointer whitespace-nowrap"
               >
                 <Terminal className="w-4 h-4" aria-hidden="true" />
-                <span>Launch Timed Simulator</span>
+                <span>{uiLang === 'ar' ? 'بدء محاكاة الامتحان' : uiLang === 'fr' ? 'Lancer la Simulation' : 'Launch Timed Simulator'}</span>
               </button>
             </div>
           </section>
@@ -925,6 +972,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <DashboardBadgesWidget
             onOpenAchievements={() => onNavigate('achievements')}
             refreshSignal={activeDailyGoalSnapshot.updatedAt}
+            uiLang={uiLang}
           />
 
           {/* Global Learning Streaks Top-5 Leaderboard Widget */}

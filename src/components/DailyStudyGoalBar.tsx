@@ -72,6 +72,8 @@ export interface DailyStudyGoalSnapshot {
   updatedAt: string;
 }
 
+import { UiLang } from '../types';
+
 interface DailyStudyGoalBarProps {
   snapshot: DailyStudyGoalSnapshot;
   targetGrade?: number;
@@ -80,6 +82,7 @@ interface DailyStudyGoalBarProps {
   onSnapshotUpdated: (next: DailyStudyGoalSnapshot) => void;
   onStreakUpdated?: (nextStreakDays: number) => void;
   onGoalUpdated?: () => Promise<void> | void;
+  uiLang?: UiLang;
 }
 
 const SESSION_PRESETS = [10, 15, 25, 45];
@@ -105,6 +108,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
   onSnapshotUpdated,
   onStreakUpdated,
   onGoalUpdated,
+  uiLang = 'ar',
 }) => {
   const [timerRunning, setTimerRunning] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -323,16 +327,13 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             {statusMeta.icon}
             <h2 className="text-sm sm:text-base font-bold text-on-surface">
-              Daily Study Goal
+              {uiLang === 'ar' ? 'الهدف الدراسي اليومي' : uiLang === 'fr' ? 'Objectif d\'Étude Quotidien' : 'Daily Study Goal'}
             </h2>
-            <span className="text-xs font-arabic text-primary font-semibold" dir="rtl">
-              {statusMeta.arabic}
-            </span>
             <span aria-hidden="true" className="text-on-surface-variant text-xs">
               ·
             </span>
             <span className={`text-xs font-semibold ${statusMeta.textClass}`}>
-              {statusMeta.label}
+              {uiLang === 'ar' ? statusMeta.arabic : uiLang === 'fr' ? (isGoalReached ? 'Objectif Atteint' : displayPct >= 50 ? 'En Bonne Voie' : 'En Cours') : statusMeta.label}
             </span>
             {recentDeltaMinutes !== null && recentDeltaMinutes > 0 && (
               <>
@@ -340,7 +341,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
                   ·
                 </span>
                 <span className="text-xs font-bold text-secondary font-code-formula tabular-nums animate-streak-banner">
-                  +{recentDeltaMinutes}m synced
+                  +{recentDeltaMinutes}{uiLang === 'ar' ? 'د ملموسة' : 'm synced'}
                 </span>
               </>
             )}
@@ -353,30 +354,32 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
                   {completedExercises}
                 </span>
                 <span className="font-code-formula tabular-nums">
-                  / {targetExercises} {targetExercises === 1 ? 'exercise' : 'exercises'} ({displayPct}%)
+                  / {targetExercises} {uiLang === 'ar' ? 'تمارين' : 'exercises'} ({displayPct}%)
                 </span>
                 <span aria-hidden="true">·</span>
                 <span className="font-code-formula tabular-nums font-semibold text-secondary">
                   {isGoalReached
-                    ? 'Target reached today'
-                    : `${remainingExercises} ${remainingExercises === 1 ? 'exercise' : 'exercises'} remaining`}
+                    ? (uiLang === 'ar' ? 'تم تحقيق الهدف اليوم' : uiLang === 'fr' ? 'Objectif atteint aujourd\'hui' : 'Target reached today')
+                    : (uiLang === 'ar' ? `متبقي ${remainingExercises} تمارين` : uiLang === 'fr' ? `${remainingExercises} exercices restants` : `${remainingExercises} exercises remaining`)}
                 </span>
                 <span aria-hidden="true">·</span>
                 <span className="font-code-formula tabular-nums">
-                  {Math.floor(effectiveMinutes)}m studied today
+                  {uiLang === 'ar' ? `تم دراسة ${Math.floor(effectiveMinutes)}د اليوم` : uiLang === 'fr' ? `${Math.floor(effectiveMinutes)}m étudiées aujourd'hui` : `${Math.floor(effectiveMinutes)}m studied today`}
                 </span>
               </>
             ) : (
               <>
                 <span className="text-xl sm:text-2xl font-bold text-on-surface font-code-formula tabular-nums">
-                  {Math.floor(effectiveMinutes)}m
+                  {Math.floor(effectiveMinutes)}{uiLang === 'ar' ? 'د' : 'm'}
                 </span>
                 <span className="font-code-formula tabular-nums">
-                  / {dailyGoal}m target ({displayPct}%)
+                  / {dailyGoal}{uiLang === 'ar' ? 'د الهدف' : 'm target'} ({displayPct}%)
                 </span>
                 <span aria-hidden="true">·</span>
                 <span className="font-code-formula tabular-nums font-semibold text-secondary">
-                  {isGoalReached ? 'Target reached today' : `${remainingMinutes}m remaining`}
+                  {isGoalReached
+                    ? (uiLang === 'ar' ? 'الهدف اليومي محقق' : uiLang === 'fr' ? 'Objectif atteint aujourd\'hui' : 'Target reached today')
+                    : (uiLang === 'ar' ? `متبقي ${remainingMinutes}د` : uiLang === 'fr' ? `${remainingMinutes}m restants` : `${remainingMinutes}m remaining`)}
                 </span>
               </>
             )}
@@ -424,7 +427,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
               className="py-2 px-3.5 rounded-lg bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer whitespace-nowrap shrink-0"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
-              <span>Start Study Session</span>
+              <span>{uiLang === 'ar' ? 'بدء جلسة دراسة' : uiLang === 'fr' ? 'Lancer une Session' : 'Start Study Session'}</span>
             </button>
           )}
 
@@ -441,7 +444,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
             }`}
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Log Session</span>
+            <span>{uiLang === 'ar' ? 'تسجيل جلسة' : uiLang === 'fr' ? 'Saisir une Session' : 'Log Session'}</span>
           </button>
 
           <button
@@ -454,7 +457,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
             className="py-2 px-3 rounded-lg bg-surface-container-lowest text-on-surface hover:bg-surface-container text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
           >
             <LineChart className="w-3.5 h-3.5 text-primary" />
-            <span>View Trends</span>
+            <span>{uiLang === 'ar' ? 'عرض الإحصائيات' : uiLang === 'fr' ? 'Voir Tendances' : 'View Trends'}</span>
           </button>
 
           <button
@@ -467,7 +470,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
             className="py-2 px-3 rounded-lg bg-surface-container-lowest text-on-surface hover:bg-surface-container text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>Define Daily Goal</span>
+            <span>{uiLang === 'ar' ? 'تعديل الهدف اليومي' : uiLang === 'fr' ? 'Ajuster l\'Objectif' : 'Define Daily Goal'}</span>
           </button>
         </div>
       </div>
@@ -555,7 +558,9 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
           <span>{isExerciseMode ? halfMark : `${halfMark}m`}</span>
           <span>{isExerciseMode ? threeQuarterMark : `${threeQuarterMark}m`}</span>
           <span className={isGoalReached ? 'text-secondary font-bold' : 'text-on-surface font-semibold'}>
-            {isExerciseMode ? `${targetExercises} ex Goal` : `${dailyGoal}m Goal`}
+            {isExerciseMode
+              ? `${targetExercises} ${uiLang === 'ar' ? 'تمرين هدف' : uiLang === 'fr' ? 'ex Goal' : 'ex Goal'}`
+              : `${dailyGoal}${uiLang === 'ar' ? 'د هدف' : 'm Goal'}`}
           </span>
         </div>
       </div>
@@ -673,12 +678,12 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
         </p>
       )}
 
-      {/* Breakdown & Recent Activity Strip (Zero-Pill Clean Metadata) */}
+      {/* Breakdown & Recent Activity Strip */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 border-t border-outline-variant/25 text-xs text-on-surface-variant">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-xs bg-primary-container shrink-0" aria-hidden="true" />
-            <span>Exercises</span>
+            <span>{uiLang === 'ar' ? 'التمارين' : uiLang === 'fr' ? 'Exercices' : 'Exercises'}</span>
             <strong className="font-code-formula tabular-nums text-on-surface">
               {snapshot.breakdown.exercisesMinutes}m
             </strong>
@@ -689,7 +694,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
 
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-xs bg-secondary shrink-0" aria-hidden="true" />
-            <span>Lessons</span>
+            <span>{uiLang === 'ar' ? 'الدروس' : uiLang === 'fr' ? 'Leçons' : 'Lessons'}</span>
             <strong className="font-code-formula tabular-nums text-on-surface">
               {snapshot.breakdown.lessonsMinutes}m
             </strong>
@@ -700,7 +705,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
 
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-xs bg-tertiary-fixed-dim shrink-0" aria-hidden="true" />
-            <span>Study Sessions</span>
+            <span>{uiLang === 'ar' ? 'جلسات الدراسة' : uiLang === 'fr' ? 'Sessions d\'Étude' : 'Study Sessions'}</span>
             <strong className="font-code-formula tabular-nums text-on-surface">
               {snapshot.breakdown.sessionsMinutes}m
             </strong>
@@ -712,7 +717,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
 
         {snapshot.recentSessionsToday.length > 0 ? (
           <div className="text-[11px] text-on-surface-variant truncate max-w-full sm:max-w-[340px]">
-            Latest:{' '}
+            {uiLang === 'ar' ? 'آخر نشاط:' : uiLang === 'fr' ? 'Dernier:' : 'Latest:'}{' '}
             <strong className="text-on-surface font-medium">
               {snapshot.recentSessionsToday[0].label}
             </strong>{' '}
@@ -725,7 +730,11 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
           </div>
         ) : (
           <span className="text-[11px] text-on-surface-variant">
-            Check off a task below or finish an exercise to update today&apos;s progress bar live.
+            {uiLang === 'ar'
+              ? 'حدد مهمة أدناه أو أكمل تمريناً لتحديث شريط التقدم اليومي مباشرة.'
+              : uiLang === 'fr'
+                ? 'Cochez une tâche ci-dessous ou complétez un exercice pour mettre à jour la barre.'
+                : 'Check off a task below or finish an exercise to update today\'s progress bar live.'}
           </span>
         )}
       </div>
@@ -735,12 +744,14 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs">
             <ListChecks className="w-4 h-4 text-primary shrink-0" />
-            <span className="font-bold text-on-surface">Today&apos;s Study Tasks</span>
+            <span className="font-bold text-on-surface">
+              {uiLang === 'ar' ? 'مهام اليوم الدراسية' : uiLang === 'fr' ? 'Tâches d\'Étude du Jour' : 'Today\'s Study Tasks'}
+            </span>
             <span aria-hidden="true" className="text-on-surface-variant">
               ·
             </span>
             <span className="font-code-formula tabular-nums font-semibold text-secondary">
-              {tasksCompletedCount}/{tasksTotalCount} completed
+              {tasksCompletedCount}/{tasksTotalCount} {uiLang === 'ar' ? 'مكتملة' : uiLang === 'fr' ? 'réalisées' : 'completed'}
             </span>
           </div>
 
@@ -755,7 +766,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
             }`}
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Add Task</span>
+            <span>{uiLang === 'ar' ? 'إضافة مهمة' : uiLang === 'fr' ? 'Ajouter Tâche' : 'Add Task'}</span>
           </button>
         </div>
 
@@ -777,7 +788,13 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
               onChange={(e) => setNewTaskTitle(e.target.value)}
               maxLength={140}
               required
-              placeholder="New study task (e.g., Résoudre Exercice 3 BAC Physique 2024)"
+              placeholder={
+                uiLang === 'ar'
+                  ? 'مهمة جديدة (مثال: حل التمرين 3 بكالوريا فيزياء 2024)'
+                  : uiLang === 'fr'
+                    ? 'Nouvelle tâche (ex: Résoudre Exercice 3 BAC Physique 2024)'
+                    : 'New study task (e.g., Résoudre Exercice 3 BAC Physique 2024)'
+              }
               className="sm:col-span-5 px-3 py-2 rounded-lg bg-surface-container-low text-xs text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             />
             <select
@@ -786,10 +803,10 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
               aria-label="Study task category"
               className="sm:col-span-2 px-2.5 py-2 rounded-lg bg-surface-container-low text-xs font-medium text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              <option value="EXERCISE">Exercise</option>
-              <option value="LESSON">Lesson</option>
-              <option value="EXAM_REVIEW">Exam Review</option>
-              <option value="STUDY_SESSION">Study Session</option>
+              <option value="EXERCISE">{uiLang === 'ar' ? 'تمرين' : uiLang === 'fr' ? 'Exercice' : 'Exercise'}</option>
+              <option value="LESSON">{uiLang === 'ar' ? 'درس' : uiLang === 'fr' ? 'Leçon' : 'Lesson'}</option>
+              <option value="EXAM_REVIEW">{uiLang === 'ar' ? 'مراجعة إختبار' : uiLang === 'fr' ? 'Révision Épreuve' : 'Exam Review'}</option>
+              <option value="STUDY_SESSION">{uiLang === 'ar' ? 'جلسة دراسة' : uiLang === 'fr' ? 'Session d\'Étude' : 'Study Session'}</option>
             </select>
             <div className="sm:col-span-2 flex items-center gap-1.5">
               <input
@@ -803,7 +820,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
                 aria-label="Estimated minutes"
                 className="w-full px-2.5 py-2 rounded-lg bg-surface-container-low text-xs font-code-formula tabular-nums font-bold text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               />
-              <span className="text-xs text-on-surface-variant shrink-0">min</span>
+              <span className="text-xs text-on-surface-variant shrink-0">{uiLang === 'ar' ? 'د' : 'min'}</span>
             </div>
             <div className="sm:col-span-3 flex items-center gap-1.5">
               <button
@@ -816,7 +833,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
                 ) : (
                   <Check className="w-3.5 h-3.5" />
                 )}
-                <span>Add</span>
+                <span>{uiLang === 'ar' ? 'إضافة' : uiLang === 'fr' ? 'Ajouter' : 'Add'}</span>
               </button>
 
               <button
@@ -830,7 +847,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
                 className="py-2 px-2.5 rounded-lg bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest hover:text-on-surface text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
               >
                 <X className="w-3.5 h-3.5" />
-                <span>Cancel</span>
+                <span>{uiLang === 'ar' ? 'إلغاء' : uiLang === 'fr' ? 'Annuler' : 'Cancel'}</span>
               </button>
             </div>
           </form>

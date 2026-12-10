@@ -16,7 +16,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import type { DailyStudyGoalSnapshot } from './DailyStudyGoalBar';
-import type { PageId, StudentProfile } from '../types';
+import type { PageId, StudentProfile, UiLang } from '../types';
 
 export type AssistantPaceStatus = 'BEHIND' | 'SLIGHTLY_BEHIND' | 'ON_TRACK' | 'GOAL_MET';
 
@@ -53,6 +53,7 @@ interface ProactiveStudyAssistantProps {
     progressPercent: number;
   }[];
   loading?: boolean;
+  uiLang?: UiLang;
   onNavigate: (page: PageId) => void;
   onStartQuickSession: () => void;
   onStartSimulator: () => void;
@@ -87,8 +88,9 @@ export function buildProactiveStudyAnalysis(params: {
   subjectMastery?: ProactiveStudyAssistantProps['subjectMastery'];
   recommendedLessons?: ProactiveStudyAssistantProps['recommendedLessons'];
   now: Date;
+  uiLang?: UiLang;
 }): PaceAnalysis {
-  const { snapshot, profile, streakDays, subjectMastery = [], recommendedLessons = [], now } = params;
+  const { snapshot, profile, streakDays, subjectMastery = [], recommendedLessons = [], now, uiLang = 'ar' } = params;
   const isExerciseMode = (snapshot.goalType ?? 'TIME') === 'EXERCISES';
   const target = isExerciseMode
     ? Math.max(1, snapshot.dailyGoalExercises || 5)
@@ -313,10 +315,22 @@ export function buildProactiveStudyAnalysis(params: {
 
   const headline =
     status === 'BEHIND'
-      ? `You’re ${deficitPercent}% behind typical ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} pace — a small step gets you back on track.`
+      ? (uiLang === 'ar'
+          ? `أنت متأخر بنسبة ${deficitPercent}% عن معدل الإنجاز المتوقع عند الساعة ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} — خطوة بسيطة تعيدك للمسار.`
+          : uiLang === 'fr'
+            ? `Vous êtes en retard de ${deficitPercent}% sur le rythme habituel de ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`
+            : `You’re ${deficitPercent}% behind typical ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} pace — a small step gets you back on track.`)
       : status === 'SLIGHTLY_BEHIND'
-        ? `Just slightly below midday/evening pace (${actualPercent}% vs ${expectedPercent}% target). One focused micro-task closes the gap.`
-        : `Steady progress at ${actualPercent}% of your daily goal — keep the rhythm going.`;
+        ? (uiLang === 'ar'
+            ? `أقل بقليل من المعدل المستهدف (${actualPercent}% مقابل ${expectedPercent}%). مهمة واحدة مركزة تغلق الفجوة.`
+            : uiLang === 'fr'
+              ? `Légèrement en dessous du rythme (${actualPercent}% vs ${expectedPercent}%). Une micro-tâche comble le retard.`
+              : `Just slightly below midday/evening pace (${actualPercent}% vs ${expectedPercent}% target). One focused micro-task closes the gap.`)
+        : (uiLang === 'ar'
+            ? `تقدم ممتاز ومتوازن بنسبة ${actualPercent}% من هدفك اليومي — حافظ على هذا النسق.`
+            : uiLang === 'fr'
+              ? `Progression constante à ${actualPercent}% de votre objectif quotidien — continuez sur ce rythme.`
+              : `Steady progress at ${actualPercent}% of your daily goal — keep the rhythm going.`);
 
   return {
     status,
@@ -355,6 +369,7 @@ export const ProactiveStudyAssistant: React.FC<ProactiveStudyAssistantProps> = (
   subjectMastery,
   recommendedLessons,
   loading = false,
+  uiLang = 'ar',
   onNavigate,
   onStartQuickSession,
   onStartSimulator,
@@ -379,8 +394,9 @@ export const ProactiveStudyAssistant: React.FC<ProactiveStudyAssistantProps> = (
         subjectMastery,
         recommendedLessons,
         now,
+        uiLang,
       }),
-    [snapshot, profile, streakDays, subjectMastery, recommendedLessons, now]
+    [snapshot, profile, streakDays, subjectMastery, recommendedLessons, now, uiLang]
   );
 
   useEffect(() => {
@@ -449,15 +465,14 @@ export const ProactiveStudyAssistant: React.FC<ProactiveStudyAssistantProps> = (
         <div className="flex flex-col gap-0.5">
           <div className="flex flex-wrap items-center gap-2 text-xs">
             {statusMeta.icon}
-            <h3 className="text-sm font-bold text-on-surface">Proactive Study Assistant</h3>
-            <span className="text-xs font-arabic font-semibold text-primary" dir="rtl">
-              {analysis.arabicStatus}
-            </span>
+            <h3 className="text-sm font-bold text-on-surface">
+              {uiLang === 'ar' ? 'مساعد الدراسة الذكي' : uiLang === 'fr' ? 'Assistant d\'Études Proactif' : 'Proactive Study Assistant'}
+            </h3>
             <span aria-hidden="true" className="text-on-surface-variant">
               ·
             </span>
             <span className={`font-semibold ${statusMeta.textClass}`}>
-              {analysis.statusLabel}
+              {uiLang === 'ar' ? analysis.arabicStatus : uiLang === 'fr' ? (analysis.status === 'BEHIND' ? 'Rattrapage d\'Objectif' : analysis.status === 'SLIGHTLY_BEHIND' ? 'Poussée d\'Énergie' : 'Rythme Équilibré') : analysis.statusLabel}
             </span>
           </div>
           <p className="text-xs text-on-surface-variant leading-relaxed">

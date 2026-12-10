@@ -374,11 +374,11 @@ async function main() {
         );
 
         await screen.findByRole('alert');
-        fireEvent.click(screen.getByRole('button', { name: /Retry/i }));
+        fireEvent.click(screen.getByRole('button', { name: /Retry|إعادة المحاولة|Réessayer/i }));
 
         await screen.findByText('Premier Pas');
         assert.ok(screen.getByText('150 pts'));
-        fireEvent.click(screen.getByRole('button', { name: /Explore Achievements/i }));
+        fireEvent.click(screen.getByRole('button', { name: /Explore Achievements|استكشاف الأوسمة والإنجازات|Explorer les Succès/i }));
         assert.equal(openedAchievements, true);
       }
     );

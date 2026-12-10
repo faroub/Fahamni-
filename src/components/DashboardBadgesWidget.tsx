@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, Award, CheckCircle2, ChevronRight, Lock, RefreshCw, Trophy } from 'lucide-react';
+import { UiLang } from '../types';
 import {
   fetchStudentAchievements,
   StudentAchievementsResponse,
@@ -10,11 +11,13 @@ import { BadgeEmblem } from './BadgeEmblem';
 interface DashboardBadgesWidgetProps {
   onOpenAchievements: () => void;
   refreshSignal?: string;
+  uiLang?: UiLang;
 }
 
 export const DashboardBadgesWidget: React.FC<DashboardBadgesWidgetProps> = ({
   onOpenAchievements,
   refreshSignal,
+  uiLang = 'ar',
 }) => {
   const [data, setData] = useState<StudentAchievementsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -59,10 +62,9 @@ export const DashboardBadgesWidget: React.FC<DashboardBadgesWidgetProps> = ({
         <div className="flex items-center gap-2">
           <Trophy className="w-4 h-4 text-primary shrink-0" />
           <div className="flex flex-col">
-            <h2 className="text-base font-bold text-on-surface leading-tight">Recent Badges</h2>
-            <span className="text-[11px] font-arabic font-semibold text-primary" dir="rtl">
-              أحدث الأوسمة المكتسبة
-            </span>
+            <h2 className="text-base font-bold text-on-surface leading-tight">
+              {uiLang === 'ar' ? 'أحدث الأوسمة المكتسبة' : uiLang === 'fr' ? 'Badges Récents' : 'Recent Badges'}
+            </h2>
           </div>
         </div>
 
@@ -71,19 +73,19 @@ export const DashboardBadgesWidget: React.FC<DashboardBadgesWidgetProps> = ({
           onClick={onOpenAchievements}
           className="text-xs text-primary font-semibold hover:underline cursor-pointer inline-flex items-center gap-0.5 whitespace-nowrap shrink-0"
         >
-          <span>View All</span>
+          <span>{uiLang === 'ar' ? 'عرض الكل' : uiLang === 'fr' ? 'Voir Tout' : 'View All'}</span>
           <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
         </button>
       </div>
 
-      {/* Summary Metric Strip (Zero-Pill Clean Typography) */}
+      {/* Summary Metric Strip */}
       <div className="flex items-baseline justify-between gap-2 text-xs text-on-surface-variant">
         <div className="flex items-baseline gap-1.5">
           <span className="text-xl font-bold text-on-surface font-code-formula tabular-nums">
             {loading && !summary ? '—' : summary?.unlockedCount ?? 0}
           </span>
           <span className="font-code-formula tabular-nums">
-            / {summary?.totalCount ?? 18} earned
+            / {summary?.totalCount ?? 18} {uiLang === 'ar' ? 'مكتسب' : uiLang === 'fr' ? 'obtenus' : 'earned'}
           </span>
         </div>
         <span className="font-code-formula tabular-nums font-semibold text-secondary">
@@ -91,7 +93,7 @@ export const DashboardBadgesWidget: React.FC<DashboardBadgesWidgetProps> = ({
         </span>
       </div>
 
-      {/* Recent Unlocked Badges (or Closest Upcoming Badges if None Earned Yet) */}
+      {/* Recent Unlocked Badges */}
       {loading && !summary ? (
         <div className="grid grid-cols-2 gap-2.5 py-1">
           {[0, 1, 2, 3].map((i) => (
@@ -116,7 +118,7 @@ export const DashboardBadgesWidget: React.FC<DashboardBadgesWidgetProps> = ({
             className="px-2.5 py-1 rounded-lg bg-surface-container-lowest text-on-surface font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
           >
             <RefreshCw className="w-3 h-3" />
-            <span>Retry</span>
+            <span>{uiLang === 'ar' ? 'إعادة المحاولة' : uiLang === 'fr' ? 'Réessayer' : 'Retry'}</span>
           </button>
         </div>
       ) : (
@@ -126,7 +128,7 @@ export const DashboardBadgesWidget: React.FC<DashboardBadgesWidgetProps> = ({
               key={badge.id}
               type="button"
               onClick={onOpenAchievements}
-              title={`${badge.title} — ${badge.unlocked ? 'Unlocked' : `${badge.progressPercent}% complete`}`}
+              title={`${badge.title} — ${badge.unlocked ? (uiLang === 'ar' ? 'مكتسب' : 'Unlocked') : `${badge.progressPercent}%`}`}
               className={`p-2.5 rounded-xl flex items-center gap-2.5 transition-colors cursor-pointer text-start ${
                 badge.unlocked
                   ? 'bg-surface-container-low/85 hover:bg-surface-container'
@@ -152,7 +154,7 @@ export const DashboardBadgesWidget: React.FC<DashboardBadgesWidgetProps> = ({
                     <>
                       <CheckCircle2 className="w-3 h-3 shrink-0" />
                       <span className="truncate">
-                        {badge.unlockedDateLabel || 'Unlocked'}
+                        {badge.unlockedDateLabel || (uiLang === 'ar' ? 'مكتسب' : 'Unlocked')}
                       </span>
                     </>
                   ) : (
@@ -174,7 +176,9 @@ export const DashboardBadgesWidget: React.FC<DashboardBadgesWidgetProps> = ({
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 font-semibold text-on-surface truncate">
               <Lock className="w-3.5 h-3.5 text-primary shrink-0" />
-              <span className="truncate">Next: {nextBadge.title}</span>
+              <span className="truncate">
+                {uiLang === 'ar' ? `التالي: ${nextBadge.title}` : uiLang === 'fr' ? `Prochain: ${nextBadge.title}` : `Next: ${nextBadge.title}`}
+              </span>
             </span>
             <span className="font-code-formula tabular-nums font-bold text-primary shrink-0">
               {nextBadge.progressPercent}%
@@ -194,7 +198,7 @@ export const DashboardBadgesWidget: React.FC<DashboardBadgesWidgetProps> = ({
       ) : summary && summary.unlockedCount === summary.totalCount ? (
         <div className="p-3 rounded-xl bg-secondary-container/30 flex items-center gap-2 text-xs font-semibold text-on-secondary-container">
           <Award className="w-4 h-4 shrink-0" />
-          <span>All {summary.totalCount} academic badges unlocked!</span>
+          <span>{uiLang === 'ar' ? `تم فتح جميع الأوسمة (${summary.totalCount})` : `Tous les ${summary.totalCount} badges débloqués!`}</span>
         </div>
       ) : null}
 
@@ -204,7 +208,7 @@ export const DashboardBadgesWidget: React.FC<DashboardBadgesWidgetProps> = ({
         className="w-full py-2 px-3 rounded-lg bg-surface-container-low text-on-surface text-xs font-semibold hover:bg-surface-container transition-colors flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
       >
         <Award className="w-4 h-4 text-primary" />
-        <span>Explore Achievements</span>
+        <span>{uiLang === 'ar' ? 'استكشاف الأوسمة والإنجازات' : uiLang === 'fr' ? 'Explorer les Succès' : 'Explore Achievements'}</span>
       </button>
     </section>
   );
