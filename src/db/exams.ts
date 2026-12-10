@@ -128,19 +128,20 @@ export async function listExamsForStudent(
     if (filters.branchId && (!filters.program || filters.program.toUpperCase() === 'BAC' || filters.program.toUpperCase() === 'ALL')) {
       conditions.push(eq(exams.branchId, filters.branchId));
     }
-    if (filters.universityId) {
+    const isUnivContext = !filters.program || filters.program.toUpperCase() === 'UNIVERSITY' || filters.program.toUpperCase() === 'ALL';
+    if (filters.universityId && isUnivContext) {
       conditions.push(eq(exams.universityId, filters.universityId));
     }
-    if (filters.facultyId) {
+    if (filters.facultyId && isUnivContext) {
       conditions.push(eq(exams.facultyId, filters.facultyId));
     }
-    if (filters.departmentId) {
+    if (filters.departmentId && isUnivContext) {
       conditions.push(eq(exams.departmentId, filters.departmentId));
     }
-    if (filters.specialty && filters.specialty.trim()) {
+    if (filters.specialty && filters.specialty.trim() && isUnivContext) {
       conditions.push(ilike(exams.specialty, `%${filters.specialty.trim()}%`));
     }
-    if (filters.semester && filters.semester !== 'ALL') {
+    if (filters.semester && filters.semester !== 'ALL' && isUnivContext) {
       conditions.push(eq(exams.semester, filters.semester));
     }
     if (filters.session && filters.session !== 'ALL') {

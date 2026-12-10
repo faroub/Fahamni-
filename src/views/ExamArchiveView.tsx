@@ -141,15 +141,22 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
       try {
         const params = new URLSearchParams();
         if (programFilter !== 'ALL') params.set('program', programFilter);
-        if (branchId) params.set('branchId', branchId);
+        if (branchId && (programFilter === 'BAC' || programFilter === 'ALL')) {
+          params.set('branchId', branchId);
+        }
         if (subjectId) params.set('subjectId', subjectId);
         if (yearFilter) params.set('year', yearFilter);
         if (sessionFilter !== 'ALL') params.set('session', sessionFilter);
-        if (universityId) params.set('universityId', universityId);
-        if (facultyId) params.set('facultyId', facultyId);
-        if (departmentId) params.set('departmentId', departmentId);
-        if (specialtyQuery.trim()) params.set('specialty', specialtyQuery.trim());
-        if (semesterFilter !== 'ALL') params.set('semester', semesterFilter);
+
+        // University specific filters apply ONLY when program is UNIVERSITY or ALL
+        if (programFilter === 'UNIVERSITY' || programFilter === 'ALL') {
+          if (universityId) params.set('universityId', universityId);
+          if (facultyId) params.set('facultyId', facultyId);
+          if (departmentId) params.set('departmentId', departmentId);
+          if (specialtyQuery.trim()) params.set('specialty', specialtyQuery.trim());
+          if (semesterFilter !== 'ALL') params.set('semester', semesterFilter);
+        }
+
         if (searchQuery.trim()) params.set('search', searchQuery.trim());
         if (officialOnly) params.set('officialOnly', 'true');
         if (favoritesOnly) params.set('favoritesOnly', 'true');
