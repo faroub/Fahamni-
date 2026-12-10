@@ -32,6 +32,7 @@ const ALL_SUITES: SuiteEntry[] = [
   { suite: 'unit', file: 'tests/telemetry-security.test.ts' },
   { suite: 'unit', file: 'tests/structured-logger-security.test.ts' },
   { suite: 'unit', file: 'tests/mock-exam-hardening.test.ts' },
+  { suite: 'unit', file: 'tests/doc-consistency.test.ts' },
   { suite: 'api', file: 'tests/api-routes-integration.test.ts' },
   { suite: 'e2e', file: 'tests/e2e-critical-workflows.test.ts' },
   { suite: 'frontend', file: 'tests/frontend-audit-verification.test.ts' },

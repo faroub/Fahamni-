@@ -33,14 +33,23 @@ npm run lint
 # Build production bundle (Vite)
 npm run build
 
+# Verify pure SQL migrations against clean PostgreSQL
+npm run verify:migrations
+
 # Verify no server secrets exposed in dist bundle
 npm run verify:secrets
+
+# Verify bundle size budgets
+npm run verify:bundle-budget
 
 # Run dependency audit gate
 npm run audit:deps
 
 # Run full automated QA suite
 npm run test
+
+# Run complete CI pipeline (all 8 stages)
+npm run ci
 ```
 
 ### QA Test Suite & Database Setup
@@ -57,19 +66,31 @@ npm run test:db:start
 #### 2. Run Test Suites
 
 ```bash
-# Run complete 15-file QA suite (145 live measured checks)
+# Run full automated QA suite across all configured test tiers
 npm test
 
 # Run individual test tiers
-npm run test:frontend   # In-memory React & JSDOM tests (3 files / 28 checks, no PostgreSQL required)
-npm run test:unit       # Domain security & repository unit tests (10 files / 95 checks)
-npm run test:api        # Express API integration tests (1 file / 10 checks)
-npm run test:e2e        # End-to-end critical workflow tests (1 file / 12 checks)
+npm run test:frontend   # In-memory React & JSDOM component, routing & storage tests (no PostgreSQL required)
+npm run test:unit       # Domain security, repository, analytics, database & documentation consistency tests
+npm run test:api        # Express API integration & route security tests
+npm run test:e2e        # End-to-end critical user workflow & state transition tests
 npm run test:browser    # Playwright Chromium browser E2E workflows (real Chromium instance)
-npm run test:coverage   # Full QA suite with c8 V8 coverage reports (84.47% statements)
+npm run test:coverage   # Full QA suite with c8 V8 coverage reports
 ```
 
-#### 3. Stop PostgreSQL Test Container
+#### 3. QA Suite Architecture & Tier Descriptions
+
+The QA test suite entries are configured in [`scripts/run-qa-suite.ts`](scripts/run-qa-suite.ts). Test execution progress and check counts are dynamically printed by the QA runner upon execution:
+
+* **Unit Suite (`npm run test:unit`)**: The unit suite contains all entries classified as unit tests in `ALL_SUITES`, covering identity, auth/RBAC, financial security, payment verification, AI endpoint/quota controls, database atomicity, practice/exam security, tutor persistence, learning analytics, document storage, infrastructure production security, and documentation consistency.
+* **Frontend Suite (`npm run test:frontend`)**: The frontend suite contains all entries classified as frontend tests in `ALL_SUITES`, covering React component rendering, client-side routing, browser storage utilities, and MathText KaTeX parsing in an in-memory JSDOM environment without requiring PostgreSQL.
+* **API Suite (`npm run test:api`)**: The API suite contains all entries classified as API integration tests in `ALL_SUITES`, covering real Express route handlers, middleware pipelines, and HTTP request/response contracts.
+* **E2E Suite (`npm run test:e2e`)**: The E2E suite contains all entries classified as E2E workflow tests in `ALL_SUITES`, covering multi-step student and administrator workflows.
+* **Browser Suite (`npm run test:browser`)**: The browser suite executes Playwright Chromium E2E workflows against a live Express test server instance.
+
+The actual check count for each file and suite is printed by the QA runner during execution.
+
+#### 4. Stop PostgreSQL Test Container
 
 ```bash
 npm run test:db:stop
@@ -78,6 +99,24 @@ npm run test:db:stop
 > [!NOTE]
 > **PostgreSQL Preflight & Safety Guards**  
 > If PostgreSQL is stopped when running database tests, `npm test` prints clear, copy-ready start commands instead of emitting raw connection stack traces.
+
+### Continuous Integration (CI) Pipeline
+
+The full local and remote CI pipeline is executed via:
+
+```bash
+npm run ci
+```
+
+This command executes all 8 CI validation stages sequentially:
+1. `npm run lint` — TypeScript static type-checking (`tsc --noEmit`).
+2. `npm run build` — Production Vite client build.
+3. `npm run verify:migrations` — Pure SQL migration verification and schema introspection.
+4. `npm run verify:secrets` — Secret scanner ensuring zero credentials or keys bleed into `dist/`.
+5. `npm run verify:bundle-budget` — Bundle size budget enforcement for entry, vendor, and route chunks.
+6. `npm run audit:deps` — Dependency vulnerability and advisory policy evaluation gate.
+7. `npm run test:coverage` — Full QA suite execution with c8 V8 coverage reporting.
+8. `npm run test:browser` — Playwright Chromium browser E2E workflow suite.
 
 ### Dependency Audit & Vulnerability Gate
 
