@@ -113,6 +113,7 @@ export function validateStartupEnvironment(
   const trustProxyHops = parseBoundedInt(env, 'TRUST_PROXY_HOPS', 1, 0, 10, errors);
 
   // Database configuration validation (strictly fail-fast in production)
+  // WARNING: ALLOW_EMPTY_SQL_PASSWORD=true is for local development without password only. IT MUST NEVER BE USED IN PRODUCTION.
   const hasSqlHost = !isPlaceholderOrEmpty(env.SQL_HOST);
   const hasSqlUser = !isPlaceholderOrEmpty(env.SQL_USER);
   const hasSqlDbName = !isPlaceholderOrEmpty(env.SQL_DB_NAME);
@@ -125,6 +126,14 @@ export function validateStartupEnvironment(
     if (!hasSqlUser) errors.push('SQL_USER is required');
     if (!hasSqlDbName) errors.push('SQL_DB_NAME is required');
     if (!hasSqlPassword) errors.push('SQL_PASSWORD is required');
+
+    if (env.ALLOW_EMPTY_SQL_PASSWORD === 'true') {
+      errors.push('ALLOW_EMPTY_SQL_PASSWORD=true is strictly prohibited in production environments');
+    }
+
+    if (env.SQL_PASSWORD === 'postgres_test_password' || env.SQL_ADMIN_PASSWORD === 'postgres_test_password') {
+      errors.push('Default test password "postgres_test_password" is strictly prohibited in production; set a secure production SQL_PASSWORD');
+    }
   }
 
   const sqlPoolMax = parseBoundedInt(env, 'SQL_POOL_MAX', 15, 2, 100, errors);
@@ -153,12 +162,19 @@ export function validateStartupEnvironment(
     errors
   );
 
+  const rawHost = (env.SQL_HOST || '').trim();
+  const isUnixSocketHost = rawHost.startsWith('/');
+
   const rawSsl = (env.SQL_SSL ?? '').trim().replace(/^["']+|["']+$/g, '').trim().toLowerCase() || 'disable';
   if (rawSsl !== 'disable' && rawSsl !== 'false' && rawSsl !== 'require' && rawSsl !== 'true') {
     errors.push('SQL_SSL must be one of disable, false, require, true');
   }
   const sqlSslMode: 'disable' | 'require' =
     rawSsl === 'require' || rawSsl === 'true' ? 'require' : 'disable';
+
+  if (isProduction && !isUnixSocketHost && sqlSslMode !== 'require') {
+    errors.push('SQL_SSL=require is strictly required in production when connecting via TCP/IP');
+  }
 
   // AI configuration bounds
   parseBoundedInt(env, 'AI_RATE_LIMIT_USER_PER_MIN', 12, 1, 600, errors);
@@ -177,8 +193,8 @@ export function validateStartupEnvironment(
   const firebaseProjectId =
     (env.FIREBASE_PROJECT_ID || '').trim() ||
     (typeof firebaseConfig?.projectId === 'string' ? firebaseConfig.projectId.trim() : '');
-  if (!firebaseProjectId) {
-    errors.push('Firebase projectId is missing in firebase-applet-config.json or FIREBASE_PROJECT_ID');
+  if (!firebaseProjectId || (isProduction && isPlaceholderOrEmpty(firebaseProjectId))) {
+    errors.push('Firebase projectId is missing or set to a placeholder in production');
   }
 
   // Admin bootstrap configuration pairing check (fail fast if misconfigured)
@@ -354,4 +370,33 @@ export function validateStartupEnvironment(
     deploymentReplicas,
     paymentProviderMode: paymentValidation.status.mode,
   };
+}
+
+export function formatStartupConfigSummary(config: AppRuntimeConfig): string {
+  const isTestConfig =
+    config.nodeEnv === 'test' ||
+    config.paymentProviderMode === 'test' ||
+    (Boolean(config.appOrigin) &&
+      (config.appOrigin!.includes('localhost') || config.appOrigin!.includes('127.0.0.1')));
+
+  return [
+    '================================================================================',
+    '[FAHAMNI RUNTIME CONFIGURATION SUMMARY]',
+    '================================================================================',
+    `  Node Environment:        ${config.nodeEnv}`,
+    `  Production Profile:      ${config.isProduction}`,
+    `  Server Port:             ${config.port}`,
+    `  Trust Proxy Hops:        ${config.trustProxyHops}`,
+    `  App Origin:              ${config.appOrigin || 'UNCONFIGURED'}`,
+    `  Log Level:               ${config.logLevel}`,
+    `  PostgreSQL Configured:   ${config.sqlConfigured}`,
+    `  PostgreSQL SSL Mode:     ${config.sqlSslMode}`,
+    `  Gemini AI Configured:    ${config.geminiConfigured}`,
+    `  Payment Provider Mode:   ${config.paymentProviderMode}`,
+    `  Scheduler Enabled:       ${config.schedulerEnabled}`,
+    `  Document Storage Mode:   ${config.documentStorageMode}`,
+    `  Deployment Replicas:     ${config.deploymentReplicas}`,
+    `  Test Mode Configuration: ${isTestConfig}`,
+    '================================================================================',
+  ].join('\n');
 }

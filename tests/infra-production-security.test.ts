@@ -7,6 +7,7 @@ import path from 'node:path';
 import express from 'express';
 import { and, eq } from 'drizzle-orm';
 import {
+  formatStartupConfigSummary,
   StartupConfigError,
   validateStartupEnvironment,
 } from '../src/lib/envConfig.ts';
@@ -171,12 +172,62 @@ async function main() {
         }
       );
 
+      // Additional production fail-fast validations: test password, allow empty password, TCP SSL, placeholders
+      assert.throws(
+        () =>
+          validateStartupEnvironment({
+            ...makeValidProdEnv(fakeDistIndex),
+            SQL_PASSWORD: 'postgres_test_password',
+          }),
+        (err: unknown) =>
+          err instanceof StartupConfigError &&
+          err.missingOrInvalid.some((m) => m.includes('Default test password'))
+      );
+
+      assert.throws(
+        () =>
+          validateStartupEnvironment({
+            ...makeValidProdEnv(fakeDistIndex),
+            ALLOW_EMPTY_SQL_PASSWORD: 'true',
+          }),
+        (err: unknown) =>
+          err instanceof StartupConfigError &&
+          err.missingOrInvalid.some((m) => m.includes('ALLOW_EMPTY_SQL_PASSWORD=true is strictly prohibited'))
+      );
+
+      assert.throws(
+        () =>
+          validateStartupEnvironment({
+            ...makeValidProdEnv(fakeDistIndex),
+            SQL_SSL: 'disable',
+          }),
+        (err: unknown) =>
+          err instanceof StartupConfigError &&
+          err.missingOrInvalid.some((m) => m.includes('SQL_SSL=require is strictly required'))
+      );
+
+      // Unix socket connection allows SQL_SSL=disable in production
+      const unixSocketConfig = validateStartupEnvironment({
+        ...makeValidProdEnv(fakeDistIndex),
+        SQL_HOST: '/cloudsql/fahamni-project:us-central1:fahamni-db',
+        SQL_SSL: 'disable',
+      });
+      assert.equal(unixSocketConfig.isProduction, true);
+      assert.equal(unixSocketConfig.sqlSslMode, 'disable');
+
       const valid = validateStartupEnvironment(makeValidProdEnv(fakeDistIndex), {
         requireDistIndex: true,
         distIndexPath: fakeDistIndex,
       });
       assert.equal(valid.isProduction, true);
       assert.equal(valid.appOrigin, 'https://fahamni.edu.dz');
+
+      // Verify formatStartupConfigSummary contains no secrets and displays boolean states
+      const summary = formatStartupConfigSummary(valid);
+      assert(summary.includes('Production Profile:      true'));
+      assert(summary.includes('PostgreSQL Configured:   true'));
+      assert(!summary.includes('super-strong-prod-password'), 'Summary must never print SQL_PASSWORD');
+      assert(!summary.includes('AIzaSyTestFakeProductionServerKeyValue999'), 'Summary must never print GEMINI_API_KEY');
       assert(valid.allowedCorsOrigins.includes('https://fahamni.edu.dz'));
       assert(valid.allowedCorsOrigins.includes('https://aistudio.google.com'));
 
