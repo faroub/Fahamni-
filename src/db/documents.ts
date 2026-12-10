@@ -995,6 +995,53 @@ export async function linkPdfToExam(
   }
 }
 
+export function restoreDocumentFromExamDocArchive(storageKey: string, originalFilename: string): boolean {
+  if (!originalFilename || !originalFilename.endsWith('.pdf')) return false;
+
+  let targetPath: string;
+  try {
+    targetPath = resolveConfinedPath(storageKey);
+  } catch {
+    return false;
+  }
+
+  if (fs.existsSync(targetPath)) return true;
+
+  const examDocDir = path.resolve(process.cwd(), 'exam_doc');
+  if (!fs.existsSync(examDocDir)) return false;
+
+  let foundPath: string | null = null;
+  function scan(dir: string) {
+    if (foundPath) return;
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        scan(full);
+      } else if (entry.isFile() && entry.name.toLowerCase() === originalFilename.toLowerCase()) {
+        foundPath = full;
+        return;
+      }
+    }
+  }
+
+  scan(examDocDir);
+
+  if (foundPath && fs.existsSync(foundPath)) {
+    try {
+      const buf = fs.readFileSync(foundPath);
+      if (buf.length > 500) {
+        fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+        fs.writeFileSync(targetPath, buf);
+        logger.info('self_healing_storage_restored', { storageKey, originalFilename, foundPath });
+        return true;
+      }
+    } catch {}
+  }
+
+  return false;
+}
+
 async function authorizeAndLocateDocument(
   docId: number,
   account: HydratedUserAccount | null
@@ -1104,10 +1151,16 @@ async function authorizeAndLocateDocument(
     verified = await assertConfinedExistingFile(filePath, doc.sizeBytes);
   } catch (err) {
     if (err instanceof DocumentStorageError && err.code === 'DOCUMENT_FILE_MISSING') {
-      logger.warn('document_file_missing', { docId: doc.id, storageKey: doc.storageKey });
-      return null;
+      const restored = restoreDocumentFromExamDocArchive(doc.storageKey, doc.originalFilename);
+      if (restored) {
+        verified = await assertConfinedExistingFile(filePath);
+      } else {
+        logger.warn('document_file_missing', { docId: doc.id, storageKey: doc.storageKey });
+        return null;
+      }
+    } else {
+      throw err;
     }
-    throw err;
   }
   const cacheMode: PdfCacheMode =
     visibility === 'PUBLIC' && !hasUnpublishedOnlyLink ? 'public-revalidate' : 'no-store';
