@@ -1,0 +1,10 @@
+# Ignore heavy local storage, PDF archives, and test output from Vercel Serverless Functions
+storage/
+exam_doc/
+dist-e2e/
+test-results/
+playwright-report/
+coverage/
+.cache/
+.github/
+*.log
