@@ -88,7 +88,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<{
   runtimeConfig: AppRuntimeConfig;
   inFlightTracker: InFlightRequestTracker;
 }> {
-  const runtimeConfig = options.runtimeConfig ?? validateStartupEnvironment();
+  const runtimeConfig =
+    options.runtimeConfig ??
+    validateStartupEnvironment({
+      requireDistIndex: options.mountFrontend !== false && process.env.NODE_ENV === 'production',
+    });
   setMinLogLevel(runtimeConfig.logLevel);
 
   const requireAuth = options.verifyIdToken

@@ -93,12 +93,14 @@ function normalizeOrigin(rawUrl: string): string | null {
 }
 
 export function validateStartupEnvironment(
-  env: NodeJS.ProcessEnv = process.env,
+  optionsOrEnv?: { requireDistIndex?: boolean; distIndexPath?: string } | NodeJS.ProcessEnv,
   options?: {
     requireDistIndex?: boolean;
     distIndexPath?: string;
   }
 ): AppRuntimeConfig {
+  const env = (optionsOrEnv && 'NODE_ENV' in optionsOrEnv ? optionsOrEnv : process.env) as NodeJS.ProcessEnv;
+  const opts = options ?? (optionsOrEnv && !('NODE_ENV' in optionsOrEnv) ? (optionsOrEnv as { requireDistIndex?: boolean; distIndexPath?: string }) : undefined);
   const errors: string[] = [];
   const rawEnv = (env.NODE_ENV || 'development').trim().toLowerCase();
   const nodeEnv: 'development' | 'production' | 'test' =
@@ -333,10 +335,10 @@ export function validateStartupEnvironment(
   }
   const schedulerEnabled = rawSchedulerEnabled !== 'false';
 
-  const requireDistIndex = options?.requireDistIndex ?? isProduction;
+  const requireDistIndex = opts?.requireDistIndex ?? isProduction;
   if (requireDistIndex) {
     const distIndexPath =
-      options?.distIndexPath ?? path.resolve(process.cwd(), 'dist', 'index.html');
+      opts?.distIndexPath ?? path.resolve(process.cwd(), 'dist', 'index.html');
     if (!fs.existsSync(distIndexPath)) {
       errors.push(
         `Built frontend bundle missing at ${distIndexPath}. Run "npm run build" before starting in production.`
