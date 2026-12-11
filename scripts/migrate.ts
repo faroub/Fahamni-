@@ -113,12 +113,20 @@ function createMigrationPgPool(database: string, useAdminCreds = true): Pool {
   const rawSsl = (process.env.SQL_SSL || 'disable').trim().toLowerCase();
   const useSsl = !isUnixSocketHost && (rawSsl === 'require' || rawSsl === 'true');
 
-  const user = useAdminCreds
-    ? (process.env.SQL_ADMIN_USER || process.env.SQL_USER || 'postgres').trim()
-    : (process.env.SQL_USER || 'postgres').trim();
-  const password = useAdminCreds
-    ? (process.env.SQL_ADMIN_PASSWORD || process.env.SQL_PASSWORD || 'postgres_test_password').trim()
-    : (process.env.SQL_PASSWORD || 'postgres_test_password').trim();
+  const appUser = (process.env.SQL_USER || 'postgres').trim();
+  const appPassword = (process.env.SQL_PASSWORD || 'postgres_test_password').trim();
+
+  let user = appUser;
+  let password = appPassword;
+
+  if (useAdminCreds && process.env.SQL_ADMIN_USER && process.env.SQL_ADMIN_PASSWORD) {
+    const adminUser = process.env.SQL_ADMIN_USER.trim();
+    const adminPassword = process.env.SQL_ADMIN_PASSWORD.trim();
+    if (adminUser !== 'postgres' || appUser === 'postgres') {
+      user = adminUser;
+      password = adminPassword;
+    }
+  }
 
   return new Pool({
     host,
