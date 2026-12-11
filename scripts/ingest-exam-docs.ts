@@ -21,6 +21,15 @@ import {
 } from '../src/db/schema.ts';
 import { uploadAndLinkExamPdf } from '../src/db/documents.ts';
 
+export function toGoogleDriveDirectUrl(url: string): string {
+  if (!url) return '';
+  const driveMatch = /\/file\/d\/([a-zA-Z0-9_-]+)/.exec(url) || /id=([a-zA-Z0-9_-]+)/.exec(url);
+  if (driveMatch && (url.includes('drive.google.com') || url.includes('docs.google.com'))) {
+    return `https://drive.google.com/uc?export=download&confirm=t&id=${driveMatch[1]}`;
+  }
+  return url;
+}
+
 export interface ManifestFileEntry {
   slug: string;
   title: string;
@@ -296,7 +305,8 @@ export async function ingestExamDocumentsFromManifest(options?: {
 
       if (!pdfBuffer && entry.examPdfUrl) {
         try {
-          const fetchRes = await fetch(entry.examPdfUrl);
+          const targetUrl = toGoogleDriveDirectUrl(entry.examPdfUrl);
+          const fetchRes = await fetch(targetUrl);
           if (fetchRes.ok) {
             pdfBuffer = Buffer.from(await fetchRes.arrayBuffer());
           }
@@ -338,7 +348,8 @@ export async function ingestExamDocumentsFromManifest(options?: {
 
       if (!pdfBuffer && entry.solutionPdfUrl) {
         try {
-          const fetchRes = await fetch(entry.solutionPdfUrl);
+          const targetUrl = toGoogleDriveDirectUrl(entry.solutionPdfUrl);
+          const fetchRes = await fetch(targetUrl);
           if (fetchRes.ok) {
             pdfBuffer = Buffer.from(await fetchRes.arrayBuffer());
           }

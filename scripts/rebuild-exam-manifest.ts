@@ -146,7 +146,8 @@ export function buildManifestFromDisk(): ManifestPayload {
 
     const branchMeta = branchKey && BRANCH_MAP[branchKey] ? BRANCH_MAP[branchKey] : null;
 
-    const slug = `${program.toLowerCase()}-${year}-${fileName.replace(/_/g, '-')}`;
+    const branchPrefix = branchKey ? `${branchKey.replace(/_/g, '-')}-` : '';
+    const slug = `${program.toLowerCase()}-${year}-${branchPrefix}${fileName.replace(/_/g, '-')}`;
     const branchSuffixFr = branchMeta ? ` (${branchMeta.fr})` : '';
     const branchSuffixAr = branchMeta ? ` (${branchMeta.ar})` : '';
 

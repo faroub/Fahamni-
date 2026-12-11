@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-10T14:26:58.986Z",
+  "generatedAt": "2026-12-11T14:00:29.588Z",
   "sourceName": "ONEC & Ministry Archive (2008-2026)",
-  "totalExams": 304,
+  "totalExams": 373,
   "exams": [
     {
-      "slug": "bac-2008-bac-2008-philosophie-lettres-et-philosophie-sujet",
+      "slug": "bac-2008-lettres-et-philosophie-bac-2008-philosophie-lettres-et-philosophie-sujet",
       "title": "BAC 2008 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2008 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -25,7 +25,7 @@
       ]
     },
     {
-      "slug": "bac-2008-bac-2008-mathematiques-mathematiques-sujet",
+      "slug": "bac-2008-mathematiques-bac-2008-mathematiques-mathematiques-sujet",
       "title": "BAC 2008 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2008 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -46,7 +46,7 @@
       ]
     },
     {
-      "slug": "bac-2008-bac-2008-mathematiques-sciences-experimentales-sujet",
+      "slug": "bac-2008-sciences-experimentales-bac-2008-mathematiques-sciences-experimentales-sujet",
       "title": "BAC 2008 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2008 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -67,7 +67,7 @@
       ]
     },
     {
-      "slug": "bac-2009-bac-2009-philosophie-lettres-et-philosophie-sujet",
+      "slug": "bac-2009-lettres-et-philosophie-bac-2009-philosophie-lettres-et-philosophie-sujet",
       "title": "BAC 2009 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2009 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -88,7 +88,7 @@
       ]
     },
     {
-      "slug": "bac-2009-bac-2009-mathematiques-mathematiques-sujet",
+      "slug": "bac-2009-mathematiques-bac-2009-mathematiques-mathematiques-sujet",
       "title": "BAC 2009 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2009 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -109,7 +109,7 @@
       ]
     },
     {
-      "slug": "bac-2009-bac-2009-mathematiques-sciences-experimentales-sujet",
+      "slug": "bac-2009-sciences-experimentales-bac-2009-mathematiques-sciences-experimentales-sujet",
       "title": "BAC 2009 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2009 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -130,7 +130,7 @@
       ]
     },
     {
-      "slug": "bac-2010-bac-2010-philosophie-lettres-et-philosophie-sujet",
+      "slug": "bac-2010-lettres-et-philosophie-bac-2010-philosophie-lettres-et-philosophie-sujet",
       "title": "BAC 2010 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2010 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -151,7 +151,7 @@
       ]
     },
     {
-      "slug": "bac-2010-bac-2010-mathematiques-mathematiques-sujet",
+      "slug": "bac-2010-mathematiques-bac-2010-mathematiques-mathematiques-sujet",
       "title": "BAC 2010 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2010 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -172,7 +172,7 @@
       ]
     },
     {
-      "slug": "bac-2010-bac-2010-mathematiques-sciences-experimentales-sujet",
+      "slug": "bac-2010-sciences-experimentales-bac-2010-mathematiques-sciences-experimentales-sujet",
       "title": "BAC 2010 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2010 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -193,7 +193,7 @@
       ]
     },
     {
-      "slug": "bac-2011-bac-2011-philosophie-lettres-et-philosophie-sujet",
+      "slug": "bac-2011-lettres-et-philosophie-bac-2011-philosophie-lettres-et-philosophie-sujet",
       "title": "BAC 2011 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2011 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -214,7 +214,7 @@
       ]
     },
     {
-      "slug": "bac-2011-bac-2011-mathematiques-mathematiques-sujet",
+      "slug": "bac-2011-mathematiques-bac-2011-mathematiques-mathematiques-sujet",
       "title": "BAC 2011 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2011 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -235,7 +235,7 @@
       ]
     },
     {
-      "slug": "bac-2011-bac-2011-mathematiques-sciences-experimentales-sujet",
+      "slug": "bac-2011-sciences-experimentales-bac-2011-mathematiques-sciences-experimentales-sujet",
       "title": "BAC 2011 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2011 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -256,7 +256,7 @@
       ]
     },
     {
-      "slug": "bac-2012-bac-2012-philosophie-lettres-et-philosophie-sujet",
+      "slug": "bac-2012-lettres-et-philosophie-bac-2012-philosophie-lettres-et-philosophie-sujet",
       "title": "BAC 2012 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2012 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -277,7 +277,7 @@
       ]
     },
     {
-      "slug": "bac-2012-bac-2012-mathematiques-mathematiques-sujet",
+      "slug": "bac-2012-mathematiques-bac-2012-mathematiques-mathematiques-sujet",
       "title": "BAC 2012 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2012 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -298,7 +298,7 @@
       ]
     },
     {
-      "slug": "bac-2012-bac-2012-mathematiques-sciences-experimentales-sujet",
+      "slug": "bac-2012-sciences-experimentales-bac-2012-mathematiques-sciences-experimentales-sujet",
       "title": "BAC 2012 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2012 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -319,7 +319,7 @@
       ]
     },
     {
-      "slug": "bac-2013-bac-2013-philosophie-lettres-et-philosophie-sujet",
+      "slug": "bac-2013-lettres-et-philosophie-bac-2013-philosophie-lettres-et-philosophie-sujet",
       "title": "BAC 2013 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2013 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -340,7 +340,7 @@
       ]
     },
     {
-      "slug": "bac-2013-bac-2013-mathematiques-mathematiques-sujet",
+      "slug": "bac-2013-mathematiques-bac-2013-mathematiques-mathematiques-sujet",
       "title": "BAC 2013 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2013 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -361,7 +361,7 @@
       ]
     },
     {
-      "slug": "bac-2013-bac-2013-mathematiques-sciences-experimentales-sujet",
+      "slug": "bac-2013-sciences-experimentales-bac-2013-mathematiques-sciences-experimentales-sujet",
       "title": "BAC 2013 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2013 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -382,7 +382,7 @@
       ]
     },
     {
-      "slug": "bac-2014-bac-2014-philosophie-lettres-et-philosophie-sujet",
+      "slug": "bac-2014-lettres-et-philosophie-bac-2014-philosophie-lettres-et-philosophie-sujet",
       "title": "BAC 2014 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2014 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -403,7 +403,7 @@
       ]
     },
     {
-      "slug": "bac-2014-bac-2014-mathematiques-mathematiques-sujet",
+      "slug": "bac-2014-mathematiques-bac-2014-mathematiques-mathematiques-sujet",
       "title": "BAC 2014 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2014 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -424,7 +424,7 @@
       ]
     },
     {
-      "slug": "bac-2014-bac-2014-mathematiques-sciences-experimentales-sujet",
+      "slug": "bac-2014-sciences-experimentales-bac-2014-mathematiques-sciences-experimentales-sujet",
       "title": "BAC 2014 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2014 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -445,7 +445,7 @@
       ]
     },
     {
-      "slug": "bac-2015-bac-2015-philosophie-lettres-et-philosophie-sujet",
+      "slug": "bac-2015-lettres-et-philosophie-bac-2015-philosophie-lettres-et-philosophie-sujet",
       "title": "BAC 2015 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2015 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -466,7 +466,7 @@
       ]
     },
     {
-      "slug": "bac-2015-bac-2015-mathematiques-mathematiques-sujet",
+      "slug": "bac-2015-mathematiques-bac-2015-mathematiques-mathematiques-sujet",
       "title": "BAC 2015 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2015 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -487,7 +487,7 @@
       ]
     },
     {
-      "slug": "bac-2015-bac-2015-mathematiques-sciences-experimentales-sujet",
+      "slug": "bac-2015-sciences-experimentales-bac-2015-mathematiques-sciences-experimentales-sujet",
       "title": "BAC 2015 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2015 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -508,7 +508,7 @@
       ]
     },
     {
-      "slug": "bac-2016-bac-2016-philosophie-lettres-et-philosophie-sujet",
+      "slug": "bac-2016-lettres-et-philosophie-bac-2016-philosophie-lettres-et-philosophie-sujet",
       "title": "BAC 2016 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2016 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -529,7 +529,7 @@
       ]
     },
     {
-      "slug": "bac-2016-bac-2016-mathematiques-mathematiques-sujet",
+      "slug": "bac-2016-mathematiques-bac-2016-mathematiques-mathematiques-sujet",
       "title": "BAC 2016 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2016 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -550,7 +550,7 @@
       ]
     },
     {
-      "slug": "bac-2016-bac-2016-mathematiques-sciences-experimentales-part2-sujet",
+      "slug": "bac-2016-sciences-experimentales-bac-2016-mathematiques-sciences-experimentales-part2-sujet",
       "title": "BAC 2016 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2016 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -571,7 +571,7 @@
       ]
     },
     {
-      "slug": "bac-2016-bac-2016-mathematiques-sciences-experimentales-sujet",
+      "slug": "bac-2016-sciences-experimentales-bac-2016-mathematiques-sciences-experimentales-sujet",
       "title": "BAC 2016 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2016 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -592,7 +592,7 @@
       ]
     },
     {
-      "slug": "bac-2017-bac-2017-philosophie-lettres-et-philosophie-part2-sujet",
+      "slug": "bac-2017-lettres-et-philosophie-bac-2017-philosophie-lettres-et-philosophie-part2-sujet",
       "title": "BAC 2017 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2017 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -613,7 +613,7 @@
       ]
     },
     {
-      "slug": "bac-2017-bac-2017-philosophie-lettres-et-philosophie-sujet",
+      "slug": "bac-2017-lettres-et-philosophie-bac-2017-philosophie-lettres-et-philosophie-sujet",
       "title": "BAC 2017 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2017 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -634,7 +634,7 @@
       ]
     },
     {
-      "slug": "bac-2017-bac-2017-mathematiques-mathematiques-part2-sujet",
+      "slug": "bac-2017-mathematiques-bac-2017-mathematiques-mathematiques-part2-sujet",
       "title": "BAC 2017 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2017 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -655,7 +655,7 @@
       ]
     },
     {
-      "slug": "bac-2017-bac-2017-mathematiques-mathematiques-sujet",
+      "slug": "bac-2017-mathematiques-bac-2017-mathematiques-mathematiques-sujet",
       "title": "BAC 2017 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2017 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -676,7 +676,7 @@
       ]
     },
     {
-      "slug": "bac-2017-bac-2017-mathematiques-sciences-experimentales-part2-sujet",
+      "slug": "bac-2017-sciences-experimentales-bac-2017-mathematiques-sciences-experimentales-part2-sujet",
       "title": "BAC 2017 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2017 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -697,7 +697,7 @@
       ]
     },
     {
-      "slug": "bac-2017-bac-2017-mathematiques-sciences-experimentales-part3-sujet",
+      "slug": "bac-2017-sciences-experimentales-bac-2017-mathematiques-sciences-experimentales-part3-sujet",
       "title": "BAC 2017 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2017 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -718,7 +718,7 @@
       ]
     },
     {
-      "slug": "bac-2017-bac-2017-mathematiques-sciences-experimentales-sujet",
+      "slug": "bac-2017-sciences-experimentales-bac-2017-mathematiques-sciences-experimentales-sujet",
       "title": "BAC 2017 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2017 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -739,7 +739,7 @@
       ]
     },
     {
-      "slug": "bac-2018-bac-2018-philosophie-lettres-et-philosophie-sujet",
+      "slug": "bac-2018-lettres-et-philosophie-bac-2018-philosophie-lettres-et-philosophie-sujet",
       "title": "BAC 2018 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2018 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -760,7 +760,7 @@
       ]
     },
     {
-      "slug": "bac-2018-bac-2018-mathematiques-mathematiques-sujet",
+      "slug": "bac-2018-mathematiques-bac-2018-mathematiques-mathematiques-sujet",
       "title": "BAC 2018 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2018 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -781,7 +781,7 @@
       ]
     },
     {
-      "slug": "bac-2018-bac-2018-mathematiques-sciences-experimentales-sujet",
+      "slug": "bac-2018-sciences-experimentales-bac-2018-mathematiques-sciences-experimentales-sujet",
       "title": "BAC 2018 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2018 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -802,7 +802,7 @@
       ]
     },
     {
-      "slug": "bac-2019-bac-2019-philosophie-lettres-et-philosophie-sujet",
+      "slug": "bac-2019-lettres-et-philosophie-bac-2019-philosophie-lettres-et-philosophie-sujet",
       "title": "BAC 2019 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2019 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -823,7 +823,7 @@
       ]
     },
     {
-      "slug": "bac-2019-bac-2019-mathematiques-mathematiques-sujet",
+      "slug": "bac-2019-mathematiques-bac-2019-mathematiques-mathematiques-sujet",
       "title": "BAC 2019 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2019 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -844,7 +844,7 @@
       ]
     },
     {
-      "slug": "bac-2019-bac-2019-mathematiques-sciences-experimentales-sujet",
+      "slug": "bac-2019-sciences-experimentales-bac-2019-mathematiques-sciences-experimentales-sujet",
       "title": "BAC 2019 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2019 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -865,7 +865,7 @@
       ]
     },
     {
-      "slug": "bac-2020-bac-2020-philosophie-lettres-et-philosophie-sujet",
+      "slug": "bac-2020-lettres-et-philosophie-bac-2020-philosophie-lettres-et-philosophie-sujet",
       "title": "BAC 2020 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2020 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -886,7 +886,7 @@
       ]
     },
     {
-      "slug": "bac-2020-bac-2020-mathematiques-mathematiques-sujet",
+      "slug": "bac-2020-mathematiques-bac-2020-mathematiques-mathematiques-sujet",
       "title": "BAC 2020 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2020 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -907,7 +907,7 @@
       ]
     },
     {
-      "slug": "bac-2020-bac-2020-mathematiques-sciences-experimentales-sujet",
+      "slug": "bac-2020-sciences-experimentales-bac-2020-mathematiques-sciences-experimentales-sujet",
       "title": "BAC 2020 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2020 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -928,7 +928,7 @@
       ]
     },
     {
-      "slug": "bac-2021-bac-2021-philosophie-lettres-et-philosophie-sujet",
+      "slug": "bac-2021-lettres-et-philosophie-bac-2021-philosophie-lettres-et-philosophie-sujet",
       "title": "BAC 2021 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2021 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -949,7 +949,7 @@
       ]
     },
     {
-      "slug": "bac-2021-bac-2021-mathematiques-mathematiques-sujet",
+      "slug": "bac-2021-mathematiques-bac-2021-mathematiques-mathematiques-sujet",
       "title": "BAC 2021 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2021 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -970,7 +970,7 @@
       ]
     },
     {
-      "slug": "bac-2021-bac-2021-mathematiques-sciences-experimentales-sujet",
+      "slug": "bac-2021-sciences-experimentales-bac-2021-mathematiques-sciences-experimentales-sujet",
       "title": "BAC 2021 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2021 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -991,7 +991,7 @@
       ]
     },
     {
-      "slug": "bac-2022-bac-2022-philosophie-lettres-et-philosophie-sujet",
+      "slug": "bac-2022-lettres-et-philosophie-bac-2022-philosophie-lettres-et-philosophie-sujet",
       "title": "BAC 2022 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2022 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -1012,7 +1012,7 @@
       ]
     },
     {
-      "slug": "bac-2022-bac-2022-mathematiques-mathematiques-sujet",
+      "slug": "bac-2022-mathematiques-bac-2022-mathematiques-mathematiques-sujet",
       "title": "BAC 2022 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2022 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -1033,7 +1033,7 @@
       ]
     },
     {
-      "slug": "bac-2022-bac-2022-mathematiques-sciences-experimentales-sujet",
+      "slug": "bac-2022-sciences-experimentales-bac-2022-mathematiques-sciences-experimentales-sujet",
       "title": "BAC 2022 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2022 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -1054,7 +1054,7 @@
       ]
     },
     {
-      "slug": "bac-2023-bac-2023-philosophie-lettres-et-philosophie-sujet",
+      "slug": "bac-2023-lettres-et-philosophie-bac-2023-philosophie-lettres-et-philosophie-sujet",
       "title": "BAC 2023 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2023 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -1075,7 +1075,7 @@
       ]
     },
     {
-      "slug": "bac-2023-bac-2023-mathematiques-mathematiques-sujet",
+      "slug": "bac-2023-mathematiques-bac-2023-mathematiques-mathematiques-sujet",
       "title": "BAC 2023 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2023 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -1096,7 +1096,7 @@
       ]
     },
     {
-      "slug": "bac-2023-bac-2023-mathematiques-sciences-experimentales-sujet",
+      "slug": "bac-2023-sciences-experimentales-bac-2023-mathematiques-sciences-experimentales-sujet",
       "title": "BAC 2023 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2023 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -1117,7 +1117,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-gestion-comptable-gestion-et-economie-sujet",
+      "slug": "bac-2024-gestion-et-economie-bac-2024-gestion-comptable-gestion-et-economie-sujet",
       "title": "BAC 2024 — Gestion Comptable & Financière (Gestion et Économie)",
       "arabicTitle": "بكالوريا 2024 — التسيير المحاسبي والمالي (تسيير واقتصاد)",
       "program": "BAC",
@@ -1138,7 +1138,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-gestion-et-economie-p61-sujet",
+      "slug": "bac-2024-gestion-et-economie-bac-2024-mathematiques-gestion-et-economie-p61-sujet",
       "title": "BAC 2024 — Mathématiques (Gestion et Économie)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (تسيير واقتصاد)",
       "program": "BAC",
@@ -1159,7 +1159,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-gestion-et-economie-p62-sujet",
+      "slug": "bac-2024-gestion-et-economie-bac-2024-mathematiques-gestion-et-economie-p62-sujet",
       "title": "BAC 2024 — Mathématiques (Gestion et Économie)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (تسيير واقتصاد)",
       "program": "BAC",
@@ -1180,7 +1180,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-gestion-et-economie-p63-sujet",
+      "slug": "bac-2024-gestion-et-economie-bac-2024-mathematiques-gestion-et-economie-p63-sujet",
       "title": "BAC 2024 — Mathématiques (Gestion et Économie)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (تسيير واقتصاد)",
       "program": "BAC",
@@ -1201,7 +1201,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-gestion-et-economie-p64-sujet",
+      "slug": "bac-2024-gestion-et-economie-bac-2024-mathematiques-gestion-et-economie-p64-sujet",
       "title": "BAC 2024 — Mathématiques (Gestion et Économie)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (تسيير واقتصاد)",
       "program": "BAC",
@@ -1222,7 +1222,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-gestion-et-economie-p65-sujet",
+      "slug": "bac-2024-gestion-et-economie-bac-2024-mathematiques-gestion-et-economie-p65-sujet",
       "title": "BAC 2024 — Mathématiques (Gestion et Économie)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (تسيير واقتصاد)",
       "program": "BAC",
@@ -1243,7 +1243,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-gestion-et-economie-p66-sujet",
+      "slug": "bac-2024-gestion-et-economie-bac-2024-mathematiques-gestion-et-economie-p66-sujet",
       "title": "BAC 2024 — Mathématiques (Gestion et Économie)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (تسيير واقتصاد)",
       "program": "BAC",
@@ -1264,7 +1264,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-gestion-et-economie-p67-sujet",
+      "slug": "bac-2024-gestion-et-economie-bac-2024-mathematiques-gestion-et-economie-p67-sujet",
       "title": "BAC 2024 — Mathématiques (Gestion et Économie)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (تسيير واقتصاد)",
       "program": "BAC",
@@ -1285,7 +1285,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-gestion-et-economie-p68-sujet",
+      "slug": "bac-2024-gestion-et-economie-bac-2024-mathematiques-gestion-et-economie-p68-sujet",
       "title": "BAC 2024 — Mathématiques (Gestion et Économie)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (تسيير واقتصاد)",
       "program": "BAC",
@@ -1306,7 +1306,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-gestion-et-economie-p69-sujet",
+      "slug": "bac-2024-gestion-et-economie-bac-2024-mathematiques-gestion-et-economie-p69-sujet",
       "title": "BAC 2024 — Mathématiques (Gestion et Économie)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (تسيير واقتصاد)",
       "program": "BAC",
@@ -1327,7 +1327,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-gestion-et-economie-p70-sujet",
+      "slug": "bac-2024-gestion-et-economie-bac-2024-mathematiques-gestion-et-economie-p70-sujet",
       "title": "BAC 2024 — Mathématiques (Gestion et Économie)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (تسيير واقتصاد)",
       "program": "BAC",
@@ -1348,7 +1348,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-gestion-et-economie-p71-sujet",
+      "slug": "bac-2024-gestion-et-economie-bac-2024-mathematiques-gestion-et-economie-p71-sujet",
       "title": "BAC 2024 — Mathématiques (Gestion et Économie)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (تسيير واقتصاد)",
       "program": "BAC",
@@ -1369,7 +1369,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-langues-etrangeres-p42-sujet",
+      "slug": "bac-2024-langues-etrangeres-bac-2024-mathematiques-langues-etrangeres-p42-sujet",
       "title": "BAC 2024 — Mathématiques (Langues Étrangères)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (لغات أجنبية)",
       "program": "BAC",
@@ -1390,7 +1390,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-langues-etrangeres-p43-sujet",
+      "slug": "bac-2024-langues-etrangeres-bac-2024-mathematiques-langues-etrangeres-p43-sujet",
       "title": "BAC 2024 — Mathématiques (Langues Étrangères)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (لغات أجنبية)",
       "program": "BAC",
@@ -1411,7 +1411,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-langues-etrangeres-p44-sujet",
+      "slug": "bac-2024-langues-etrangeres-bac-2024-mathematiques-langues-etrangeres-p44-sujet",
       "title": "BAC 2024 — Mathématiques (Langues Étrangères)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (لغات أجنبية)",
       "program": "BAC",
@@ -1432,7 +1432,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-langues-etrangeres-p45-sujet",
+      "slug": "bac-2024-langues-etrangeres-bac-2024-mathematiques-langues-etrangeres-p45-sujet",
       "title": "BAC 2024 — Mathématiques (Langues Étrangères)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (لغات أجنبية)",
       "program": "BAC",
@@ -1453,7 +1453,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-langues-etrangeres-p46-sujet",
+      "slug": "bac-2024-langues-etrangeres-bac-2024-mathematiques-langues-etrangeres-p46-sujet",
       "title": "BAC 2024 — Mathématiques (Langues Étrangères)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (لغات أجنبية)",
       "program": "BAC",
@@ -1474,7 +1474,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-langues-etrangeres-p47-sujet",
+      "slug": "bac-2024-langues-etrangeres-bac-2024-mathematiques-langues-etrangeres-p47-sujet",
       "title": "BAC 2024 — Mathématiques (Langues Étrangères)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (لغات أجنبية)",
       "program": "BAC",
@@ -1495,7 +1495,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-langues-etrangeres-p48-sujet",
+      "slug": "bac-2024-langues-etrangeres-bac-2024-mathematiques-langues-etrangeres-p48-sujet",
       "title": "BAC 2024 — Mathématiques (Langues Étrangères)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (لغات أجنبية)",
       "program": "BAC",
@@ -1516,7 +1516,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-langues-etrangeres-p49-sujet",
+      "slug": "bac-2024-langues-etrangeres-bac-2024-mathematiques-langues-etrangeres-p49-sujet",
       "title": "BAC 2024 — Mathématiques (Langues Étrangères)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (لغات أجنبية)",
       "program": "BAC",
@@ -1537,7 +1537,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-langues-etrangeres-p50-sujet",
+      "slug": "bac-2024-langues-etrangeres-bac-2024-mathematiques-langues-etrangeres-p50-sujet",
       "title": "BAC 2024 — Mathématiques (Langues Étrangères)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (لغات أجنبية)",
       "program": "BAC",
@@ -1558,7 +1558,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-langues-etrangeres-p51-sujet",
+      "slug": "bac-2024-langues-etrangeres-bac-2024-mathematiques-langues-etrangeres-p51-sujet",
       "title": "BAC 2024 — Mathématiques (Langues Étrangères)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (لغات أجنبية)",
       "program": "BAC",
@@ -1579,7 +1579,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-langues-etrangeres-p52-sujet",
+      "slug": "bac-2024-langues-etrangeres-bac-2024-mathematiques-langues-etrangeres-p52-sujet",
       "title": "BAC 2024 — Mathématiques (Langues Étrangères)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (لغات أجنبية)",
       "program": "BAC",
@@ -1600,7 +1600,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-lettres-et-philosophie-p11-sujet",
+      "slug": "bac-2024-lettres-et-philosophie-bac-2024-mathematiques-lettres-et-philosophie-p11-sujet",
       "title": "BAC 2024 — Mathématiques (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (آداب وفلسفة)",
       "program": "BAC",
@@ -1621,7 +1621,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-lettres-et-philosophie-p12-sujet",
+      "slug": "bac-2024-lettres-et-philosophie-bac-2024-mathematiques-lettres-et-philosophie-p12-sujet",
       "title": "BAC 2024 — Mathématiques (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (آداب وفلسفة)",
       "program": "BAC",
@@ -1642,7 +1642,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-lettres-et-philosophie-p13-sujet",
+      "slug": "bac-2024-lettres-et-philosophie-bac-2024-mathematiques-lettres-et-philosophie-p13-sujet",
       "title": "BAC 2024 — Mathématiques (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (آداب وفلسفة)",
       "program": "BAC",
@@ -1663,7 +1663,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-lettres-et-philosophie-p14-sujet",
+      "slug": "bac-2024-lettres-et-philosophie-bac-2024-mathematiques-lettres-et-philosophie-p14-sujet",
       "title": "BAC 2024 — Mathématiques (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (آداب وفلسفة)",
       "program": "BAC",
@@ -1684,7 +1684,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-lettres-et-philosophie-p15-sujet",
+      "slug": "bac-2024-lettres-et-philosophie-bac-2024-mathematiques-lettres-et-philosophie-p15-sujet",
       "title": "BAC 2024 — Mathématiques (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (آداب وفلسفة)",
       "program": "BAC",
@@ -1705,7 +1705,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-lettres-et-philosophie-p16-sujet",
+      "slug": "bac-2024-lettres-et-philosophie-bac-2024-mathematiques-lettres-et-philosophie-p16-sujet",
       "title": "BAC 2024 — Mathématiques (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (آداب وفلسفة)",
       "program": "BAC",
@@ -1726,7 +1726,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-lettres-et-philosophie-p17-sujet",
+      "slug": "bac-2024-lettres-et-philosophie-bac-2024-mathematiques-lettres-et-philosophie-p17-sujet",
       "title": "BAC 2024 — Mathématiques (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (آداب وفلسفة)",
       "program": "BAC",
@@ -1747,7 +1747,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-lettres-et-philosophie-p18-sujet",
+      "slug": "bac-2024-lettres-et-philosophie-bac-2024-mathematiques-lettres-et-philosophie-p18-sujet",
       "title": "BAC 2024 — Mathématiques (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (آداب وفلسفة)",
       "program": "BAC",
@@ -1768,7 +1768,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-philosophie-lettres-et-philosophie-part2-sujet",
+      "slug": "bac-2024-lettres-et-philosophie-bac-2024-philosophie-lettres-et-philosophie-part2-sujet",
       "title": "BAC 2024 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2024 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -1789,7 +1789,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-philosophie-lettres-et-philosophie-part3-sujet",
+      "slug": "bac-2024-lettres-et-philosophie-bac-2024-philosophie-lettres-et-philosophie-part3-sujet",
       "title": "BAC 2024 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2024 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -1810,7 +1810,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-philosophie-lettres-et-philosophie-part4-sujet",
+      "slug": "bac-2024-lettres-et-philosophie-bac-2024-philosophie-lettres-et-philosophie-part4-sujet",
       "title": "BAC 2024 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2024 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -1831,7 +1831,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-philosophie-lettres-et-philosophie-part5-sujet",
+      "slug": "bac-2024-lettres-et-philosophie-bac-2024-philosophie-lettres-et-philosophie-part5-sujet",
       "title": "BAC 2024 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2024 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -1852,7 +1852,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-philosophie-lettres-et-philosophie-part6-sujet",
+      "slug": "bac-2024-lettres-et-philosophie-bac-2024-philosophie-lettres-et-philosophie-part6-sujet",
       "title": "BAC 2024 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2024 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -1873,7 +1873,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-philosophie-lettres-et-philosophie-part7-sujet",
+      "slug": "bac-2024-lettres-et-philosophie-bac-2024-philosophie-lettres-et-philosophie-part7-sujet",
       "title": "BAC 2024 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2024 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -1894,7 +1894,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-philosophie-lettres-et-philosophie-sujet",
+      "slug": "bac-2024-lettres-et-philosophie-bac-2024-philosophie-lettres-et-philosophie-sujet",
       "title": "BAC 2024 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2024 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -1915,7 +1915,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-mathematiques-sujet",
+      "slug": "bac-2024-mathematiques-bac-2024-mathematiques-mathematiques-sujet",
       "title": "BAC 2024 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -1936,7 +1936,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-arabe-sciences-experimentales-sujet",
+      "slug": "bac-2024-sciences-experimentales-bac-2024-arabe-sciences-experimentales-sujet",
       "title": "BAC 2024 — Langue Arabe (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2024 — اللغة العربية وآدابها (علوم تجريبية)",
       "program": "BAC",
@@ -1957,7 +1957,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-francais-sciences-experimentales-sujet",
+      "slug": "bac-2024-sciences-experimentales-bac-2024-francais-sciences-experimentales-sujet",
       "title": "BAC 2024 — Langue Française (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2024 — اللغة الفرنسية (علوم تجريبية)",
       "program": "BAC",
@@ -1978,7 +1978,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-sciences-experimentales-sujet",
+      "slug": "bac-2024-sciences-experimentales-bac-2024-mathematiques-sciences-experimentales-sujet",
       "title": "BAC 2024 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -1999,7 +1999,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-physique-chimie-sciences-experimentales-sujet",
+      "slug": "bac-2024-sciences-experimentales-bac-2024-physique-chimie-sciences-experimentales-sujet",
       "title": "BAC 2024 — Physique-Chimie (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2024 — العلوم الفيزيائية (علوم تجريبية)",
       "program": "BAC",
@@ -2020,7 +2020,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-techniques-mathematiques-p29-sujet",
+      "slug": "bac-2024-techniques-mathematiques-bac-2024-mathematiques-techniques-mathematiques-p29-sujet",
       "title": "BAC 2024 — Mathématiques (Techniques Mathématiques)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (تقني رياضي)",
       "program": "BAC",
@@ -2041,7 +2041,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-techniques-mathematiques-p30-sujet",
+      "slug": "bac-2024-techniques-mathematiques-bac-2024-mathematiques-techniques-mathematiques-p30-sujet",
       "title": "BAC 2024 — Mathématiques (Techniques Mathématiques)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (تقني رياضي)",
       "program": "BAC",
@@ -2062,7 +2062,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-techniques-mathematiques-p31-sujet",
+      "slug": "bac-2024-techniques-mathematiques-bac-2024-mathematiques-techniques-mathematiques-p31-sujet",
       "title": "BAC 2024 — Mathématiques (Techniques Mathématiques)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (تقني رياضي)",
       "program": "BAC",
@@ -2083,7 +2083,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-techniques-mathematiques-p32-sujet",
+      "slug": "bac-2024-techniques-mathematiques-bac-2024-mathematiques-techniques-mathematiques-p32-sujet",
       "title": "BAC 2024 — Mathématiques (Techniques Mathématiques)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (تقني رياضي)",
       "program": "BAC",
@@ -2104,7 +2104,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-techniques-mathematiques-p33-sujet",
+      "slug": "bac-2024-techniques-mathematiques-bac-2024-mathematiques-techniques-mathematiques-p33-sujet",
       "title": "BAC 2024 — Mathématiques (Techniques Mathématiques)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (تقني رياضي)",
       "program": "BAC",
@@ -2125,7 +2125,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-techniques-mathematiques-p34-sujet",
+      "slug": "bac-2024-techniques-mathematiques-bac-2024-mathematiques-techniques-mathematiques-p34-sujet",
       "title": "BAC 2024 — Mathématiques (Techniques Mathématiques)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (تقني رياضي)",
       "program": "BAC",
@@ -2146,7 +2146,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-techniques-mathematiques-p35-sujet",
+      "slug": "bac-2024-techniques-mathematiques-bac-2024-mathematiques-techniques-mathematiques-p35-sujet",
       "title": "BAC 2024 — Mathématiques (Techniques Mathématiques)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (تقني رياضي)",
       "program": "BAC",
@@ -2167,7 +2167,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-techniques-mathematiques-p36-sujet",
+      "slug": "bac-2024-techniques-mathematiques-bac-2024-mathematiques-techniques-mathematiques-p36-sujet",
       "title": "BAC 2024 — Mathématiques (Techniques Mathématiques)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (تقني رياضي)",
       "program": "BAC",
@@ -2188,7 +2188,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-techniques-mathematiques-p37-sujet",
+      "slug": "bac-2024-techniques-mathematiques-bac-2024-mathematiques-techniques-mathematiques-p37-sujet",
       "title": "BAC 2024 — Mathématiques (Techniques Mathématiques)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (تقني رياضي)",
       "program": "BAC",
@@ -2209,7 +2209,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-techniques-mathematiques-p38-sujet",
+      "slug": "bac-2024-techniques-mathematiques-bac-2024-mathematiques-techniques-mathematiques-p38-sujet",
       "title": "BAC 2024 — Mathématiques (Techniques Mathématiques)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (تقني رياضي)",
       "program": "BAC",
@@ -2230,7 +2230,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-techniques-mathematiques-p39-sujet",
+      "slug": "bac-2024-techniques-mathematiques-bac-2024-mathematiques-techniques-mathematiques-p39-sujet",
       "title": "BAC 2024 — Mathématiques (Techniques Mathématiques)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (تقني رياضي)",
       "program": "BAC",
@@ -2251,7 +2251,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-techniques-mathematiques-p40-sujet",
+      "slug": "bac-2024-techniques-mathematiques-bac-2024-mathematiques-techniques-mathematiques-p40-sujet",
       "title": "BAC 2024 — Mathématiques (Techniques Mathématiques)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (تقني رياضي)",
       "program": "BAC",
@@ -2272,7 +2272,7 @@
       ]
     },
     {
-      "slug": "bac-2024-bac-2024-mathematiques-techniques-mathematiques-p41-sujet",
+      "slug": "bac-2024-techniques-mathematiques-bac-2024-mathematiques-techniques-mathematiques-p41-sujet",
       "title": "BAC 2024 — Mathématiques (Techniques Mathématiques)",
       "arabicTitle": "بكالوريا 2024 — الرياضيات (تقني رياضي)",
       "program": "BAC",
@@ -2293,7 +2293,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-gestion-comptable-gestion-et-economie-sujet",
+      "slug": "bac-2025-gestion-et-economie-bac-2025-gestion-comptable-gestion-et-economie-sujet",
       "title": "BAC 2025 — Gestion Comptable & Financière (Gestion et Économie)",
       "arabicTitle": "بكالوريا 2025 — التسيير المحاسبي والمالي (تسيير واقتصاد)",
       "program": "BAC",
@@ -2314,7 +2314,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-philosophie-lettres-et-philosophie-part2-sujet",
+      "slug": "bac-2025-lettres-et-philosophie-bac-2025-philosophie-lettres-et-philosophie-part2-sujet",
       "title": "BAC 2025 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2025 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -2335,7 +2335,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-philosophie-lettres-et-philosophie-part3-sujet",
+      "slug": "bac-2025-lettres-et-philosophie-bac-2025-philosophie-lettres-et-philosophie-part3-sujet",
       "title": "BAC 2025 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2025 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -2356,7 +2356,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-philosophie-lettres-et-philosophie-part4-sujet",
+      "slug": "bac-2025-lettres-et-philosophie-bac-2025-philosophie-lettres-et-philosophie-part4-sujet",
       "title": "BAC 2025 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2025 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -2377,7 +2377,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-philosophie-lettres-et-philosophie-part5-sujet",
+      "slug": "bac-2025-lettres-et-philosophie-bac-2025-philosophie-lettres-et-philosophie-part5-sujet",
       "title": "BAC 2025 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2025 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -2398,7 +2398,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-philosophie-lettres-et-philosophie-sujet",
+      "slug": "bac-2025-lettres-et-philosophie-bac-2025-philosophie-lettres-et-philosophie-sujet",
       "title": "BAC 2025 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2025 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -2419,7 +2419,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-mathematiques-mathematiques-part2-sujet",
+      "slug": "bac-2025-mathematiques-bac-2025-mathematiques-mathematiques-part2-sujet",
       "title": "BAC 2025 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2025 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -2440,7 +2440,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-mathematiques-mathematiques-part3-sujet",
+      "slug": "bac-2025-mathematiques-bac-2025-mathematiques-mathematiques-part3-sujet",
       "title": "BAC 2025 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2025 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -2461,7 +2461,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-mathematiques-mathematiques-part4-sujet",
+      "slug": "bac-2025-mathematiques-bac-2025-mathematiques-mathematiques-part4-sujet",
       "title": "BAC 2025 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2025 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -2482,7 +2482,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-mathematiques-mathematiques-sujet",
+      "slug": "bac-2025-mathematiques-bac-2025-mathematiques-mathematiques-sujet",
       "title": "BAC 2025 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2025 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -2503,7 +2503,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-anglais-sciences-experimentales-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-anglais-sciences-experimentales-sujet",
       "title": "BAC 2025 — Langue Anglaise (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — اللغة الإنجليزية (علوم تجريبية)",
       "program": "BAC",
@@ -2524,7 +2524,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-arabe-sciences-experimentales-part2-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-arabe-sciences-experimentales-part2-sujet",
       "title": "BAC 2025 — Langue Arabe (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — اللغة العربية وآدابها (علوم تجريبية)",
       "program": "BAC",
@@ -2545,7 +2545,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-arabe-sciences-experimentales-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-arabe-sciences-experimentales-sujet",
       "title": "BAC 2025 — Langue Arabe (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — اللغة العربية وآدابها (علوم تجريبية)",
       "program": "BAC",
@@ -2566,7 +2566,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-droit-sciences-experimentales-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-droit-sciences-experimentales-sujet",
       "title": "BAC 2025 — Droit (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — القانون (علوم تجريبية)",
       "program": "BAC",
@@ -2587,7 +2587,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-francais-sciences-experimentales-part2-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-francais-sciences-experimentales-part2-sujet",
       "title": "BAC 2025 — Langue Française (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — اللغة الفرنسية (علوم تجريبية)",
       "program": "BAC",
@@ -2608,7 +2608,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-francais-sciences-experimentales-part3-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-francais-sciences-experimentales-part3-sujet",
       "title": "BAC 2025 — Langue Française (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — اللغة الفرنسية (علوم تجريبية)",
       "program": "BAC",
@@ -2629,7 +2629,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-francais-sciences-experimentales-part4-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-francais-sciences-experimentales-part4-sujet",
       "title": "BAC 2025 — Langue Française (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — اللغة الفرنسية (علوم تجريبية)",
       "program": "BAC",
@@ -2650,7 +2650,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-francais-sciences-experimentales-part5-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-francais-sciences-experimentales-part5-sujet",
       "title": "BAC 2025 — Langue Française (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — اللغة الفرنسية (علوم تجريبية)",
       "program": "BAC",
@@ -2671,7 +2671,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-francais-sciences-experimentales-part6-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-francais-sciences-experimentales-part6-sujet",
       "title": "BAC 2025 — Langue Française (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — اللغة الفرنسية (علوم تجريبية)",
       "program": "BAC",
@@ -2692,7 +2692,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-francais-sciences-experimentales-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-francais-sciences-experimentales-sujet",
       "title": "BAC 2025 — Langue Française (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — اللغة الفرنسية (علوم تجريبية)",
       "program": "BAC",
@@ -2713,7 +2713,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-genie-des-procedes-sciences-experimentales-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-genie-des-procedes-sciences-experimentales-sujet",
       "title": "BAC 2025 — Génie des Procédés (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — هندسة الطرائق (علوم تجريبية)",
       "program": "BAC",
@@ -2734,7 +2734,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-genie-electrique-sciences-experimentales-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-genie-electrique-sciences-experimentales-sujet",
       "title": "BAC 2025 — Génie Électrique (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — الهندسة الكهربائية (علوم تجريبية)",
       "program": "BAC",
@@ -2755,7 +2755,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-histoire-geo-sciences-experimentales-part2-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-histoire-geo-sciences-experimentales-part2-sujet",
       "title": "BAC 2025 — Histoire-Géographie (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — التاريخ والجغرافيا (علوم تجريبية)",
       "program": "BAC",
@@ -2776,7 +2776,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-histoire-geo-sciences-experimentales-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-histoire-geo-sciences-experimentales-sujet",
       "title": "BAC 2025 — Histoire-Géographie (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — التاريخ والجغرافيا (علوم تجريبية)",
       "program": "BAC",
@@ -2797,7 +2797,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-italien-sciences-experimentales-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-italien-sciences-experimentales-sujet",
       "title": "BAC 2025 — Langue Italienne (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — اللغة الإيطالية (علوم تجريبية)",
       "program": "BAC",
@@ -2818,7 +2818,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-mathematiques-sciences-experimentales-part2-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-mathematiques-sciences-experimentales-part2-sujet",
       "title": "BAC 2025 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -2839,7 +2839,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-mathematiques-sciences-experimentales-part3-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-mathematiques-sciences-experimentales-part3-sujet",
       "title": "BAC 2025 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -2860,7 +2860,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-mathematiques-sciences-experimentales-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-mathematiques-sciences-experimentales-sujet",
       "title": "BAC 2025 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -2881,7 +2881,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-physique-chimie-sciences-experimentales-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-physique-chimie-sciences-experimentales-sujet",
       "title": "BAC 2025 — Physique-Chimie (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — العلوم الفيزيائية (علوم تجريبية)",
       "program": "BAC",
@@ -2902,7 +2902,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-sciences-islamiques-sciences-experimentales-part2-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-sciences-islamiques-sciences-experimentales-part2-sujet",
       "title": "BAC 2025 — Sciences Islamiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — العلوم الإسلامية (علوم تجريبية)",
       "program": "BAC",
@@ -2923,7 +2923,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-sciences-islamiques-sciences-experimentales-part3-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-sciences-islamiques-sciences-experimentales-part3-sujet",
       "title": "BAC 2025 — Sciences Islamiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — العلوم الإسلامية (علوم تجريبية)",
       "program": "BAC",
@@ -2944,7 +2944,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-sciences-islamiques-sciences-experimentales-part4-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-sciences-islamiques-sciences-experimentales-part4-sujet",
       "title": "BAC 2025 — Sciences Islamiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — العلوم الإسلامية (علوم تجريبية)",
       "program": "BAC",
@@ -2965,7 +2965,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-sciences-islamiques-sciences-experimentales-part5-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-sciences-islamiques-sciences-experimentales-part5-sujet",
       "title": "BAC 2025 — Sciences Islamiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — العلوم الإسلامية (علوم تجريبية)",
       "program": "BAC",
@@ -2986,7 +2986,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-sciences-islamiques-sciences-experimentales-part6-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-sciences-islamiques-sciences-experimentales-part6-sujet",
       "title": "BAC 2025 — Sciences Islamiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — العلوم الإسلامية (علوم تجريبية)",
       "program": "BAC",
@@ -3007,7 +3007,7 @@
       ]
     },
     {
-      "slug": "bac-2025-bac-2025-sciences-islamiques-sciences-experimentales-sujet",
+      "slug": "bac-2025-sciences-experimentales-bac-2025-sciences-islamiques-sciences-experimentales-sujet",
       "title": "BAC 2025 — Sciences Islamiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2025 — العلوم الإسلامية (علوم تجريبية)",
       "program": "BAC",
@@ -3028,7 +3028,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-gestion-comptable-gestion-et-economie-sujet",
+      "slug": "bac-2026-gestion-et-economie-bac-2026-gestion-comptable-gestion-et-economie-sujet",
       "title": "BAC 2026 — Gestion Comptable & Financière (Gestion et Économie)",
       "arabicTitle": "بكالوريا 2026 — التسيير المحاسبي والمالي (تسيير واقتصاد)",
       "program": "BAC",
@@ -3049,7 +3049,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-philosophie-lettres-et-philosophie-part2-sujet",
+      "slug": "bac-2026-lettres-et-philosophie-bac-2026-philosophie-lettres-et-philosophie-part2-sujet",
       "title": "BAC 2026 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2026 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -3070,7 +3070,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-philosophie-lettres-et-philosophie-part3-sujet",
+      "slug": "bac-2026-lettres-et-philosophie-bac-2026-philosophie-lettres-et-philosophie-part3-sujet",
       "title": "BAC 2026 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2026 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -3091,7 +3091,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-philosophie-lettres-et-philosophie-part4-sujet",
+      "slug": "bac-2026-lettres-et-philosophie-bac-2026-philosophie-lettres-et-philosophie-part4-sujet",
       "title": "BAC 2026 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2026 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -3112,7 +3112,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-philosophie-lettres-et-philosophie-part5-sujet",
+      "slug": "bac-2026-lettres-et-philosophie-bac-2026-philosophie-lettres-et-philosophie-part5-sujet",
       "title": "BAC 2026 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2026 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -3133,7 +3133,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-philosophie-lettres-et-philosophie-part6-sujet",
+      "slug": "bac-2026-lettres-et-philosophie-bac-2026-philosophie-lettres-et-philosophie-part6-sujet",
       "title": "BAC 2026 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2026 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -3154,7 +3154,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-philosophie-lettres-et-philosophie-sujet",
+      "slug": "bac-2026-lettres-et-philosophie-bac-2026-philosophie-lettres-et-philosophie-sujet",
       "title": "BAC 2026 — Philosophie (Lettres et Philosophie)",
       "arabicTitle": "بكالوريا 2026 — الفلسفة (آداب وفلسفة)",
       "program": "BAC",
@@ -3175,7 +3175,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-mathematiques-mathematiques-part2-sujet",
+      "slug": "bac-2026-mathematiques-bac-2026-mathematiques-mathematiques-part2-sujet",
       "title": "BAC 2026 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2026 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -3196,7 +3196,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-mathematiques-mathematiques-part3-sujet",
+      "slug": "bac-2026-mathematiques-bac-2026-mathematiques-mathematiques-part3-sujet",
       "title": "BAC 2026 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2026 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -3217,7 +3217,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-mathematiques-mathematiques-part4-sujet",
+      "slug": "bac-2026-mathematiques-bac-2026-mathematiques-mathematiques-part4-sujet",
       "title": "BAC 2026 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2026 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -3238,7 +3238,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-mathematiques-mathematiques-part5-sujet",
+      "slug": "bac-2026-mathematiques-bac-2026-mathematiques-mathematiques-part5-sujet",
       "title": "BAC 2026 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2026 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -3259,7 +3259,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-mathematiques-mathematiques-part6-sujet",
+      "slug": "bac-2026-mathematiques-bac-2026-mathematiques-mathematiques-part6-sujet",
       "title": "BAC 2026 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2026 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -3280,7 +3280,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-mathematiques-mathematiques-sujet",
+      "slug": "bac-2026-mathematiques-bac-2026-mathematiques-mathematiques-sujet",
       "title": "BAC 2026 — Mathématiques (Mathématiques)",
       "arabicTitle": "بكالوريا 2026 — الرياضيات (رياضيات)",
       "program": "BAC",
@@ -3301,7 +3301,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-allemand-sciences-experimentales-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-allemand-sciences-experimentales-sujet",
       "title": "BAC 2026 — Langue Allemande (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — اللغة الألمانية (علوم تجريبية)",
       "program": "BAC",
@@ -3322,7 +3322,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-anglais-sciences-experimentales-part2-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-anglais-sciences-experimentales-part2-sujet",
       "title": "BAC 2026 — Langue Anglaise (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — اللغة الإنجليزية (علوم تجريبية)",
       "program": "BAC",
@@ -3343,7 +3343,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-anglais-sciences-experimentales-part3-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-anglais-sciences-experimentales-part3-sujet",
       "title": "BAC 2026 — Langue Anglaise (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — اللغة الإنجليزية (علوم تجريبية)",
       "program": "BAC",
@@ -3364,7 +3364,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-anglais-sciences-experimentales-part4-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-anglais-sciences-experimentales-part4-sujet",
       "title": "BAC 2026 — Langue Anglaise (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — اللغة الإنجليزية (علوم تجريبية)",
       "program": "BAC",
@@ -3385,7 +3385,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-anglais-sciences-experimentales-part5-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-anglais-sciences-experimentales-part5-sujet",
       "title": "BAC 2026 — Langue Anglaise (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — اللغة الإنجليزية (علوم تجريبية)",
       "program": "BAC",
@@ -3406,7 +3406,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-anglais-sciences-experimentales-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-anglais-sciences-experimentales-sujet",
       "title": "BAC 2026 — Langue Anglaise (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — اللغة الإنجليزية (علوم تجريبية)",
       "program": "BAC",
@@ -3427,7 +3427,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-arabe-sciences-experimentales-part2-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-arabe-sciences-experimentales-part2-sujet",
       "title": "BAC 2026 — Langue Arabe (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — اللغة العربية وآدابها (علوم تجريبية)",
       "program": "BAC",
@@ -3448,7 +3448,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-arabe-sciences-experimentales-part3-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-arabe-sciences-experimentales-part3-sujet",
       "title": "BAC 2026 — Langue Arabe (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — اللغة العربية وآدابها (علوم تجريبية)",
       "program": "BAC",
@@ -3469,7 +3469,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-arabe-sciences-experimentales-part4-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-arabe-sciences-experimentales-part4-sujet",
       "title": "BAC 2026 — Langue Arabe (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — اللغة العربية وآدابها (علوم تجريبية)",
       "program": "BAC",
@@ -3490,7 +3490,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-arabe-sciences-experimentales-part5-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-arabe-sciences-experimentales-part5-sujet",
       "title": "BAC 2026 — Langue Arabe (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — اللغة العربية وآدابها (علوم تجريبية)",
       "program": "BAC",
@@ -3511,7 +3511,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-arabe-sciences-experimentales-part6-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-arabe-sciences-experimentales-part6-sujet",
       "title": "BAC 2026 — Langue Arabe (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — اللغة العربية وآدابها (علوم تجريبية)",
       "program": "BAC",
@@ -3532,7 +3532,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-arabe-sciences-experimentales-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-arabe-sciences-experimentales-sujet",
       "title": "BAC 2026 — Langue Arabe (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — اللغة العربية وآدابها (علوم تجريبية)",
       "program": "BAC",
@@ -3553,7 +3553,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-droit-sciences-experimentales-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-droit-sciences-experimentales-sujet",
       "title": "BAC 2026 — Droit (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — القانون (علوم تجريبية)",
       "program": "BAC",
@@ -3574,7 +3574,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-economie-management-sciences-experimentales-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-economie-management-sciences-experimentales-sujet",
       "title": "BAC 2026 — Bac_2026_economie Management_sciences Experimentales_sujet.pdf (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — bac_2026_economie-management_sciences-experimentales_sujet.pdf (علوم تجريبية)",
       "program": "BAC",
@@ -3595,7 +3595,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-francais-sciences-experimentales-part2-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-francais-sciences-experimentales-part2-sujet",
       "title": "BAC 2026 — Langue Française (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — اللغة الفرنسية (علوم تجريبية)",
       "program": "BAC",
@@ -3616,7 +3616,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-francais-sciences-experimentales-part3-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-francais-sciences-experimentales-part3-sujet",
       "title": "BAC 2026 — Langue Française (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — اللغة الفرنسية (علوم تجريبية)",
       "program": "BAC",
@@ -3637,7 +3637,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-francais-sciences-experimentales-part4-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-francais-sciences-experimentales-part4-sujet",
       "title": "BAC 2026 — Langue Française (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — اللغة الفرنسية (علوم تجريبية)",
       "program": "BAC",
@@ -3658,7 +3658,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-francais-sciences-experimentales-part5-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-francais-sciences-experimentales-part5-sujet",
       "title": "BAC 2026 — Langue Française (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — اللغة الفرنسية (علوم تجريبية)",
       "program": "BAC",
@@ -3679,7 +3679,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-francais-sciences-experimentales-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-francais-sciences-experimentales-sujet",
       "title": "BAC 2026 — Langue Française (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — اللغة الفرنسية (علوم تجريبية)",
       "program": "BAC",
@@ -3700,7 +3700,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-genie-civil-sciences-experimentales-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-genie-civil-sciences-experimentales-sujet",
       "title": "BAC 2026 — Génie Civil (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — الهندسة المدنية (علوم تجريبية)",
       "program": "BAC",
@@ -3721,7 +3721,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-genie-des-procedes-sciences-experimentales-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-genie-des-procedes-sciences-experimentales-sujet",
       "title": "BAC 2026 — Génie des Procédés (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — هندسة الطرائق (علوم تجريبية)",
       "program": "BAC",
@@ -3742,7 +3742,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-genie-electrique-sciences-experimentales-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-genie-electrique-sciences-experimentales-sujet",
       "title": "BAC 2026 — Génie Électrique (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — الهندسة الكهربائية (علوم تجريبية)",
       "program": "BAC",
@@ -3763,7 +3763,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-genie-mecanique-sciences-experimentales-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-genie-mecanique-sciences-experimentales-sujet",
       "title": "BAC 2026 — Génie Mécanique (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — الهندسة الميكانيكية (علوم تجريبية)",
       "program": "BAC",
@@ -3784,7 +3784,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-histoire-geo-sciences-experimentales-part2-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-histoire-geo-sciences-experimentales-part2-sujet",
       "title": "BAC 2026 — Histoire-Géographie (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — التاريخ والجغرافيا (علوم تجريبية)",
       "program": "BAC",
@@ -3805,7 +3805,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-histoire-geo-sciences-experimentales-part3-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-histoire-geo-sciences-experimentales-part3-sujet",
       "title": "BAC 2026 — Histoire-Géographie (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — التاريخ والجغرافيا (علوم تجريبية)",
       "program": "BAC",
@@ -3826,7 +3826,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-histoire-geo-sciences-experimentales-part4-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-histoire-geo-sciences-experimentales-part4-sujet",
       "title": "BAC 2026 — Histoire-Géographie (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — التاريخ والجغرافيا (علوم تجريبية)",
       "program": "BAC",
@@ -3847,7 +3847,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-histoire-geo-sciences-experimentales-part5-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-histoire-geo-sciences-experimentales-part5-sujet",
       "title": "BAC 2026 — Histoire-Géographie (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — التاريخ والجغرافيا (علوم تجريبية)",
       "program": "BAC",
@@ -3868,7 +3868,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-histoire-geo-sciences-experimentales-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-histoire-geo-sciences-experimentales-sujet",
       "title": "BAC 2026 — Histoire-Géographie (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — التاريخ والجغرافيا (علوم تجريبية)",
       "program": "BAC",
@@ -3889,7 +3889,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-italien-sciences-experimentales-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-italien-sciences-experimentales-sujet",
       "title": "BAC 2026 — Langue Italienne (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — اللغة الإيطالية (علوم تجريبية)",
       "program": "BAC",
@@ -3910,7 +3910,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-mathematiques-sciences-experimentales-part10-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-mathematiques-sciences-experimentales-part10-sujet",
       "title": "BAC 2026 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -3931,7 +3931,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-mathematiques-sciences-experimentales-part11-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-mathematiques-sciences-experimentales-part11-sujet",
       "title": "BAC 2026 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -3952,7 +3952,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-mathematiques-sciences-experimentales-part12-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-mathematiques-sciences-experimentales-part12-sujet",
       "title": "BAC 2026 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -3973,7 +3973,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-mathematiques-sciences-experimentales-part13-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-mathematiques-sciences-experimentales-part13-sujet",
       "title": "BAC 2026 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -3994,7 +3994,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-mathematiques-sciences-experimentales-part14-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-mathematiques-sciences-experimentales-part14-sujet",
       "title": "BAC 2026 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -4015,7 +4015,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-mathematiques-sciences-experimentales-part2-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-mathematiques-sciences-experimentales-part2-sujet",
       "title": "BAC 2026 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -4036,7 +4036,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-mathematiques-sciences-experimentales-part3-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-mathematiques-sciences-experimentales-part3-sujet",
       "title": "BAC 2026 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -4057,7 +4057,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-mathematiques-sciences-experimentales-part4-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-mathematiques-sciences-experimentales-part4-sujet",
       "title": "BAC 2026 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -4078,7 +4078,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-mathematiques-sciences-experimentales-part5-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-mathematiques-sciences-experimentales-part5-sujet",
       "title": "BAC 2026 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -4099,7 +4099,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-mathematiques-sciences-experimentales-part6-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-mathematiques-sciences-experimentales-part6-sujet",
       "title": "BAC 2026 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -4120,7 +4120,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-mathematiques-sciences-experimentales-part7-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-mathematiques-sciences-experimentales-part7-sujet",
       "title": "BAC 2026 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -4141,7 +4141,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-mathematiques-sciences-experimentales-part8-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-mathematiques-sciences-experimentales-part8-sujet",
       "title": "BAC 2026 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -4162,7 +4162,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-mathematiques-sciences-experimentales-part9-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-mathematiques-sciences-experimentales-part9-sujet",
       "title": "BAC 2026 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -4183,7 +4183,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-mathematiques-sciences-experimentales-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-mathematiques-sciences-experimentales-sujet",
       "title": "BAC 2026 — Mathématiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — الرياضيات (علوم تجريبية)",
       "program": "BAC",
@@ -4204,7 +4204,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-physique-chimie-sciences-experimentales-part2-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-physique-chimie-sciences-experimentales-part2-sujet",
       "title": "BAC 2026 — Physique-Chimie (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — العلوم الفيزيائية (علوم تجريبية)",
       "program": "BAC",
@@ -4225,7 +4225,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-physique-chimie-sciences-experimentales-part3-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-physique-chimie-sciences-experimentales-part3-sujet",
       "title": "BAC 2026 — Physique-Chimie (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — العلوم الفيزيائية (علوم تجريبية)",
       "program": "BAC",
@@ -4246,7 +4246,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-physique-chimie-sciences-experimentales-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-physique-chimie-sciences-experimentales-sujet",
       "title": "BAC 2026 — Physique-Chimie (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — العلوم الفيزيائية (علوم تجريبية)",
       "program": "BAC",
@@ -4267,7 +4267,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-sciences-islamiques-sciences-experimentales-part2-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-sciences-islamiques-sciences-experimentales-part2-sujet",
       "title": "BAC 2026 — Sciences Islamiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — العلوم الإسلامية (علوم تجريبية)",
       "program": "BAC",
@@ -4288,7 +4288,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-sciences-islamiques-sciences-experimentales-part3-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-sciences-islamiques-sciences-experimentales-part3-sujet",
       "title": "BAC 2026 — Sciences Islamiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — العلوم الإسلامية (علوم تجريبية)",
       "program": "BAC",
@@ -4309,7 +4309,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-sciences-islamiques-sciences-experimentales-part4-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-sciences-islamiques-sciences-experimentales-part4-sujet",
       "title": "BAC 2026 — Sciences Islamiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — العلوم الإسلامية (علوم تجريبية)",
       "program": "BAC",
@@ -4330,7 +4330,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-sciences-islamiques-sciences-experimentales-part5-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-sciences-islamiques-sciences-experimentales-part5-sujet",
       "title": "BAC 2026 — Sciences Islamiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — العلوم الإسلامية (علوم تجريبية)",
       "program": "BAC",
@@ -4351,7 +4351,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-sciences-islamiques-sciences-experimentales-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-sciences-islamiques-sciences-experimentales-sujet",
       "title": "BAC 2026 — Sciences Islamiques (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — العلوم الإسلامية (علوم تجريبية)",
       "program": "BAC",
@@ -4372,7 +4372,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-tamazight-sciences-experimentales-part2-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-tamazight-sciences-experimentales-part2-sujet",
       "title": "BAC 2026 — Langue Tamazight (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — اللغة الأمازيغية (علوم تجريبية)",
       "program": "BAC",
@@ -4393,7 +4393,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-tamazight-sciences-experimentales-part3-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-tamazight-sciences-experimentales-part3-sujet",
       "title": "BAC 2026 — Langue Tamazight (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — اللغة الأمازيغية (علوم تجريبية)",
       "program": "BAC",
@@ -4414,7 +4414,7 @@
       ]
     },
     {
-      "slug": "bac-2026-bac-2026-tamazight-sciences-experimentales-sujet",
+      "slug": "bac-2026-sciences-experimentales-bac-2026-tamazight-sciences-experimentales-sujet",
       "title": "BAC 2026 — Langue Tamazight (Sciences Expérimentales)",
       "arabicTitle": "بكالوريا 2026 — اللغة الأمازيغية (علوم تجريبية)",
       "program": "BAC",
@@ -4432,6 +4432,1455 @@
       "visibility": "PUBLIC",
       "topics": [
         "Examen Officiel BAC 2026"
+      ]
+    },
+    {
+      "slug": "bem-2011-bem-2011-anglais-sujet",
+      "title": "BEM 2011 — Langue Anglaise",
+      "arabicTitle": "شهادة التعليم المتوسط 2011 — اللغة الإنجليزية",
+      "program": "BEM",
+      "year": 2011,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Anglaise",
+      "subjectArabic": "اللغة الإنجليزية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 3,
+      "durationMinutes": 150,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2011/bem_2011_anglais_sujet.pdf",
+      "solutionPdfPath": "bem/2011/bem_2011_anglais_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2011"
+      ]
+    },
+    {
+      "slug": "bem-2011-bem-2011-arabe-sujet",
+      "title": "BEM 2011 — Langue Arabe",
+      "arabicTitle": "شهادة التعليم المتوسط 2011 — اللغة العربية وآدابها",
+      "program": "BEM",
+      "year": 2011,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Arabe",
+      "subjectArabic": "اللغة العربية وآدابها",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 5,
+      "durationMinutes": 180,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2011/bem_2011_arabe_sujet.pdf",
+      "solutionPdfPath": "bem/2011/bem_2011_arabe_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2011"
+      ]
+    },
+    {
+      "slug": "bem-2011-bem-2011-francais-sujet",
+      "title": "BEM 2011 — Langue Française",
+      "arabicTitle": "شهادة التعليم المتوسط 2011 — اللغة الفرنسية",
+      "program": "BEM",
+      "year": 2011,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Française",
+      "subjectArabic": "اللغة الفرنسية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 3,
+      "durationMinutes": 150,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2011/bem_2011_francais_sujet.pdf",
+      "solutionPdfPath": "bem/2011/bem_2011_francais_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2011"
+      ]
+    },
+    {
+      "slug": "bem-2011-bem-2011-histoire-geo-sujet",
+      "title": "BEM 2011 — Histoire-Géographie",
+      "arabicTitle": "شهادة التعليم المتوسط 2011 — التاريخ والجغرافيا",
+      "program": "BEM",
+      "year": 2011,
+      "sessionLabel": "Session Principale",
+      "subject": "Histoire-Géographie",
+      "subjectArabic": "التاريخ والجغرافيا",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 4,
+      "durationMinutes": 180,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2011/bem_2011_histoire-geo_sujet.pdf",
+      "solutionPdfPath": "bem/2011/bem_2011_histoire-geo_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2011"
+      ]
+    },
+    {
+      "slug": "bem-2011-bem-2011-instruction-civique-sujet",
+      "title": "BEM 2011 — Education Civique",
+      "arabicTitle": "شهادة التعليم المتوسط 2011 — التربية المدنية",
+      "program": "BEM",
+      "year": 2011,
+      "sessionLabel": "Session Principale",
+      "subject": "Education Civique",
+      "subjectArabic": "التربية المدنية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 2,
+      "durationMinutes": 90,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2011/bem_2011_instruction-civique_sujet.pdf",
+      "solutionPdfPath": "bem/2011/bem_2011_instruction-civique_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2011"
+      ]
+    },
+    {
+      "slug": "bem-2011-bem-2011-mathematiques-part2-sujet",
+      "title": "BEM 2011 — Mathématiques",
+      "arabicTitle": "شهادة التعليم المتوسط 2011 — الرياضيات",
+      "program": "BEM",
+      "year": 2011,
+      "sessionLabel": "Session Principale",
+      "subject": "Mathématiques",
+      "subjectArabic": "الرياضيات",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 7,
+      "durationMinutes": 210,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2011/bem_2011_mathematiques_part2_sujet.pdf",
+      "solutionPdfPath": "bem/2011/bem_2011_mathematiques_part2_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2011"
+      ]
+    },
+    {
+      "slug": "bem-2011-bem-2011-mathematiques-sujet",
+      "title": "BEM 2011 — Mathématiques",
+      "arabicTitle": "شهادة التعليم المتوسط 2011 — الرياضيات",
+      "program": "BEM",
+      "year": 2011,
+      "sessionLabel": "Session Principale",
+      "subject": "Mathématiques",
+      "subjectArabic": "الرياضيات",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 7,
+      "durationMinutes": 210,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2011/bem_2011_mathematiques_sujet.pdf",
+      "solutionPdfPath": "bem/2011/bem_2011_mathematiques_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2011"
+      ]
+    },
+    {
+      "slug": "bem-2011-bem-2011-physique-chimie-sujet",
+      "title": "BEM 2011 — Physique-Chimie",
+      "arabicTitle": "شهادة التعليم المتوسط 2011 — العلوم الفيزيائية",
+      "program": "BEM",
+      "year": 2011,
+      "sessionLabel": "Session Principale",
+      "subject": "Physique-Chimie",
+      "subjectArabic": "العلوم الفيزيائية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 6,
+      "durationMinutes": 210,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2011/bem_2011_physique-chimie_sujet.pdf",
+      "solutionPdfPath": "bem/2011/bem_2011_physique-chimie_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2011"
+      ]
+    },
+    {
+      "slug": "bem-2011-bem-2011-sciences-islamiques-sujet",
+      "title": "BEM 2011 — Sciences Islamiques",
+      "arabicTitle": "شهادة التعليم المتوسط 2011 — العلوم الإسلامية",
+      "program": "BEM",
+      "year": 2011,
+      "sessionLabel": "Session Principale",
+      "subject": "Sciences Islamiques",
+      "subjectArabic": "العلوم الإسلامية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 2,
+      "durationMinutes": 120,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2011/bem_2011_sciences-islamiques_sujet.pdf",
+      "solutionPdfPath": "bem/2011/bem_2011_sciences-islamiques_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2011"
+      ]
+    },
+    {
+      "slug": "bem-2011-bem-2011-tamazight-sujet",
+      "title": "BEM 2011 — Langue Tamazight",
+      "arabicTitle": "شهادة التعليم المتوسط 2011 — اللغة الأمازيغية",
+      "program": "BEM",
+      "year": 2011,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Tamazight",
+      "subjectArabic": "اللغة الأمازيغية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 2,
+      "durationMinutes": 120,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2011/bem_2011_tamazight_sujet.pdf",
+      "solutionPdfPath": "bem/2011/bem_2011_tamazight_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2011"
+      ]
+    },
+    {
+      "slug": "bem-2012-bem-2012-anglais-sujet",
+      "title": "BEM 2012 — Langue Anglaise",
+      "arabicTitle": "شهادة التعليم المتوسط 2012 — اللغة الإنجليزية",
+      "program": "BEM",
+      "year": 2012,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Anglaise",
+      "subjectArabic": "اللغة الإنجليزية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 3,
+      "durationMinutes": 150,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2012/bem_2012_anglais_sujet.pdf",
+      "solutionPdfPath": "bem/2012/bem_2012_anglais_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2012"
+      ]
+    },
+    {
+      "slug": "bem-2012-bem-2012-arabe-sujet",
+      "title": "BEM 2012 — Langue Arabe",
+      "arabicTitle": "شهادة التعليم المتوسط 2012 — اللغة العربية وآدابها",
+      "program": "BEM",
+      "year": 2012,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Arabe",
+      "subjectArabic": "اللغة العربية وآدابها",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 5,
+      "durationMinutes": 180,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2012/bem_2012_arabe_sujet.pdf",
+      "solutionPdfPath": "bem/2012/bem_2012_arabe_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2012"
+      ]
+    },
+    {
+      "slug": "bem-2012-bem-2012-francais-sujet",
+      "title": "BEM 2012 — Langue Française",
+      "arabicTitle": "شهادة التعليم المتوسط 2012 — اللغة الفرنسية",
+      "program": "BEM",
+      "year": 2012,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Française",
+      "subjectArabic": "اللغة الفرنسية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 3,
+      "durationMinutes": 150,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2012/bem_2012_francais_sujet.pdf",
+      "solutionPdfPath": "bem/2012/bem_2012_francais_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2012"
+      ]
+    },
+    {
+      "slug": "bem-2012-bem-2012-histoire-geo-sujet",
+      "title": "BEM 2012 — Histoire-Géographie",
+      "arabicTitle": "شهادة التعليم المتوسط 2012 — التاريخ والجغرافيا",
+      "program": "BEM",
+      "year": 2012,
+      "sessionLabel": "Session Principale",
+      "subject": "Histoire-Géographie",
+      "subjectArabic": "التاريخ والجغرافيا",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 4,
+      "durationMinutes": 180,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2012/bem_2012_histoire-geo_sujet.pdf",
+      "solutionPdfPath": "bem/2012/bem_2012_histoire-geo_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2012"
+      ]
+    },
+    {
+      "slug": "bem-2012-bem-2012-instruction-civique-sujet",
+      "title": "BEM 2012 — Education Civique",
+      "arabicTitle": "شهادة التعليم المتوسط 2012 — التربية المدنية",
+      "program": "BEM",
+      "year": 2012,
+      "sessionLabel": "Session Principale",
+      "subject": "Education Civique",
+      "subjectArabic": "التربية المدنية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 2,
+      "durationMinutes": 90,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2012/bem_2012_instruction-civique_sujet.pdf",
+      "solutionPdfPath": "bem/2012/bem_2012_instruction-civique_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2012"
+      ]
+    },
+    {
+      "slug": "bem-2012-bem-2012-mathematiques-part2-sujet",
+      "title": "BEM 2012 — Mathématiques",
+      "arabicTitle": "شهادة التعليم المتوسط 2012 — الرياضيات",
+      "program": "BEM",
+      "year": 2012,
+      "sessionLabel": "Session Principale",
+      "subject": "Mathématiques",
+      "subjectArabic": "الرياضيات",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 7,
+      "durationMinutes": 210,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2012/bem_2012_mathematiques_part2_sujet.pdf",
+      "solutionPdfPath": "bem/2012/bem_2012_mathematiques_part2_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2012"
+      ]
+    },
+    {
+      "slug": "bem-2012-bem-2012-mathematiques-sujet",
+      "title": "BEM 2012 — Mathématiques",
+      "arabicTitle": "شهادة التعليم المتوسط 2012 — الرياضيات",
+      "program": "BEM",
+      "year": 2012,
+      "sessionLabel": "Session Principale",
+      "subject": "Mathématiques",
+      "subjectArabic": "الرياضيات",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 7,
+      "durationMinutes": 210,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2012/bem_2012_mathematiques_sujet.pdf",
+      "solutionPdfPath": "bem/2012/bem_2012_mathematiques_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2012"
+      ]
+    },
+    {
+      "slug": "bem-2012-bem-2012-physique-chimie-sujet",
+      "title": "BEM 2012 — Physique-Chimie",
+      "arabicTitle": "شهادة التعليم المتوسط 2012 — العلوم الفيزيائية",
+      "program": "BEM",
+      "year": 2012,
+      "sessionLabel": "Session Principale",
+      "subject": "Physique-Chimie",
+      "subjectArabic": "العلوم الفيزيائية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 6,
+      "durationMinutes": 210,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2012/bem_2012_physique-chimie_sujet.pdf",
+      "solutionPdfPath": "bem/2012/bem_2012_physique-chimie_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2012"
+      ]
+    },
+    {
+      "slug": "bem-2012-bem-2012-sciences-islamiques-sujet",
+      "title": "BEM 2012 — Sciences Islamiques",
+      "arabicTitle": "شهادة التعليم المتوسط 2012 — العلوم الإسلامية",
+      "program": "BEM",
+      "year": 2012,
+      "sessionLabel": "Session Principale",
+      "subject": "Sciences Islamiques",
+      "subjectArabic": "العلوم الإسلامية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 2,
+      "durationMinutes": 120,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2012/bem_2012_sciences-islamiques_sujet.pdf",
+      "solutionPdfPath": "bem/2012/bem_2012_sciences-islamiques_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2012"
+      ]
+    },
+    {
+      "slug": "bem-2012-bem-2012-tamazight-sujet",
+      "title": "BEM 2012 — Langue Tamazight",
+      "arabicTitle": "شهادة التعليم المتوسط 2012 — اللغة الأمازيغية",
+      "program": "BEM",
+      "year": 2012,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Tamazight",
+      "subjectArabic": "اللغة الأمازيغية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 2,
+      "durationMinutes": 120,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2012/bem_2012_tamazight_sujet.pdf",
+      "solutionPdfPath": "bem/2012/bem_2012_tamazight_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2012"
+      ]
+    },
+    {
+      "slug": "bem-2013-bem-2013-anglais-sujet",
+      "title": "BEM 2013 — Langue Anglaise",
+      "arabicTitle": "شهادة التعليم المتوسط 2013 — اللغة الإنجليزية",
+      "program": "BEM",
+      "year": 2013,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Anglaise",
+      "subjectArabic": "اللغة الإنجليزية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 3,
+      "durationMinutes": 150,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2013/bem_2013_anglais_sujet.pdf",
+      "solutionPdfPath": "bem/2013/bem_2013_anglais_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2013"
+      ]
+    },
+    {
+      "slug": "bem-2013-bem-2013-arabe-sujet",
+      "title": "BEM 2013 — Langue Arabe",
+      "arabicTitle": "شهادة التعليم المتوسط 2013 — اللغة العربية وآدابها",
+      "program": "BEM",
+      "year": 2013,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Arabe",
+      "subjectArabic": "اللغة العربية وآدابها",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 5,
+      "durationMinutes": 180,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2013/bem_2013_arabe_sujet.pdf",
+      "solutionPdfPath": "bem/2013/bem_2013_arabe_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2013"
+      ]
+    },
+    {
+      "slug": "bem-2013-bem-2013-francais-sujet",
+      "title": "BEM 2013 — Langue Française",
+      "arabicTitle": "شهادة التعليم المتوسط 2013 — اللغة الفرنسية",
+      "program": "BEM",
+      "year": 2013,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Française",
+      "subjectArabic": "اللغة الفرنسية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 3,
+      "durationMinutes": 150,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2013/bem_2013_francais_sujet.pdf",
+      "solutionPdfPath": "bem/2013/bem_2013_francais_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2013"
+      ]
+    },
+    {
+      "slug": "bem-2013-bem-2013-histoire-geo-sujet",
+      "title": "BEM 2013 — Histoire-Géographie",
+      "arabicTitle": "شهادة التعليم المتوسط 2013 — التاريخ والجغرافيا",
+      "program": "BEM",
+      "year": 2013,
+      "sessionLabel": "Session Principale",
+      "subject": "Histoire-Géographie",
+      "subjectArabic": "التاريخ والجغرافيا",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 4,
+      "durationMinutes": 180,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2013/bem_2013_histoire-geo_sujet.pdf",
+      "solutionPdfPath": "bem/2013/bem_2013_histoire-geo_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2013"
+      ]
+    },
+    {
+      "slug": "bem-2013-bem-2013-instruction-civique-sujet",
+      "title": "BEM 2013 — Education Civique",
+      "arabicTitle": "شهادة التعليم المتوسط 2013 — التربية المدنية",
+      "program": "BEM",
+      "year": 2013,
+      "sessionLabel": "Session Principale",
+      "subject": "Education Civique",
+      "subjectArabic": "التربية المدنية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 2,
+      "durationMinutes": 90,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2013/bem_2013_instruction-civique_sujet.pdf",
+      "solutionPdfPath": "bem/2013/bem_2013_instruction-civique_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2013"
+      ]
+    },
+    {
+      "slug": "bem-2013-bem-2013-mathematiques-part2-sujet",
+      "title": "BEM 2013 — Mathématiques",
+      "arabicTitle": "شهادة التعليم المتوسط 2013 — الرياضيات",
+      "program": "BEM",
+      "year": 2013,
+      "sessionLabel": "Session Principale",
+      "subject": "Mathématiques",
+      "subjectArabic": "الرياضيات",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 7,
+      "durationMinutes": 210,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2013/bem_2013_mathematiques_part2_sujet.pdf",
+      "solutionPdfPath": "bem/2013/bem_2013_mathematiques_part2_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2013"
+      ]
+    },
+    {
+      "slug": "bem-2013-bem-2013-mathematiques-sujet",
+      "title": "BEM 2013 — Mathématiques",
+      "arabicTitle": "شهادة التعليم المتوسط 2013 — الرياضيات",
+      "program": "BEM",
+      "year": 2013,
+      "sessionLabel": "Session Principale",
+      "subject": "Mathématiques",
+      "subjectArabic": "الرياضيات",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 7,
+      "durationMinutes": 210,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2013/bem_2013_mathematiques_sujet.pdf",
+      "solutionPdfPath": "bem/2013/bem_2013_mathematiques_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2013"
+      ]
+    },
+    {
+      "slug": "bem-2013-bem-2013-physique-chimie-sujet",
+      "title": "BEM 2013 — Physique-Chimie",
+      "arabicTitle": "شهادة التعليم المتوسط 2013 — العلوم الفيزيائية",
+      "program": "BEM",
+      "year": 2013,
+      "sessionLabel": "Session Principale",
+      "subject": "Physique-Chimie",
+      "subjectArabic": "العلوم الفيزيائية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 6,
+      "durationMinutes": 210,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2013/bem_2013_physique-chimie_sujet.pdf",
+      "solutionPdfPath": "bem/2013/bem_2013_physique-chimie_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2013"
+      ]
+    },
+    {
+      "slug": "bem-2013-bem-2013-sciences-islamiques-sujet",
+      "title": "BEM 2013 — Sciences Islamiques",
+      "arabicTitle": "شهادة التعليم المتوسط 2013 — العلوم الإسلامية",
+      "program": "BEM",
+      "year": 2013,
+      "sessionLabel": "Session Principale",
+      "subject": "Sciences Islamiques",
+      "subjectArabic": "العلوم الإسلامية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 2,
+      "durationMinutes": 120,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2013/bem_2013_sciences-islamiques_sujet.pdf",
+      "solutionPdfPath": "bem/2013/bem_2013_sciences-islamiques_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2013"
+      ]
+    },
+    {
+      "slug": "bem-2013-bem-2013-tamazight-sujet",
+      "title": "BEM 2013 — Langue Tamazight",
+      "arabicTitle": "شهادة التعليم المتوسط 2013 — اللغة الأمازيغية",
+      "program": "BEM",
+      "year": 2013,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Tamazight",
+      "subjectArabic": "اللغة الأمازيغية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 2,
+      "durationMinutes": 120,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2013/bem_2013_tamazight_sujet.pdf",
+      "solutionPdfPath": "bem/2013/bem_2013_tamazight_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2013"
+      ]
+    },
+    {
+      "slug": "bem-2014-bem-2014-anglais-sujet",
+      "title": "BEM 2014 — Langue Anglaise",
+      "arabicTitle": "شهادة التعليم المتوسط 2014 — اللغة الإنجليزية",
+      "program": "BEM",
+      "year": 2014,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Anglaise",
+      "subjectArabic": "اللغة الإنجليزية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 3,
+      "durationMinutes": 150,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2014/bem_2014_anglais_sujet.pdf",
+      "solutionPdfPath": "bem/2014/bem_2014_anglais_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2014"
+      ]
+    },
+    {
+      "slug": "bem-2014-bem-2014-arabe-sujet",
+      "title": "BEM 2014 — Langue Arabe",
+      "arabicTitle": "شهادة التعليم المتوسط 2014 — اللغة العربية وآدابها",
+      "program": "BEM",
+      "year": 2014,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Arabe",
+      "subjectArabic": "اللغة العربية وآدابها",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 5,
+      "durationMinutes": 180,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2014/bem_2014_arabe_sujet.pdf",
+      "solutionPdfPath": "bem/2014/bem_2014_arabe_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2014"
+      ]
+    },
+    {
+      "slug": "bem-2014-bem-2014-francais-sujet",
+      "title": "BEM 2014 — Langue Française",
+      "arabicTitle": "شهادة التعليم المتوسط 2014 — اللغة الفرنسية",
+      "program": "BEM",
+      "year": 2014,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Française",
+      "subjectArabic": "اللغة الفرنسية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 3,
+      "durationMinutes": 150,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2014/bem_2014_francais_sujet.pdf",
+      "solutionPdfPath": "bem/2014/bem_2014_francais_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2014"
+      ]
+    },
+    {
+      "slug": "bem-2014-bem-2014-histoire-geo-sujet",
+      "title": "BEM 2014 — Histoire-Géographie",
+      "arabicTitle": "شهادة التعليم المتوسط 2014 — التاريخ والجغرافيا",
+      "program": "BEM",
+      "year": 2014,
+      "sessionLabel": "Session Principale",
+      "subject": "Histoire-Géographie",
+      "subjectArabic": "التاريخ والجغرافيا",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 4,
+      "durationMinutes": 180,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2014/bem_2014_histoire-geo_sujet.pdf",
+      "solutionPdfPath": "bem/2014/bem_2014_histoire-geo_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2014"
+      ]
+    },
+    {
+      "slug": "bem-2014-bem-2014-instruction-civique-sujet",
+      "title": "BEM 2014 — Education Civique",
+      "arabicTitle": "شهادة التعليم المتوسط 2014 — التربية المدنية",
+      "program": "BEM",
+      "year": 2014,
+      "sessionLabel": "Session Principale",
+      "subject": "Education Civique",
+      "subjectArabic": "التربية المدنية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 2,
+      "durationMinutes": 90,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2014/bem_2014_instruction-civique_sujet.pdf",
+      "solutionPdfPath": "bem/2014/bem_2014_instruction-civique_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2014"
+      ]
+    },
+    {
+      "slug": "bem-2014-bem-2014-mathematiques-part2-sujet",
+      "title": "BEM 2014 — Mathématiques",
+      "arabicTitle": "شهادة التعليم المتوسط 2014 — الرياضيات",
+      "program": "BEM",
+      "year": 2014,
+      "sessionLabel": "Session Principale",
+      "subject": "Mathématiques",
+      "subjectArabic": "الرياضيات",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 7,
+      "durationMinutes": 210,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2014/bem_2014_mathematiques_part2_sujet.pdf",
+      "solutionPdfPath": "bem/2014/bem_2014_mathematiques_part2_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2014"
+      ]
+    },
+    {
+      "slug": "bem-2014-bem-2014-mathematiques-sujet",
+      "title": "BEM 2014 — Mathématiques",
+      "arabicTitle": "شهادة التعليم المتوسط 2014 — الرياضيات",
+      "program": "BEM",
+      "year": 2014,
+      "sessionLabel": "Session Principale",
+      "subject": "Mathématiques",
+      "subjectArabic": "الرياضيات",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 7,
+      "durationMinutes": 210,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2014/bem_2014_mathematiques_sujet.pdf",
+      "solutionPdfPath": "bem/2014/bem_2014_mathematiques_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2014"
+      ]
+    },
+    {
+      "slug": "bem-2014-bem-2014-physique-chimie-sujet",
+      "title": "BEM 2014 — Physique-Chimie",
+      "arabicTitle": "شهادة التعليم المتوسط 2014 — العلوم الفيزيائية",
+      "program": "BEM",
+      "year": 2014,
+      "sessionLabel": "Session Principale",
+      "subject": "Physique-Chimie",
+      "subjectArabic": "العلوم الفيزيائية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 6,
+      "durationMinutes": 210,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2014/bem_2014_physique-chimie_sujet.pdf",
+      "solutionPdfPath": "bem/2014/bem_2014_physique-chimie_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2014"
+      ]
+    },
+    {
+      "slug": "bem-2014-bem-2014-sciences-islamiques-sujet",
+      "title": "BEM 2014 — Sciences Islamiques",
+      "arabicTitle": "شهادة التعليم المتوسط 2014 — العلوم الإسلامية",
+      "program": "BEM",
+      "year": 2014,
+      "sessionLabel": "Session Principale",
+      "subject": "Sciences Islamiques",
+      "subjectArabic": "العلوم الإسلامية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 2,
+      "durationMinutes": 120,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2014/bem_2014_sciences-islamiques_sujet.pdf",
+      "solutionPdfPath": "bem/2014/bem_2014_sciences-islamiques_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2014"
+      ]
+    },
+    {
+      "slug": "bem-2015-bem-2015-anglais-sujet",
+      "title": "BEM 2015 — Langue Anglaise",
+      "arabicTitle": "شهادة التعليم المتوسط 2015 — اللغة الإنجليزية",
+      "program": "BEM",
+      "year": 2015,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Anglaise",
+      "subjectArabic": "اللغة الإنجليزية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 3,
+      "durationMinutes": 150,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2015/bem_2015_anglais_sujet.pdf",
+      "solutionPdfPath": "bem/2015/bem_2015_anglais_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2015"
+      ]
+    },
+    {
+      "slug": "bem-2015-bem-2015-arabe-sujet",
+      "title": "BEM 2015 — Langue Arabe",
+      "arabicTitle": "شهادة التعليم المتوسط 2015 — اللغة العربية وآدابها",
+      "program": "BEM",
+      "year": 2015,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Arabe",
+      "subjectArabic": "اللغة العربية وآدابها",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 5,
+      "durationMinutes": 180,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2015/bem_2015_arabe_sujet.pdf",
+      "solutionPdfPath": "bem/2015/bem_2015_arabe_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2015"
+      ]
+    },
+    {
+      "slug": "bem-2015-bem-2015-francais-sujet",
+      "title": "BEM 2015 — Langue Française",
+      "arabicTitle": "شهادة التعليم المتوسط 2015 — اللغة الفرنسية",
+      "program": "BEM",
+      "year": 2015,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Française",
+      "subjectArabic": "اللغة الفرنسية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 3,
+      "durationMinutes": 150,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2015/bem_2015_francais_sujet.pdf",
+      "solutionPdfPath": "bem/2015/bem_2015_francais_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2015"
+      ]
+    },
+    {
+      "slug": "bem-2015-bem-2015-histoire-geo-sujet",
+      "title": "BEM 2015 — Histoire-Géographie",
+      "arabicTitle": "شهادة التعليم المتوسط 2015 — التاريخ والجغرافيا",
+      "program": "BEM",
+      "year": 2015,
+      "sessionLabel": "Session Principale",
+      "subject": "Histoire-Géographie",
+      "subjectArabic": "التاريخ والجغرافيا",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 4,
+      "durationMinutes": 180,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2015/bem_2015_histoire-geo_sujet.pdf",
+      "solutionPdfPath": "bem/2015/bem_2015_histoire-geo_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2015"
+      ]
+    },
+    {
+      "slug": "bem-2015-bem-2015-instruction-civique-sujet",
+      "title": "BEM 2015 — Education Civique",
+      "arabicTitle": "شهادة التعليم المتوسط 2015 — التربية المدنية",
+      "program": "BEM",
+      "year": 2015,
+      "sessionLabel": "Session Principale",
+      "subject": "Education Civique",
+      "subjectArabic": "التربية المدنية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 2,
+      "durationMinutes": 90,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2015/bem_2015_instruction-civique_sujet.pdf",
+      "solutionPdfPath": "bem/2015/bem_2015_instruction-civique_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2015"
+      ]
+    },
+    {
+      "slug": "bem-2015-bem-2015-mathematiques-part2-sujet",
+      "title": "BEM 2015 — Mathématiques",
+      "arabicTitle": "شهادة التعليم المتوسط 2015 — الرياضيات",
+      "program": "BEM",
+      "year": 2015,
+      "sessionLabel": "Session Principale",
+      "subject": "Mathématiques",
+      "subjectArabic": "الرياضيات",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 7,
+      "durationMinutes": 210,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2015/bem_2015_mathematiques_part2_sujet.pdf",
+      "solutionPdfPath": "bem/2015/bem_2015_mathematiques_part2_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2015"
+      ]
+    },
+    {
+      "slug": "bem-2015-bem-2015-mathematiques-sujet",
+      "title": "BEM 2015 — Mathématiques",
+      "arabicTitle": "شهادة التعليم المتوسط 2015 — الرياضيات",
+      "program": "BEM",
+      "year": 2015,
+      "sessionLabel": "Session Principale",
+      "subject": "Mathématiques",
+      "subjectArabic": "الرياضيات",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 7,
+      "durationMinutes": 210,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2015/bem_2015_mathematiques_sujet.pdf",
+      "solutionPdfPath": "bem/2015/bem_2015_mathematiques_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2015"
+      ]
+    },
+    {
+      "slug": "bem-2015-bem-2015-physique-chimie-sujet",
+      "title": "BEM 2015 — Physique-Chimie",
+      "arabicTitle": "شهادة التعليم المتوسط 2015 — العلوم الفيزيائية",
+      "program": "BEM",
+      "year": 2015,
+      "sessionLabel": "Session Principale",
+      "subject": "Physique-Chimie",
+      "subjectArabic": "العلوم الفيزيائية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 6,
+      "durationMinutes": 210,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2015/bem_2015_physique-chimie_sujet.pdf",
+      "solutionPdfPath": "bem/2015/bem_2015_physique-chimie_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2015"
+      ]
+    },
+    {
+      "slug": "bem-2015-bem-2015-sciences-islamiques-sujet",
+      "title": "BEM 2015 — Sciences Islamiques",
+      "arabicTitle": "شهادة التعليم المتوسط 2015 — العلوم الإسلامية",
+      "program": "BEM",
+      "year": 2015,
+      "sessionLabel": "Session Principale",
+      "subject": "Sciences Islamiques",
+      "subjectArabic": "العلوم الإسلامية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 2,
+      "durationMinutes": 120,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2015/bem_2015_sciences-islamiques_sujet.pdf",
+      "solutionPdfPath": "bem/2015/bem_2015_sciences-islamiques_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2015"
+      ]
+    },
+    {
+      "slug": "bem-2015-bem-2015-tamazight-sujet",
+      "title": "BEM 2015 — Langue Tamazight",
+      "arabicTitle": "شهادة التعليم المتوسط 2015 — اللغة الأمازيغية",
+      "program": "BEM",
+      "year": 2015,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Tamazight",
+      "subjectArabic": "اللغة الأمازيغية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 2,
+      "durationMinutes": 120,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2015/bem_2015_tamazight_sujet.pdf",
+      "solutionPdfPath": "bem/2015/bem_2015_tamazight_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2015"
+      ]
+    },
+    {
+      "slug": "bem-2016-bem-2016-anglais-sujet",
+      "title": "BEM 2016 — Langue Anglaise",
+      "arabicTitle": "شهادة التعليم المتوسط 2016 — اللغة الإنجليزية",
+      "program": "BEM",
+      "year": 2016,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Anglaise",
+      "subjectArabic": "اللغة الإنجليزية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 3,
+      "durationMinutes": 150,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2016/bem_2016_anglais_sujet.pdf",
+      "solutionPdfPath": "bem/2016/bem_2016_anglais_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2016"
+      ]
+    },
+    {
+      "slug": "bem-2016-bem-2016-arabe-sujet",
+      "title": "BEM 2016 — Langue Arabe",
+      "arabicTitle": "شهادة التعليم المتوسط 2016 — اللغة العربية وآدابها",
+      "program": "BEM",
+      "year": 2016,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Arabe",
+      "subjectArabic": "اللغة العربية وآدابها",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 5,
+      "durationMinutes": 180,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2016/bem_2016_arabe_sujet.pdf",
+      "solutionPdfPath": "bem/2016/bem_2016_arabe_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2016"
+      ]
+    },
+    {
+      "slug": "bem-2016-bem-2016-francais-sujet",
+      "title": "BEM 2016 — Langue Française",
+      "arabicTitle": "شهادة التعليم المتوسط 2016 — اللغة الفرنسية",
+      "program": "BEM",
+      "year": 2016,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Française",
+      "subjectArabic": "اللغة الفرنسية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 3,
+      "durationMinutes": 150,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2016/bem_2016_francais_sujet.pdf",
+      "solutionPdfPath": "bem/2016/bem_2016_francais_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2016"
+      ]
+    },
+    {
+      "slug": "bem-2016-bem-2016-histoire-geo-sujet",
+      "title": "BEM 2016 — Histoire-Géographie",
+      "arabicTitle": "شهادة التعليم المتوسط 2016 — التاريخ والجغرافيا",
+      "program": "BEM",
+      "year": 2016,
+      "sessionLabel": "Session Principale",
+      "subject": "Histoire-Géographie",
+      "subjectArabic": "التاريخ والجغرافيا",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 4,
+      "durationMinutes": 180,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2016/bem_2016_histoire-geo_sujet.pdf",
+      "solutionPdfPath": "bem/2016/bem_2016_histoire-geo_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2016"
+      ]
+    },
+    {
+      "slug": "bem-2016-bem-2016-instruction-civique-sujet",
+      "title": "BEM 2016 — Education Civique",
+      "arabicTitle": "شهادة التعليم المتوسط 2016 — التربية المدنية",
+      "program": "BEM",
+      "year": 2016,
+      "sessionLabel": "Session Principale",
+      "subject": "Education Civique",
+      "subjectArabic": "التربية المدنية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 2,
+      "durationMinutes": 90,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2016/bem_2016_instruction-civique_sujet.pdf",
+      "solutionPdfPath": "bem/2016/bem_2016_instruction-civique_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2016"
+      ]
+    },
+    {
+      "slug": "bem-2016-bem-2016-mathematiques-part2-sujet",
+      "title": "BEM 2016 — Mathématiques",
+      "arabicTitle": "شهادة التعليم المتوسط 2016 — الرياضيات",
+      "program": "BEM",
+      "year": 2016,
+      "sessionLabel": "Session Principale",
+      "subject": "Mathématiques",
+      "subjectArabic": "الرياضيات",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 7,
+      "durationMinutes": 210,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2016/bem_2016_mathematiques_part2_sujet.pdf",
+      "solutionPdfPath": "bem/2016/bem_2016_mathematiques_part2_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2016"
+      ]
+    },
+    {
+      "slug": "bem-2016-bem-2016-mathematiques-sujet",
+      "title": "BEM 2016 — Mathématiques",
+      "arabicTitle": "شهادة التعليم المتوسط 2016 — الرياضيات",
+      "program": "BEM",
+      "year": 2016,
+      "sessionLabel": "Session Principale",
+      "subject": "Mathématiques",
+      "subjectArabic": "الرياضيات",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 7,
+      "durationMinutes": 210,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2016/bem_2016_mathematiques_sujet.pdf",
+      "solutionPdfPath": "bem/2016/bem_2016_mathematiques_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2016"
+      ]
+    },
+    {
+      "slug": "bem-2016-bem-2016-physique-chimie-sujet",
+      "title": "BEM 2016 — Physique-Chimie",
+      "arabicTitle": "شهادة التعليم المتوسط 2016 — العلوم الفيزيائية",
+      "program": "BEM",
+      "year": 2016,
+      "sessionLabel": "Session Principale",
+      "subject": "Physique-Chimie",
+      "subjectArabic": "العلوم الفيزيائية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 6,
+      "durationMinutes": 210,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2016/bem_2016_physique-chimie_sujet.pdf",
+      "solutionPdfPath": "bem/2016/bem_2016_physique-chimie_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2016"
+      ]
+    },
+    {
+      "slug": "bem-2016-bem-2016-sciences-islamiques-sujet",
+      "title": "BEM 2016 — Sciences Islamiques",
+      "arabicTitle": "شهادة التعليم المتوسط 2016 — العلوم الإسلامية",
+      "program": "BEM",
+      "year": 2016,
+      "sessionLabel": "Session Principale",
+      "subject": "Sciences Islamiques",
+      "subjectArabic": "العلوم الإسلامية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 2,
+      "durationMinutes": 120,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2016/bem_2016_sciences-islamiques_sujet.pdf",
+      "solutionPdfPath": "bem/2016/bem_2016_sciences-islamiques_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2016"
+      ]
+    },
+    {
+      "slug": "bem-2016-bem-2016-tamazight-sujet",
+      "title": "BEM 2016 — Langue Tamazight",
+      "arabicTitle": "شهادة التعليم المتوسط 2016 — اللغة الأمازيغية",
+      "program": "BEM",
+      "year": 2016,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Tamazight",
+      "subjectArabic": "اللغة الأمازيغية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 2,
+      "durationMinutes": 120,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2016/bem_2016_tamazight_sujet.pdf",
+      "solutionPdfPath": "bem/2016/bem_2016_tamazight_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2016"
+      ]
+    },
+    {
+      "slug": "bem-2017-bem-2017-anglais-sujet",
+      "title": "BEM 2017 — Langue Anglaise",
+      "arabicTitle": "شهادة التعليم المتوسط 2017 — اللغة الإنجليزية",
+      "program": "BEM",
+      "year": 2017,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Anglaise",
+      "subjectArabic": "اللغة الإنجليزية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 3,
+      "durationMinutes": 150,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2017/bem_2017_anglais_sujet.pdf",
+      "solutionPdfPath": "bem/2017/bem_2017_anglais_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2017"
+      ]
+    },
+    {
+      "slug": "bem-2017-bem-2017-arabe-sujet",
+      "title": "BEM 2017 — Langue Arabe",
+      "arabicTitle": "شهادة التعليم المتوسط 2017 — اللغة العربية وآدابها",
+      "program": "BEM",
+      "year": 2017,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Arabe",
+      "subjectArabic": "اللغة العربية وآدابها",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 5,
+      "durationMinutes": 180,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2017/bem_2017_arabe_sujet.pdf",
+      "solutionPdfPath": "bem/2017/bem_2017_arabe_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2017"
+      ]
+    },
+    {
+      "slug": "bem-2017-bem-2017-francais-sujet",
+      "title": "BEM 2017 — Langue Française",
+      "arabicTitle": "شهادة التعليم المتوسط 2017 — اللغة الفرنسية",
+      "program": "BEM",
+      "year": 2017,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Française",
+      "subjectArabic": "اللغة الفرنسية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 3,
+      "durationMinutes": 150,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2017/bem_2017_francais_sujet.pdf",
+      "solutionPdfPath": "bem/2017/bem_2017_francais_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2017"
+      ]
+    },
+    {
+      "slug": "bem-2017-bem-2017-histoire-geo-sujet",
+      "title": "BEM 2017 — Histoire-Géographie",
+      "arabicTitle": "شهادة التعليم المتوسط 2017 — التاريخ والجغرافيا",
+      "program": "BEM",
+      "year": 2017,
+      "sessionLabel": "Session Principale",
+      "subject": "Histoire-Géographie",
+      "subjectArabic": "التاريخ والجغرافيا",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 4,
+      "durationMinutes": 180,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2017/bem_2017_histoire-geo_sujet.pdf",
+      "solutionPdfPath": "bem/2017/bem_2017_histoire-geo_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2017"
+      ]
+    },
+    {
+      "slug": "bem-2017-bem-2017-instruction-civique-sujet",
+      "title": "BEM 2017 — Education Civique",
+      "arabicTitle": "شهادة التعليم المتوسط 2017 — التربية المدنية",
+      "program": "BEM",
+      "year": 2017,
+      "sessionLabel": "Session Principale",
+      "subject": "Education Civique",
+      "subjectArabic": "التربية المدنية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 2,
+      "durationMinutes": 90,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2017/bem_2017_instruction-civique_sujet.pdf",
+      "solutionPdfPath": "bem/2017/bem_2017_instruction-civique_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2017"
+      ]
+    },
+    {
+      "slug": "bem-2017-bem-2017-mathematiques-part2-sujet",
+      "title": "BEM 2017 — Mathématiques",
+      "arabicTitle": "شهادة التعليم المتوسط 2017 — الرياضيات",
+      "program": "BEM",
+      "year": 2017,
+      "sessionLabel": "Session Principale",
+      "subject": "Mathématiques",
+      "subjectArabic": "الرياضيات",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 7,
+      "durationMinutes": 210,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2017/bem_2017_mathematiques_part2_sujet.pdf",
+      "solutionPdfPath": "bem/2017/bem_2017_mathematiques_part2_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2017"
+      ]
+    },
+    {
+      "slug": "bem-2017-bem-2017-mathematiques-sujet",
+      "title": "BEM 2017 — Mathématiques",
+      "arabicTitle": "شهادة التعليم المتوسط 2017 — الرياضيات",
+      "program": "BEM",
+      "year": 2017,
+      "sessionLabel": "Session Principale",
+      "subject": "Mathématiques",
+      "subjectArabic": "الرياضيات",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 7,
+      "durationMinutes": 210,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2017/bem_2017_mathematiques_sujet.pdf",
+      "solutionPdfPath": "bem/2017/bem_2017_mathematiques_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2017"
+      ]
+    },
+    {
+      "slug": "bem-2017-bem-2017-physique-chimie-sujet",
+      "title": "BEM 2017 — Physique-Chimie",
+      "arabicTitle": "شهادة التعليم المتوسط 2017 — العلوم الفيزيائية",
+      "program": "BEM",
+      "year": 2017,
+      "sessionLabel": "Session Principale",
+      "subject": "Physique-Chimie",
+      "subjectArabic": "العلوم الفيزيائية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 6,
+      "durationMinutes": 210,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2017/bem_2017_physique-chimie_sujet.pdf",
+      "solutionPdfPath": "bem/2017/bem_2017_physique-chimie_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2017"
+      ]
+    },
+    {
+      "slug": "bem-2017-bem-2017-sciences-islamiques-sujet",
+      "title": "BEM 2017 — Sciences Islamiques",
+      "arabicTitle": "شهادة التعليم المتوسط 2017 — العلوم الإسلامية",
+      "program": "BEM",
+      "year": 2017,
+      "sessionLabel": "Session Principale",
+      "subject": "Sciences Islamiques",
+      "subjectArabic": "العلوم الإسلامية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 2,
+      "durationMinutes": 120,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2017/bem_2017_sciences-islamiques_sujet.pdf",
+      "solutionPdfPath": "bem/2017/bem_2017_sciences-islamiques_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2017"
+      ]
+    },
+    {
+      "slug": "bem-2017-bem-2017-tamazight-sujet",
+      "title": "BEM 2017 — Langue Tamazight",
+      "arabicTitle": "شهادة التعليم المتوسط 2017 — اللغة الأمازيغية",
+      "program": "BEM",
+      "year": 2017,
+      "sessionLabel": "Session Principale",
+      "subject": "Langue Tamazight",
+      "subjectArabic": "اللغة الأمازيغية",
+      "branch": null,
+      "branchArabic": null,
+      "coeff": 2,
+      "durationMinutes": 120,
+      "source": "ONEC & Ministry Archive",
+      "examPdfPath": "bem/2017/bem_2017_tamazight_sujet.pdf",
+      "solutionPdfPath": "bem/2017/bem_2017_tamazight_corrige.pdf",
+      "visibility": "PUBLIC",
+      "topics": [
+        "Examen Officiel BEM 2017"
       ]
     },
     {
@@ -6199,7 +7648,7 @@
       ]
     },
     {
-      "slug": "university-2024-univ-2024-p1-sujet",
+      "slug": "university-2024-mathematiques-informatique-lmd-univ-2024-p1-sujet",
       "title": "UNIVERSITY 2024 — Univ_2024_p1_sujet.pdf (Mathématiques & Informatique (LMD))",
       "arabicTitle": "جامعة 2024 — univ_2024_p1_sujet.pdf (رياضيات وإعلام آلي (LMD))",
       "program": "UNIVERSITY",
@@ -6219,7 +7668,7 @@
       ]
     },
     {
-      "slug": "university-2024-univ-2024-p2-sujet",
+      "slug": "university-2024-mathematiques-informatique-lmd-univ-2024-p2-sujet",
       "title": "UNIVERSITY 2024 — Univ_2024_p2_sujet.pdf (Mathématiques & Informatique (LMD))",
       "arabicTitle": "جامعة 2024 — univ_2024_p2_sujet.pdf (رياضيات وإعلام آلي (LMD))",
       "program": "UNIVERSITY",
@@ -6239,7 +7688,7 @@
       ]
     },
     {
-      "slug": "university-2024-univ-2024-p3-sujet",
+      "slug": "university-2024-mathematiques-informatique-lmd-univ-2024-p3-sujet",
       "title": "UNIVERSITY 2024 — Univ_2024_p3_sujet.pdf (Mathématiques & Informatique (LMD))",
       "arabicTitle": "جامعة 2024 — univ_2024_p3_sujet.pdf (رياضيات وإعلام آلي (LMD))",
       "program": "UNIVERSITY",
@@ -6259,7 +7708,7 @@
       ]
     },
     {
-      "slug": "university-2024-univ-2024-p4-sujet",
+      "slug": "university-2024-mathematiques-informatique-lmd-univ-2024-p4-sujet",
       "title": "UNIVERSITY 2024 — Univ_2024_p4_sujet.pdf (Mathématiques & Informatique (LMD))",
       "arabicTitle": "جامعة 2024 — univ_2024_p4_sujet.pdf (رياضيات وإعلام آلي (LMD))",
       "program": "UNIVERSITY",
@@ -6279,7 +7728,7 @@
       ]
     },
     {
-      "slug": "university-2024-univ-2024-p5-sujet",
+      "slug": "university-2024-mathematiques-informatique-lmd-univ-2024-p5-sujet",
       "title": "UNIVERSITY 2024 — Univ_2024_p5_sujet.pdf (Mathématiques & Informatique (LMD))",
       "arabicTitle": "جامعة 2024 — univ_2024_p5_sujet.pdf (رياضيات وإعلام آلي (LMD))",
       "program": "UNIVERSITY",
@@ -6299,7 +7748,7 @@
       ]
     },
     {
-      "slug": "university-2024-univ-2024-p6-sujet",
+      "slug": "university-2024-mathematiques-informatique-lmd-univ-2024-p6-sujet",
       "title": "UNIVERSITY 2024 — Univ_2024_p6_sujet.pdf (Mathématiques & Informatique (LMD))",
       "arabicTitle": "جامعة 2024 — univ_2024_p6_sujet.pdf (رياضيات وإعلام آلي (LMD))",
       "program": "UNIVERSITY",
@@ -6319,7 +7768,7 @@
       ]
     },
     {
-      "slug": "university-2024-univ-2024-p7-sujet",
+      "slug": "university-2024-mathematiques-informatique-lmd-univ-2024-p7-sujet",
       "title": "UNIVERSITY 2024 — Univ_2024_p7_sujet.pdf (Mathématiques & Informatique (LMD))",
       "arabicTitle": "جامعة 2024 — univ_2024_p7_sujet.pdf (رياضيات وإعلام آلي (LMD))",
       "program": "UNIVERSITY",
@@ -6339,7 +7788,7 @@
       ]
     },
     {
-      "slug": "university-2024-univ-2024-p1-sujet",
+      "slug": "university-2024-medecine-pharmacie-residanat-univ-2024-p1-sujet",
       "title": "UNIVERSITY 2024 — Univ_2024_p1_sujet.pdf (Médecine & Pharmacie (Résidanat))",
       "arabicTitle": "جامعة 2024 — univ_2024_p1_sujet.pdf (الطب والصيدلة)",
       "program": "UNIVERSITY",
@@ -6359,7 +7808,7 @@
       ]
     },
     {
-      "slug": "university-2024-univ-2024-p2-sujet",
+      "slug": "university-2024-medecine-pharmacie-residanat-univ-2024-p2-sujet",
       "title": "UNIVERSITY 2024 — Univ_2024_p2_sujet.pdf (Médecine & Pharmacie (Résidanat))",
       "arabicTitle": "جامعة 2024 — univ_2024_p2_sujet.pdf (الطب والصيدلة)",
       "program": "UNIVERSITY",

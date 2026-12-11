@@ -608,8 +608,8 @@ async function main() {
   const args = process.argv.slice(2);
   const outDir = path.resolve(process.cwd(), 'exam_doc');
 
-  let bacYears = Array.from({ length: 2026 - 2008 + 1 }, (_, i) => 2008 + i);
-  let bemYears = Array.from({ length: 2026 - 2011 + 1 }, (_, i) => 2011 + i);
+  let bacYears = Array.from({ length: 2026 - 1999 + 1 }, (_, i) => 1999 + i);
+  let bemYears = Array.from({ length: 2026 - 1999 + 1 }, (_, i) => 1999 + i);
   let limitPerYear = 75;
   let downloadPdfs = true;
   let includeBem = true;
@@ -622,7 +622,7 @@ async function main() {
         .split(',')
         .map((y) => Number(y.trim()))
         .filter((y) => Number.isInteger(y) && y >= 1995 && y <= 2030);
-      bemYears = bacYears.filter((y) => y >= 2011);
+      bemYears = bacYears;
     } else if (arg.startsWith('--limit=')) {
       limitPerYear = Number(arg.slice('--limit='.length));
     } else if (arg === '--skip-downloads') {
