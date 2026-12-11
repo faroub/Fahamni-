@@ -744,34 +744,43 @@ async function main() {
       return React.createElement('div', null, 'Child View Rendered');
     };
 
-    const { rerender } = render(
-      React.createElement(
-        ViewErrorBoundary,
-        {
-          children: React.createElement(ThrowingView, { shouldThrow: true }),
-          uiLang: 'fr',
-          viewName: 'test_view',
-          onReset: () => {
-            resetCalled = true;
-          },
-          onReturnToDashboard: () => {
-            dashboardCalled = true;
-          },
-        }
-      )
-    );
+    const originalConsoleError = console.error;
+    console.error = () => {}; // Silence intentional React Error Boundary console log during test
 
-    // Boundary catches error and displays friendly fallback UI without stack traces or secret tokens
-    const alertEl = screen.getByRole('alert');
-    assert.ok(alertEl);
-    assert.ok(screen.getByText('Un problème est survenu dans ce module'));
-    assert.equal(screen.queryByText(/abc123secret/i), null, 'Secret tokens must NOT be rendered in UI');
-    assert.equal(screen.queryByText(/\/src\/views\/AITutorView/i), null, 'File paths must NOT be rendered in UI');
+    let rerender: ReturnType<typeof render>['rerender'];
+    try {
+      const result = render(
+        React.createElement(
+          ViewErrorBoundary,
+          {
+            children: React.createElement(ThrowingView, { shouldThrow: true }),
+            uiLang: 'fr',
+            viewName: 'test_view',
+            onReset: () => {
+              resetCalled = true;
+            },
+            onReturnToDashboard: () => {
+              dashboardCalled = true;
+            },
+          }
+        )
+      );
+      rerender = result.rerender;
 
-    // Test "Retour au tableau de bord" button
-    const dashboardBtn = screen.getByRole('button', { name: /Retour au tableau de bord/i });
-    fireEvent.click(dashboardBtn);
-    assert.equal(dashboardCalled, true, 'Return to dashboard callback must be invoked');
+      // Boundary catches error and displays friendly fallback UI without stack traces or secret tokens
+      const alertEl = screen.getByRole('alert');
+      assert.ok(alertEl);
+      assert.ok(screen.getByText('Un problème est survenu dans ce module'));
+      assert.equal(screen.queryByText(/abc123secret/i), null, 'Secret tokens must NOT be rendered in UI');
+      assert.equal(screen.queryByText(/\/src\/views\/AITutorView/i), null, 'File paths must NOT be rendered in UI');
+
+      // Test "Retour au tableau de bord" button
+      const dashboardBtn = screen.getByRole('button', { name: /Retour au tableau de bord/i });
+      fireEvent.click(dashboardBtn);
+      assert.equal(dashboardCalled, true, 'Return to dashboard callback must be invoked');
+    } finally {
+      console.error = originalConsoleError;
+    }
 
     // Re-render with non-throwing child, then click "Réessayer" to reset boundary
     rerender(
