@@ -810,6 +810,19 @@ async function main() {
           `Coefficient-weighted predicted grade must equal ${expectedWeighted}`
         );
 
+        // Explicit regression checks for resolveCanonicalSubject
+        const canonicalSubjectsList = [mathSubject, physSubject];
+        assert.equal(resolveCanonicalSubject('Physique (فيزياء)', canonicalSubjectsList)?.id, physSubject.id);
+        assert.equal(resolveCanonicalSubject('Physique-Chimie', canonicalSubjectsList)?.id, physSubject.id);
+        assert.equal(resolveCanonicalSubject('Sciences Physiques', canonicalSubjectsList)?.id, physSubject.id);
+        assert.equal(resolveCanonicalSubject('Mathématiques (BAC 3AS)', canonicalSubjectsList)?.id, mathSubject.id);
+        assert.equal(resolveCanonicalSubject('فيزياء', canonicalSubjectsList)?.id, physSubject.id);
+        assert.equal(resolveCanonicalSubject('العلوم الفيزيائية', canonicalSubjectsList)?.id, physSubject.id);
+        assert.equal(resolveCanonicalSubject('الرياضيات', canonicalSubjectsList)?.id, mathSubject.id);
+        assert.equal(resolveCanonicalSubject('Cuisine', canonicalSubjectsList), null, 'Unknown subject Cuisine must map to null');
+        assert.equal(resolveCanonicalSubject('Astronomie', canonicalSubjectsList), null, 'Unknown subject Astronomie must map to null');
+        assert.equal(resolveCanonicalSubject('UnknownSubject123', canonicalSubjectsList), null, 'Unknown subject UnknownSubject123 must map to null');
+
         assert.ok(
           progress.metricFormulas.length === ANALYTICS_METRIC_FORMULAS.length,
           'Documented metric formulas must be exposed'
