@@ -3,19 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { and, eq } from 'drizzle-orm';
 
-process.env.SQL_HOST = process.env.SQL_HOST || '127.0.0.1';
-process.env.SQL_PORT = process.env.SQL_PORT || '5432';
-process.env.SQL_USER = process.env.SQL_USER || 'postgres';
-process.env.SQL_PASSWORD = process.env.SQL_PASSWORD || 'postgres_test_password';
-process.env.SQL_DB_NAME = process.env.SQL_DB_NAME || 'fahamni';
-
 import { db } from '../src/db/index.ts';
+import { resolvePgConnection, selectDatabaseUrlFromEnv } from '../src/db/connectionConfig.ts';
 import {
   branches,
-  documents,
   educationLevels,
   exams,
-  examSolutions,
   profiles,
   subjects,
 } from '../src/db/schema.ts';
@@ -153,13 +146,16 @@ async function resolveBranchId(
     return existing.id;
   }
 
-  const [secLevel] = await db
+  const [bacLevel] = await db
     .select({ id: educationLevels.id })
     .from(educationLevels)
-    .where(eq(educationLevels.code, 'SEC'))
+    .where(eq(educationLevels.code, 'BAC'))
     .limit(1);
+  const [fallbackLevel] = bacLevel
+    ? [bacLevel]
+    : await db.select({ id: educationLevels.id }).from(educationLevels).limit(1);
 
-  const levelId = secLevel?.id ?? 1;
+  const levelId = fallbackLevel?.id ?? 1;
   const baseCode = branchName.toUpperCase().replace(/[^A-Z0-9]/g, '_').replace(/_+/g, '_').slice(0, 22);
   const code = `${baseCode}_${crypto.randomUUID().slice(0, 6)}`;
 
@@ -306,7 +302,7 @@ export async function ingestExamDocumentsFromManifest(options?: {
       if (!pdfBuffer && entry.examPdfUrl) {
         try {
           const targetUrl = toGoogleDriveDirectUrl(entry.examPdfUrl);
-          const fetchRes = await fetch(targetUrl);
+          const fetchRes = await fetch(targetUrl, { signal: AbortSignal.timeout(20_000) });
           if (fetchRes.ok) {
             pdfBuffer = Buffer.from(await fetchRes.arrayBuffer());
           }
@@ -349,7 +345,7 @@ export async function ingestExamDocumentsFromManifest(options?: {
       if (!pdfBuffer && entry.solutionPdfUrl) {
         try {
           const targetUrl = toGoogleDriveDirectUrl(entry.solutionPdfUrl);
-          const fetchRes = await fetch(targetUrl);
+          const fetchRes = await fetch(targetUrl, { signal: AbortSignal.timeout(20_000) });
           if (fetchRes.ok) {
             pdfBuffer = Buffer.from(await fetchRes.arrayBuffer());
           }
@@ -385,9 +381,24 @@ async function main() {
   const args = process.argv.slice(2);
   const dryRun = args.includes('--dry-run');
 
+  if (!selectDatabaseUrlFromEnv(process.env)) {
+    process.env.SQL_HOST = process.env.SQL_HOST || '127.0.0.1';
+    process.env.SQL_PORT = process.env.SQL_PORT || '5432';
+    process.env.SQL_USER = process.env.SQL_USER || 'postgres';
+    process.env.SQL_PASSWORD = process.env.SQL_PASSWORD || 'postgres_test_password';
+    process.env.SQL_DB_NAME = process.env.SQL_DB_NAME || 'fahamni';
+  }
+
+  const resolvedDb = resolvePgConnection({ defaultLocalhostDb: 'fahamni' });
+
   console.log(`============================================================`);
   console.log(`FAHAMNI Algerian Exam Documents Ingestion Engine`);
-  console.log(`Dry Run: ${dryRun}`);
+  console.log(`Dry Run:  ${dryRun}`);
+  console.log(
+    `Database: ${resolvedDb.host}:${resolvedDb.port}/${resolvedDb.database || 'fahamni'} (${
+      resolvedDb.isNeonHost ? 'Neon PostgreSQL + TLS' : resolvedDb.source
+    })`
+  );
   console.log(`============================================================\n`);
 
   const outcome = await ingestExamDocumentsFromManifest({ dryRun });

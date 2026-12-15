@@ -104,39 +104,23 @@ export function discoverMigrationFiles(
   return discovered;
 }
 
-import { parseSqlHostAndPort } from './qa-db-setup.ts';
+import {
+  buildPgPoolOrClientConfig,
+  resolvePgConnection,
+} from '../src/db/connectionConfig.ts';
 
-function createMigrationPgPool(database: string, useAdminCreds = true): Pool {
-  const rawHost = (process.env.SQL_HOST || '127.0.0.1').trim();
-  const { host, port } = parseSqlHostAndPort(rawHost);
-  const isUnixSocketHost = host.startsWith('/');
-  const rawSsl = (process.env.SQL_SSL || 'disable').trim().toLowerCase();
-  const useSsl = !isUnixSocketHost && (rawSsl === 'require' || rawSsl === 'true');
-
-  const appUser = (process.env.SQL_USER || 'postgres').trim();
-  const appPassword = (process.env.SQL_PASSWORD || 'postgres_test_password').trim();
-
-  let user = appUser;
-  let password = appPassword;
-
-  if (useAdminCreds && process.env.SQL_ADMIN_USER && process.env.SQL_ADMIN_PASSWORD) {
-    const adminUser = process.env.SQL_ADMIN_USER.trim();
-    const adminPassword = process.env.SQL_ADMIN_PASSWORD.trim();
-    if (adminUser !== 'postgres' || appUser === 'postgres') {
-      user = adminUser;
-      password = adminPassword;
-    }
-  }
+function createMigrationPgPool(database?: string, useAdminCreds = true): Pool {
+  const { _meta: _ignored, ...pgConfig } = buildPgPoolOrClientConfig({
+    preferUnpooled: true,
+    useAdminCreds,
+    databaseOverride: database,
+    defaultLocalhostDb: 'fahamni',
+    connectionTimeoutMillis: 10_000,
+  });
 
   return new Pool({
-    host,
-    port,
-    user,
-    password,
-    database,
+    ...pgConfig,
     max: 2,
-    connectionTimeoutMillis: 10_000,
-    ...(useSsl ? { ssl: { rejectUnauthorized: true } } : {}),
   });
 }
 
@@ -162,10 +146,15 @@ export async function runDatabaseMigrations(options?: {
   reapplyIdempotentSql?: boolean;
   silent?: boolean;
 }): Promise<RunMigrationsResult> {
-  const database = (options?.database || process.env.SQL_DB_NAME || 'fahamni').trim();
+  const resolvedConn = resolvePgConnection({
+    preferUnpooled: true,
+    databaseOverride: options?.database,
+    defaultLocalhostDb: 'fahamni',
+  });
+  const database = (resolvedConn.database || 'fahamni').trim();
   const discovered = discoverMigrationFiles(options?.migrationsDir);
   const ownsPool = !options?.pool;
-  const pool = options?.pool ?? createMigrationPgPool(database, true);
+  const pool = options?.pool ?? createMigrationPgPool(options?.database, true);
   const client = await pool.connect();
 
   const entries: MigrationExecutionEntry[] = [];
@@ -268,12 +257,14 @@ export async function runDatabaseMigrations(options?: {
       }
     }
 
-    // Re-grant privileges on any newly created tables/sequences if adminUser != appUser
-    const appUser = (process.env.SQL_USER || '').trim();
-    const adminUser = (process.env.SQL_ADMIN_USER || appUser).trim();
-    if (appUser && /^[a-zA-Z0-9_]+$/.test(appUser) && adminUser !== appUser) {
-      await client.query(`GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO "${appUser}"`);
-      await client.query(`GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO "${appUser}"`);
+    // Re-grant privileges on any newly created tables/sequences if adminUser != appUser (discrete mode)
+    if (resolvedConn.source === 'discrete') {
+      const appUser = (process.env.SQL_USER || '').trim();
+      const adminUser = (process.env.SQL_ADMIN_USER || appUser).trim();
+      if (appUser && /^[a-zA-Z0-9_]+$/.test(appUser) && adminUser !== appUser) {
+        await client.query(`GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO "${appUser}"`);
+        await client.query(`GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO "${appUser}"`);
+      }
     }
 
     return {

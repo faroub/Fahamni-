@@ -15,10 +15,8 @@ Startup validation runs synchronously in `validateStartupEnvironment()` (`src/li
 | `PORT` | HTTP listen port (default `3000`) |
 | `APP_URL` | Canonical HTTPS deployment URL (used for self-referential links & CORS allowlist; must be `https://` in production) |
 | `GEMINI_API_KEY` | Server-side Gemini API key (never prefixed with `VITE_`) |
-| `SQL_HOST` | Cloud SQL / PostgreSQL host |
-| `SQL_USER` | PostgreSQL application role username |
-| `SQL_PASSWORD` | PostgreSQL role password |
-| `SQL_DB_NAME` | Target PostgreSQL database name |
+| `DATABASE_URL` / `NEON_DATABASE_URL` | Pooled PostgreSQL/Neon connection URL (`postgresql://...neon.tech/...?sslmode=require`), OR set `SQL_HOST`, `SQL_USER`, `SQL_PASSWORD`, `SQL_DB_NAME` |
+| `DATABASE_URL_UNPOOLED` | Optional unpooled direct Neon connection URL for Drizzle/SQL migrations & SSE `LISTEN` |
 
 ### Recommended / Operational Variables
 | Variable | Default | Purpose |

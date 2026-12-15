@@ -16,38 +16,43 @@ export const DETERMINISTIC_EXAM_SLUGS = [
   'qa-bem-math-2023',
 ] as const;
 
-export function parseSqlHostAndPort(rawHost: string, defaultPort = 5432): { host: string; port: number } {
-  const hostTrimmed = rawHost.trim();
-  if (process.env.SQL_PORT) {
-    const p = Number(process.env.SQL_PORT);
-    if (Number.isInteger(p) && p > 0) return { host: hostTrimmed, port: p };
-  }
-  if (!hostTrimmed.startsWith('/') && hostTrimmed.includes(':')) {
-    const parts = hostTrimmed.split(':');
-    const p = Number(parts[parts.length - 1]);
-    if (Number.isInteger(p) && p > 0) {
-      return { host: parts.slice(0, -1).join(':'), port: p };
-    }
-  }
-  return { host: hostTrimmed, port: defaultPort };
-}
+import {
+  buildPgPoolOrClientConfig,
+  parseSqlHostAndPort,
+  resolvePgConnection,
+  selectDatabaseUrlFromEnv,
+} from '../src/db/connectionConfig.ts';
+
+export { parseSqlHostAndPort };
 
 export function ensureQaEnvironmentDefaults(): string {
   const currentNodeEnv = (process.env.NODE_ENV || '').trim().toLowerCase();
+  const hasUrl = Boolean(selectDatabaseUrlFromEnv(process.env, { preferUnpooled: true }));
   if (currentNodeEnv !== 'production') {
     process.env.NODE_ENV = 'test';
-    process.env.SQL_HOST = process.env.SQL_HOST || '127.0.0.1';
-    process.env.SQL_USER = process.env.SQL_USER || 'postgres';
-    process.env.SQL_PASSWORD = process.env.SQL_PASSWORD || 'postgres_test_password';
-    process.env.SQL_ADMIN_USER = process.env.SQL_ADMIN_USER || process.env.SQL_USER || 'postgres';
-    process.env.SQL_ADMIN_PASSWORD =
-      process.env.SQL_ADMIN_PASSWORD || process.env.SQL_PASSWORD || 'postgres_test_password';
-    process.env.SQL_DB_NAME = process.env.SQL_DB_NAME || process.env.SQL_DB_NAME_TEST || 'fahamni_test';
+    if (!hasUrl) {
+      process.env.SQL_HOST = process.env.SQL_HOST || '127.0.0.1';
+      process.env.SQL_USER = process.env.SQL_USER || 'postgres';
+      process.env.SQL_PASSWORD = process.env.SQL_PASSWORD || 'postgres_test_password';
+      process.env.SQL_ADMIN_USER = process.env.SQL_ADMIN_USER || process.env.SQL_USER || 'postgres';
+      process.env.SQL_ADMIN_PASSWORD =
+        process.env.SQL_ADMIN_PASSWORD || process.env.SQL_PASSWORD || 'postgres_test_password';
+      process.env.SQL_DB_NAME = process.env.SQL_DB_NAME || process.env.SQL_DB_NAME_TEST || 'fahamni_test';
+    }
     process.env.SCHEDULER_ENABLED = 'false';
   }
   const explicitTest = (process.env.SQL_DB_NAME_TEST || '').trim();
   const fromEnv = (process.env.SQL_DB_NAME || '').trim();
-  return explicitTest || fromEnv || 'fahamni_test';
+  if (explicitTest) return explicitTest;
+  if (fromEnv) return fromEnv;
+  if (hasUrl) {
+    try {
+      return resolvePgConnection({ preferUnpooled: true }).database || 'fahamni_test';
+    } catch {
+      return 'fahamni_test';
+    }
+  }
+  return 'fahamni_test';
 }
 
 export async function initializeQaEnvironmentAndPreflight(): Promise<string> {
@@ -72,28 +77,17 @@ export function resolveIsolatedTestDbName(): string {
 }
 
 export function createPgPool(database: string, useAdminCreds: boolean): Pool {
-  const rawHost = (process.env.SQL_HOST || '127.0.0.1').trim();
-  const { host, port } = parseSqlHostAndPort(rawHost);
-  const isUnixSocketHost = host.startsWith('/');
-  const rawSsl = (process.env.SQL_SSL || 'disable').trim().toLowerCase();
-  const useSsl = !isUnixSocketHost && (rawSsl === 'require' || rawSsl === 'true');
-
-  const user = useAdminCreds
-    ? (process.env.SQL_ADMIN_USER || process.env.SQL_USER || 'postgres').trim()
-    : (process.env.SQL_USER || 'postgres').trim();
-  const password = useAdminCreds
-    ? (process.env.SQL_ADMIN_PASSWORD || process.env.SQL_PASSWORD || 'postgres_test_password').trim()
-    : (process.env.SQL_PASSWORD || 'postgres_test_password').trim();
+  const { _meta: _ignored, ...pgConfig } = buildPgPoolOrClientConfig({
+    preferUnpooled: true,
+    useAdminCreds,
+    databaseOverride: database,
+    defaultLocalhostDb: 'fahamni_test',
+    connectionTimeoutMillis: 10_000,
+  });
 
   return new Pool({
-    host,
-    port,
-    user,
-    password,
-    database,
+    ...pgConfig,
     max: 3,
-    connectionTimeoutMillis: 10_000,
-    ...(useSsl ? { ssl: { rejectUnauthorized: true } } : {}),
   });
 }
 
@@ -108,9 +102,12 @@ export interface PostgresPreflightResult {
 }
 
 async function attemptPostgresPreflightOnce(targetTestDb: string): Promise<PostgresPreflightResult> {
-  const rawHost = (process.env.SQL_HOST || '127.0.0.1').trim();
-  const { host, port } = parseSqlHostAndPort(rawHost);
-  const user = (process.env.SQL_USER || 'postgres').trim();
+  const resolved = resolvePgConnection({
+    preferUnpooled: true,
+    databaseOverride: targetTestDb,
+    defaultLocalhostDb: 'fahamni_test',
+  });
+  const { host, port, user } = resolved;
 
   if (!targetTestDb.endsWith('_test')) {
     return {
@@ -339,8 +336,18 @@ async function ensureIsolatedDatabaseExists(testDbName: string): Promise<void> {
     }
   }
 
+  const resolvedConn = resolvePgConnection({
+    preferUnpooled: true,
+    databaseOverride: testDbName,
+    defaultLocalhostDb: 'fahamni_test',
+  });
   const adminUser = (process.env.SQL_ADMIN_USER || appUser).trim();
-  if (appUser && /^[a-zA-Z0-9_]+$/.test(appUser) && adminUser !== appUser) {
+  if (
+    resolvedConn.source === 'discrete' &&
+    appUser &&
+    /^[a-zA-Z0-9_]+$/.test(appUser) &&
+    adminUser !== appUser
+  ) {
     const grantPool = createPgPool(testDbName, true);
     try {
       await grantPool.query(`GRANT ALL PRIVILEGES ON DATABASE "${testDbName}" TO "${appUser}"`);

@@ -1,6 +1,11 @@
 import fs from 'fs';
 import path from 'path';
 import firebaseConfig from '../../firebase-applet-config.json';
+import {
+  isPlaceholderOrEmptyDbValue,
+  parsePostgresConnectionUrl,
+  selectDatabaseUrlFromEnv,
+} from '../db/connectionConfig.ts';
 import { validatePaymentGatewayConfig } from '../services/paymentGateway.ts';
 
 export type DocumentStorageMode = 'single_replica_local' | 'shared_posix';
@@ -114,29 +119,10 @@ export function validateStartupEnvironment(
     : parseBoundedInt(env, 'DEV_PORT', 3000, 1, 65535, errors);
   const trustProxyHops = parseBoundedInt(env, 'TRUST_PROXY_HOPS', 1, 0, 10, errors);
 
-  // Database configuration validation (strictly fail-fast in production)
+  // Database configuration validation (supports Neon/PostgreSQL URLs and discrete SQL_* parameters)
   // WARNING: ALLOW_EMPTY_SQL_PASSWORD=true is for local development without password only. IT MUST NEVER BE USED IN PRODUCTION.
-  const hasSqlHost = !isPlaceholderOrEmpty(env.SQL_HOST);
-  const hasSqlUser = !isPlaceholderOrEmpty(env.SQL_USER);
-  const hasSqlDbName = !isPlaceholderOrEmpty(env.SQL_DB_NAME);
-  const hasSqlPassword =
-    !isPlaceholderOrEmpty(env.SQL_PASSWORD) || env.ALLOW_EMPTY_SQL_PASSWORD === 'true';
-  const sqlConfigured = hasSqlHost && hasSqlUser && hasSqlDbName && hasSqlPassword;
-
-  if (isProduction) {
-    if (!hasSqlHost) errors.push('SQL_HOST is required');
-    if (!hasSqlUser) errors.push('SQL_USER is required');
-    if (!hasSqlDbName) errors.push('SQL_DB_NAME is required');
-    if (!hasSqlPassword) errors.push('SQL_PASSWORD is required');
-
-    if (env.ALLOW_EMPTY_SQL_PASSWORD === 'true') {
-      errors.push('ALLOW_EMPTY_SQL_PASSWORD=true is strictly prohibited in production environments');
-    }
-
-    if (env.SQL_PASSWORD === 'postgres_test_password' || env.SQL_ADMIN_PASSWORD === 'postgres_test_password') {
-      errors.push('Default test password "postgres_test_password" is strictly prohibited in production; set a secure production SQL_PASSWORD');
-    }
-  }
+  const selectedDbUrl = selectDatabaseUrlFromEnv(env, { preferUnpooled: false });
+  const selectedUnpooledDbUrl = selectDatabaseUrlFromEnv(env, { preferUnpooled: true });
 
   const sqlPoolMax = parseBoundedInt(env, 'SQL_POOL_MAX', 15, 2, 100, errors);
   const sqlConnectionTimeoutMs = parseBoundedInt(
@@ -164,18 +150,105 @@ export function validateStartupEnvironment(
     errors
   );
 
-  const rawHost = (env.SQL_HOST || '').trim();
-  const isUnixSocketHost = rawHost.startsWith('/');
+  let sqlConfigured = false;
+  let sqlSslMode: 'disable' | 'require' = 'disable';
 
-  const rawSsl = (env.SQL_SSL ?? '').trim().replace(/^["']+|["']+$/g, '').trim().toLowerCase() || 'disable';
-  if (rawSsl !== 'disable' && rawSsl !== 'false' && rawSsl !== 'require' && rawSsl !== 'true') {
-    errors.push('SQL_SSL must be one of disable, false, require, true');
-  }
-  const sqlSslMode: 'disable' | 'require' =
-    rawSsl === 'require' || rawSsl === 'true' ? 'require' : 'disable';
+  if (selectedDbUrl) {
+    const { parsed, error } = parsePostgresConnectionUrl(
+      selectedDbUrl.rawUrl,
+      selectedDbUrl.key,
+      env
+    );
+    if (error || !parsed) {
+      errors.push(error || `${selectedDbUrl.key} is invalid`);
+    } else {
+      const hasPassword =
+        !isPlaceholderOrEmptyDbValue(parsed.password) ||
+        env.ALLOW_EMPTY_SQL_PASSWORD === 'true';
+      sqlConfigured = hasPassword;
+      sqlSslMode = parsed.useSsl ? 'require' : 'disable';
 
-  if (isProduction && !isUnixSocketHost && sqlSslMode !== 'require') {
-    errors.push('SQL_SSL=require is strictly required in production when connecting via TCP/IP');
+      if (isProduction) {
+        if (!hasPassword) {
+          errors.push(`${parsed.sourceEnvVar} must include a non-empty password in production`);
+        }
+        if (env.ALLOW_EMPTY_SQL_PASSWORD === 'true') {
+          errors.push(
+            'ALLOW_EMPTY_SQL_PASSWORD=true is strictly prohibited in production environments'
+          );
+        }
+        if (parsed.password === 'postgres_test_password') {
+          errors.push(
+            'Default test password "postgres_test_password" is strictly prohibited in production; set a secure production database password'
+          );
+        }
+        if (!parsed.useSsl) {
+          errors.push(
+            `TLS/SSL (sslmode=require) is strictly required in production for ${parsed.sourceEnvVar}`
+          );
+        }
+      }
+    }
+
+    if (selectedUnpooledDbUrl && selectedUnpooledDbUrl.key !== selectedDbUrl.key) {
+      const unpooledCheck = parsePostgresConnectionUrl(
+        selectedUnpooledDbUrl.rawUrl,
+        selectedUnpooledDbUrl.key,
+        env
+      );
+      if (unpooledCheck.error) {
+        errors.push(unpooledCheck.error);
+      }
+    }
+  } else {
+    const hasSqlHost = !isPlaceholderOrEmpty(env.SQL_HOST);
+    const hasSqlUser = !isPlaceholderOrEmpty(env.SQL_USER);
+    const hasSqlDbName = !isPlaceholderOrEmpty(env.SQL_DB_NAME);
+    const hasSqlPassword =
+      !isPlaceholderOrEmpty(env.SQL_PASSWORD) || env.ALLOW_EMPTY_SQL_PASSWORD === 'true';
+    sqlConfigured = hasSqlHost && hasSqlUser && hasSqlDbName && hasSqlPassword;
+
+    if (isProduction) {
+      if (!hasSqlHost) errors.push('SQL_HOST is required');
+      if (!hasSqlUser) errors.push('SQL_USER is required');
+      if (!hasSqlDbName) errors.push('SQL_DB_NAME is required');
+      if (!hasSqlPassword) errors.push('SQL_PASSWORD is required');
+
+      if (env.ALLOW_EMPTY_SQL_PASSWORD === 'true') {
+        errors.push(
+          'ALLOW_EMPTY_SQL_PASSWORD=true is strictly prohibited in production environments'
+        );
+      }
+
+      if (
+        env.SQL_PASSWORD === 'postgres_test_password' ||
+        env.SQL_ADMIN_PASSWORD === 'postgres_test_password'
+      ) {
+        errors.push(
+          'Default test password "postgres_test_password" is strictly prohibited in production; set a secure production SQL_PASSWORD'
+        );
+      }
+    }
+
+    const rawHost = (env.SQL_HOST || '').trim();
+    const isUnixSocketHost = rawHost.startsWith('/');
+
+    const rawSsl =
+      (env.SQL_SSL ?? '').trim().replace(/^["']+|["']+$/g, '').trim().toLowerCase() ||
+      'disable';
+    if (
+      rawSsl !== 'disable' &&
+      rawSsl !== 'false' &&
+      rawSsl !== 'require' &&
+      rawSsl !== 'true'
+    ) {
+      errors.push('SQL_SSL must be one of disable, false, require, true');
+    }
+    sqlSslMode = rawSsl === 'require' || rawSsl === 'true' ? 'require' : 'disable';
+
+    if (isProduction && !isUnixSocketHost && sqlSslMode !== 'require') {
+      errors.push('SQL_SSL=require is strictly required in production when connecting via TCP/IP');
+    }
   }
 
   // AI configuration bounds
@@ -240,9 +313,13 @@ export function validateStartupEnvironment(
 
   const deploymentReplicas = parseBoundedInt(env, 'DEPLOYMENT_REPLICAS', 1, 1, 100, errors);
   const explicitStorageRoot = (env.DOCUMENT_STORAGE_ROOT ?? '').trim();
+  const defaultStorageRoot =
+    env.VERCEL === '1'
+      ? path.join('/tmp', 'fahamni-documents')
+      : path.join('storage', 'documents');
   const documentStorageRoot = path.resolve(
     process.cwd(),
-    explicitStorageRoot || path.join('storage', 'documents')
+    explicitStorageRoot || defaultStorageRoot
   );
 
   if (documentStorageMode === 'shared_posix' && isPlaceholderOrEmpty(explicitStorageRoot)) {

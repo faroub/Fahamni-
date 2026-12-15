@@ -1,5 +1,6 @@
 import 'dotenv/config';
-import { createPgPool, parseSqlHostAndPort } from './qa-db-setup.ts';
+import { resolvePgConnection } from '../src/db/connectionConfig.ts';
+import { createPgPool } from './qa-db-setup.ts';
 
 export async function waitForPostgresContainer(options?: {
   timeoutMs?: number;
@@ -9,11 +10,18 @@ export async function waitForPostgresContainer(options?: {
   const intervalMs = options?.intervalMs ?? 1_000;
   const startTime = Date.now();
 
-  const rawHost = (process.env.SQL_HOST || '127.0.0.1').trim();
-  const { host, port } = parseSqlHostAndPort(rawHost);
-  const maintenanceDb = (process.env.SQL_MAINTENANCE_DB || 'postgres').trim();
+  const resolved = resolvePgConnection({
+    preferUnpooled: true,
+    defaultLocalhostDb: 'postgres',
+  });
+  const maintenanceDb =
+    resolved.source === 'url'
+      ? resolved.database || 'postgres'
+      : (process.env.SQL_MAINTENANCE_DB || 'postgres').trim();
 
-  process.stdout.write(`[test-db] Waiting for PostgreSQL readiness at ${host}:${port}... `);
+  process.stdout.write(
+    `[test-db] Waiting for PostgreSQL readiness at ${resolved.host}:${resolved.port}... `
+  );
 
   let attempt = 0;
   while (Date.now() - startTime < timeoutMs) {

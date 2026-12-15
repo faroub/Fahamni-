@@ -2,6 +2,7 @@ import { relations, sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  customType,
   doublePrecision,
   index,
   integer,
@@ -12,6 +13,12 @@ import {
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType() {
+    return 'bytea';
+  },
+});
 
 export interface NotificationPrefs {
   onecDates: boolean;
@@ -206,6 +213,7 @@ export const documents = pgTable(
     uploadedByUid: text('uploaded_by_uid').references(() => profiles.uid, { onDelete: 'set null' }),
     visibility: text('visibility').notNull().default('AUTHENTICATED'), // 'PUBLIC' | 'AUTHENTICATED' | 'PRIVATE'
     idempotencyKey: text('idempotency_key'),
+    pdfData: bytea('pdf_data'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [

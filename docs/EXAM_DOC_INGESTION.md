@@ -49,12 +49,17 @@ The ingestion engine ([`scripts/ingest-exam-docs.ts`](file:///home/faroub/Docume
 4. Converts `_sujet.pdf` to Base64 and executes `uploadAndLinkExamPdf` with target `ORIGINAL_EXAM` to link `exams.originalDocumentId`.
 5. Converts `_corrige.pdf` to Base64 and executes `uploadAndLinkExamPdf` with target `OFFICIAL_SOLUTION` to link `examSolutions.solutionDocumentId` with `isOfficial = true`.
 
-### CLI Usage
+### CLI Usage (Local PostgreSQL or Neon `neon.tech`)
 
 ```bash
-# Ingest all exam_doc papers into the active database
+# If using Neon (neon.tech), configure DATABASE_URL (pooled) and DATABASE_URL_UNPOOLED (direct) in .env,
+# then apply SQL migrations before ingesting exam documents:
+npm run db:migrate
+
+# Ingest all exam_doc papers (metadata + PDF binaries stored in PostgreSQL/Neon)
 npm run ingest:bac
 
 # Preview manifest without making database changes
 npm run ingest:bac -- --dry-run
 ```
+

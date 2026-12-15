@@ -33,53 +33,31 @@ const configuredStatementTimeoutMs = parseBoundedInt(
   300_000
 );
 
-function parseSqlHostAndPort(rawHost: string, defaultPort = 5432): { host: string; port: number } {
-  const hostTrimmed = rawHost.trim();
-  if (process.env.SQL_PORT) {
-    const p = Number(process.env.SQL_PORT);
-    if (Number.isInteger(p) && p > 0) return { host: hostTrimmed, port: p };
-  }
-  if (!hostTrimmed.startsWith('/') && hostTrimmed.includes(':')) {
-    const parts = hostTrimmed.split(':');
-    const p = Number(parts[parts.length - 1]);
-    if (Number.isInteger(p) && p > 0) {
-      return { host: parts.slice(0, -1).join(':'), port: p };
-    }
-  }
-  return { host: hostTrimmed, port: defaultPort };
+import {
+  buildPgPoolOrClientConfig,
+  resolvePgConnection,
+} from './connectionConfig.ts';
+
+function buildPgConnectionConfig(options?: { preferUnpooled?: boolean }) {
+  const { _meta, ...pgConfig } = buildPgPoolOrClientConfig({
+    preferUnpooled: options?.preferUnpooled,
+    connectionTimeoutMillis: configuredConnectionTimeoutMs,
+  });
+  return { pgConfig, meta: _meta };
 }
 
-function buildPgConnectionConfig() {
-  const rawHost = (process.env.SQL_HOST || '127.0.0.1').trim();
-  const { host, port } = parseSqlHostAndPort(rawHost);
-  const isUnixSocketHost = host.startsWith('/');
-  const rawSsl = (process.env.SQL_SSL || 'disable').trim().toLowerCase();
-  // Cloud SQL Auth Proxy Unix sockets encrypt traffic at the proxy layer and do not accept pg TLS.
-  const useSsl = !isUnixSocketHost && (rawSsl === 'require' || rawSsl === 'true');
-
-  const user = (process.env.SQL_USER || 'postgres').trim();
-  const rawDb = (process.env.SQL_DB_NAME || process.env.SQL_DB_NAME_TEST || '').trim();
-  const isTest =
-    (process.env.NODE_ENV || '').trim().toLowerCase() === 'test' ||
-    rawDb.endsWith('_test') ||
-    !process.env.SQL_DB_NAME;
-
-  const password =
-    process.env.SQL_PASSWORD !== undefined && process.env.SQL_PASSWORD.trim() !== ''
-      ? process.env.SQL_PASSWORD
-      : isTest
-      ? 'postgres_test_password'
-      : '';
-
-  return {
-    host,
-    port,
-    user,
-    password,
-    database: process.env.SQL_DB_NAME || (isTest ? 'fahamni_test' : undefined),
-    connectionTimeoutMillis: configuredConnectionTimeoutMs,
-    ...(useSsl ? { ssl: { rejectUnauthorized: true } } : {}),
-  };
+/**
+ * Returns false when connecting strictly via a Neon/PgBouncer transaction pooler
+ * without an unpooled direct URL, because persistent LISTEN/NOTIFY is unsupported
+ * on transaction-mode poolers.
+ */
+export function isCrossReplicaPgListenSupported(): boolean {
+  try {
+    const resolved = resolvePgConnection({ preferUnpooled: true });
+    return !resolved.isPooledEndpoint;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -87,8 +65,9 @@ function buildPgConnectionConfig() {
  * LISTEN/NOTIFY subscriptions so listeners never exhaust pooled query slots.
  */
 export function createDedicatedPgClient(): Client {
+  const { pgConfig } = buildPgConnectionConfig({ preferUnpooled: true });
   return new Client({
-    ...buildPgConnectionConfig(),
+    ...pgConfig,
     application_name: 'fahamni-sse-listener',
     keepAlive: true,
     keepAliveInitialDelayMillis: 30_000,
@@ -97,11 +76,16 @@ export function createDedicatedPgClient(): Client {
 
 export const createPool = () => {
   if (!global._postgresPool) {
+    const { pgConfig, meta } = buildPgConnectionConfig({ preferUnpooled: false });
     global._postgresPool = new Pool({
-      ...buildPgConnectionConfig(),
+      ...pgConfig,
       max: configuredPoolMax,
       idleTimeoutMillis: configuredIdleTimeoutMs,
-      statement_timeout: configuredStatementTimeoutMs,
+      // Transaction-mode poolers (e.g. Neon -pooler) reject unknown startup params like statement_timeout;
+      // use pg client-side query_timeout for pooled endpoints and server statement_timeout for direct connections.
+      ...(meta.isPooledEndpoint
+        ? { query_timeout: configuredStatementTimeoutMs }
+        : { statement_timeout: configuredStatementTimeoutMs }),
       allowExitOnIdle: false,
     });
 

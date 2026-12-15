@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { Readable } from 'stream';
 import type { Response } from 'express';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from './index.ts';
@@ -18,10 +19,14 @@ import {
 } from './schema.ts';
 import { HydratedUserAccount, recordAuditLog } from './users.ts';
 
-const CONFIGURED_STORAGE_ROOT = path.resolve(
-  process.cwd(),
-  process.env.DOCUMENT_STORAGE_ROOT || path.join('storage', 'documents')
-);
+const DEFAULT_STORAGE_ROOT =
+  process.env.VERCEL === '1'
+    ? path.join('/tmp', 'fahamni-documents')
+    : path.resolve(process.cwd(), path.join('storage', 'documents'));
+
+const CONFIGURED_STORAGE_ROOT = process.env.DOCUMENT_STORAGE_ROOT
+  ? path.resolve(process.cwd(), process.env.DOCUMENT_STORAGE_ROOT)
+  : DEFAULT_STORAGE_ROOT;
 export const MAX_PDF_BYTES = 64 * 1024 * 1024; // 64 MB
 export const MAX_PDF_BASE64_CHARS = Math.ceil((MAX_PDF_BYTES * 4) / 3) + 128;
 
@@ -52,6 +57,71 @@ export class DocumentStorageError extends Error {
 }
 
 const inFlightStorageKeys = new Set<string>();
+
+export const documentMetadataColumns = {
+  id: documents.id,
+  storageKey: documents.storageKey,
+  originalFilename: documents.originalFilename,
+  mimeType: documents.mimeType,
+  sizeBytes: documents.sizeBytes,
+  sha256Checksum: documents.sha256Checksum,
+  uploadedByUid: documents.uploadedByUid,
+  visibility: documents.visibility,
+  idempotencyKey: documents.idempotencyKey,
+  createdAt: documents.createdAt,
+};
+
+export type DocumentMetadataRecord = Omit<typeof documents.$inferSelect, 'pdfData'>;
+
+function normalizePdfBytea(raw: unknown): Buffer | null {
+  if (!raw) return null;
+  if (Buffer.isBuffer(raw)) return raw.length > 0 ? raw : null;
+  if (raw instanceof Uint8Array) return raw.byteLength > 0 ? Buffer.from(raw) : null;
+  return null;
+}
+
+function verifyPdfBufferIntegrity(
+  buffer: Buffer,
+  expectedSizeBytes: number,
+  expectedSha256: string
+): void {
+  if (buffer.length <= 0 || buffer.length > MAX_PDF_BYTES || buffer.length !== expectedSizeBytes) {
+    throw new DocumentStorageError(
+      500,
+      'DOCUMENT_INTEGRITY_ERROR',
+      'Stored PDF file size does not match verified database record.'
+    );
+  }
+  const headAscii = buffer.subarray(0, 12).toString('ascii');
+  if (!PDF_HEADER_RE.test(headAscii)) {
+    throw new DocumentStorageError(
+      500,
+      'DOCUMENT_INTEGRITY_ERROR',
+      'Stored file failed PDF signature verification.'
+    );
+  }
+  const actualSha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+  if (actualSha256 !== expectedSha256) {
+    throw new DocumentStorageError(
+      500,
+      'DOCUMENT_CHECKSUM_MISMATCH',
+      'Stored PDF failed cryptographic checksum verification.'
+    );
+  }
+}
+
+async function bestEffortCachePdfToDisk(storageKey: string, buffer: Buffer): Promise<void> {
+  try {
+    ensureStorageDir();
+    const targetPath = resolveConfinedPath(storageKey);
+    if (fs.existsSync(targetPath)) return;
+    const stagingPath = resolveConfinedStagingPath(`${storageKey}.tmp`);
+    await fs.promises.writeFile(stagingPath, buffer, { mode: 0o640, flag: 'wx' });
+    await fs.promises.rename(stagingPath, targetPath);
+  } catch {
+    // Non-fatal: serverless/concurrent read-through falls back to streaming directly from Neon bytea
+  }
+}
 
 function trackInFlightUploadKeys(storageKey: string): () => void {
   const stagingKey = `${storageKey}.tmp`;
@@ -602,7 +672,7 @@ export async function saveValidatedPdfDocument(
     const doc = await db.transaction(async (tx) => {
       if (idempotencyKey) {
         const [existing] = await tx
-          .select()
+          .select(documentMetadataColumns)
           .from(documents)
           .where(
             and(
@@ -613,7 +683,22 @@ export async function saveValidatedPdfDocument(
           .limit(1);
         if (existing) {
           const existingPath = resolveConfinedPath(existing.storageKey);
-          await assertConfinedExistingFile(existingPath, existing.sizeBytes);
+          try {
+            await assertConfinedExistingFile(existingPath, existing.sizeBytes);
+          } catch (err) {
+            if (err instanceof DocumentStorageError && err.code === 'DOCUMENT_FILE_MISSING') {
+              const [binRow] = await tx
+                .select({ pdfData: documents.pdfData })
+                .from(documents)
+                .where(eq(documents.id, existing.id))
+                .limit(1);
+              const dbBuf = normalizePdfBytea(binRow?.pdfData);
+              if (!dbBuf) throw err;
+              verifyPdfBufferIntegrity(dbBuf, existing.sizeBytes, existing.sha256Checksum);
+            } else {
+              throw err;
+            }
+          }
           return existing;
         }
       }
@@ -630,8 +715,9 @@ export async function saveValidatedPdfDocument(
           uploadedByUid: params.uploadedByUid,
           visibility,
           idempotencyKey,
+          pdfData: buffer,
         })
-        .returning();
+        .returning(documentMetadataColumns);
 
       await promoteAndVerifyStagedFile(stagingPath, finalPath, buffer.length);
       promoted = true;
@@ -739,7 +825,7 @@ export async function uploadAndLinkExamPdf(
       // Check idempotency key inside transaction
       if (idempotencyKey) {
         const [existingDoc] = await tx
-          .select()
+          .select(documentMetadataColumns)
           .from(documents)
           .where(
             and(
@@ -751,7 +837,22 @@ export async function uploadAndLinkExamPdf(
 
         if (existingDoc) {
           const existingPath = resolveConfinedPath(existingDoc.storageKey);
-          await assertConfinedExistingFile(existingPath, existingDoc.sizeBytes);
+          try {
+            await assertConfinedExistingFile(existingPath, existingDoc.sizeBytes);
+          } catch (err) {
+            if (err instanceof DocumentStorageError && err.code === 'DOCUMENT_FILE_MISSING') {
+              const [binRow] = await tx
+                .select({ pdfData: documents.pdfData })
+                .from(documents)
+                .where(eq(documents.id, existingDoc.id))
+                .limit(1);
+              const dbBuf = normalizePdfBytea(binRow?.pdfData);
+              if (!dbBuf) throw err;
+              verifyPdfBufferIntegrity(dbBuf, existingDoc.sizeBytes, existingDoc.sha256Checksum);
+            } else {
+              throw err;
+            }
+          }
           return {
             document: existingDoc,
             link: {
@@ -777,8 +878,9 @@ export async function uploadAndLinkExamPdf(
           uploadedByUid: params.actorUid,
           visibility,
           idempotencyKey,
+          pdfData: buffer,
         })
-        .returning();
+        .returning(documentMetadataColumns);
 
       const now = new Date();
       if (params.target === 'ORIGINAL_EXAM') {
@@ -909,7 +1011,7 @@ export async function linkPdfToExam(
       }
 
       const [docRow] = await tx
-        .select()
+        .select(documentMetadataColumns)
         .from(documents)
         .where(eq(documents.id, params.documentId))
         .limit(1);
@@ -918,9 +1020,26 @@ export async function linkPdfToExam(
         throw new DocumentStorageError(404, 'DOCUMENT_NOT_FOUND', 'Document not found.');
       }
 
-      // Ensure backing physical file actually exists and passes integrity before linking
+      // Ensure backing physical file or Neon PostgreSQL binary payload actually exists and passes integrity before linking
       const docPath = resolveConfinedPath(docRow.storageKey);
-      await assertConfinedExistingFile(docPath, docRow.sizeBytes);
+      try {
+        await assertConfinedExistingFile(docPath, docRow.sizeBytes);
+      } catch (err) {
+        if (err instanceof DocumentStorageError && err.code === 'DOCUMENT_FILE_MISSING') {
+          const [binaryRow] = await tx
+            .select({ pdfData: documents.pdfData })
+            .from(documents)
+            .where(eq(documents.id, params.documentId))
+            .limit(1);
+          const dbBuf = normalizePdfBytea(binaryRow?.pdfData);
+          if (!dbBuf) {
+            throw err;
+          }
+          verifyPdfBufferIntegrity(dbBuf, docRow.sizeBytes, docRow.sha256Checksum);
+        } else {
+          throw err;
+        }
+      }
 
       if (params.target === 'ORIGINAL_EXAM') {
         await tx
@@ -1042,16 +1161,31 @@ export function restoreDocumentFromExamDocArchive(storageKey: string, originalFi
   return false;
 }
 
+type LocatedDocumentSource =
+  | {
+      kind: 'disk';
+      doc: DocumentMetadataRecord;
+      realPath: string;
+      sizeBytes: number;
+      cacheMode: PdfCacheMode;
+    }
+  | {
+      kind: 'db';
+      doc: DocumentMetadataRecord;
+      buffer: Buffer;
+      sizeBytes: number;
+      cacheMode: PdfCacheMode;
+    };
+
 async function authorizeAndLocateDocument(
   docId: number,
   account: HydratedUserAccount | null
-): Promise<{
-  doc: typeof documents.$inferSelect;
-  realPath: string;
-  sizeBytes: number;
-  cacheMode: PdfCacheMode;
-} | null> {
-  const [doc] = await db.select().from(documents).where(eq(documents.id, docId)).limit(1);
+): Promise<LocatedDocumentSource | null> {
+  const [doc] = await db
+    .select(documentMetadataColumns)
+    .from(documents)
+    .where(eq(documents.id, docId))
+    .limit(1);
   if (!doc) {
     if (!account) {
       throw new DocumentStorageError(
@@ -1145,47 +1279,82 @@ async function authorizeAndLocateDocument(
     }
   }
 
+  const cacheMode: PdfCacheMode =
+    visibility === 'PUBLIC' && !hasUnpublishedOnlyLink ? 'public-revalidate' : 'no-store';
+
   const filePath = resolveConfinedPath(doc.storageKey);
   let verified: { realPath: string; sizeBytes: number };
   try {
     verified = await assertConfinedExistingFile(filePath, doc.sizeBytes);
+    return {
+      kind: 'disk',
+      doc,
+      realPath: verified.realPath,
+      sizeBytes: verified.sizeBytes,
+      cacheMode,
+    };
   } catch (err) {
     if (err instanceof DocumentStorageError && err.code === 'DOCUMENT_FILE_MISSING') {
       const restored = restoreDocumentFromExamDocArchive(doc.storageKey, doc.originalFilename);
       if (restored) {
         verified = await assertConfinedExistingFile(filePath);
-      } else {
-        logger.warn('document_file_missing', { docId: doc.id, storageKey: doc.storageKey });
-        return null;
+        return {
+          kind: 'disk',
+          doc,
+          realPath: verified.realPath,
+          sizeBytes: verified.sizeBytes,
+          cacheMode,
+        };
       }
-    } else {
-      throw err;
-    }
-  }
-  const cacheMode: PdfCacheMode =
-    visibility === 'PUBLIC' && !hasUnpublishedOnlyLink ? 'public-revalidate' : 'no-store';
 
-  return {
-    doc,
-    realPath: verified.realPath,
-    sizeBytes: verified.sizeBytes,
-    cacheMode,
-  };
+      const [binaryRow] = await db
+        .select({ pdfData: documents.pdfData })
+        .from(documents)
+        .where(eq(documents.id, docId))
+        .limit(1);
+      const dbBuffer = normalizePdfBytea(binaryRow?.pdfData);
+      if (dbBuffer) {
+        verifyPdfBufferIntegrity(dbBuffer, doc.sizeBytes, doc.sha256Checksum);
+        await bestEffortCachePdfToDisk(doc.storageKey, dbBuffer);
+        return {
+          kind: 'db',
+          doc,
+          buffer: dbBuffer,
+          sizeBytes: dbBuffer.length,
+          cacheMode,
+        };
+      }
+
+      logger.warn('document_file_missing', { docId: doc.id, storageKey: doc.storageKey });
+      return null;
+    }
+    throw err;
+  }
 }
 
 export async function getDocumentStreamForUser(
   docId: number,
   account: HydratedUserAccount | null
 ): Promise<{
-  doc: typeof documents.$inferSelect;
+  doc: DocumentMetadataRecord;
   filePath: string;
   sizeBytes: number;
   cacheMode: PdfCacheMode;
-  createReadStream: () => fs.ReadStream;
+  createReadStream: () => Readable;
 } | null> {
   try {
     const located = await authorizeAndLocateDocument(docId, account);
     if (!located) return null;
+
+    if (located.kind === 'db') {
+      return {
+        doc: located.doc,
+        filePath: resolveConfinedPath(located.doc.storageKey),
+        sizeBytes: located.sizeBytes,
+        cacheMode: located.cacheMode,
+        createReadStream: () => Readable.from(located.buffer),
+      };
+    }
 
     // Verify full cryptographic SHA-256 integrity before streaming headers or bytes to the client
     const actualSha256 = await computeFileSha256Streaming(located.realPath);
@@ -1222,7 +1391,7 @@ export async function getDocumentBinaryForUser(
   docId: number,
   account: HydratedUserAccount | null
 ): Promise<{
-  doc: typeof documents.$inferSelect;
+  doc: DocumentMetadataRecord;
   buffer: Buffer;
   cacheMode: PdfCacheMode;
 } | null> {
@@ -1230,23 +1399,16 @@ export async function getDocumentBinaryForUser(
     const located = await authorizeAndLocateDocument(docId, account);
     if (!located) return null;
 
-    const buffer = await fs.promises.readFile(located.realPath);
-    if (buffer.length !== located.doc.sizeBytes) {
-      throw new DocumentStorageError(
-        500,
-        'DOCUMENT_INTEGRITY_ERROR',
-        'Stored PDF file size does not match verified database record.'
-      );
+    if (located.kind === 'db') {
+      return {
+        doc: located.doc,
+        buffer: located.buffer,
+        cacheMode: located.cacheMode,
+      };
     }
 
-    const actualSha256 = crypto.createHash('sha256').update(buffer).digest('hex');
-    if (actualSha256 !== located.doc.sha256Checksum) {
-      throw new DocumentStorageError(
-        500,
-        'DOCUMENT_CHECKSUM_MISMATCH',
-        'Stored PDF failed cryptographic checksum verification.'
-      );
-    }
+    const buffer = await fs.promises.readFile(located.realPath);
+    verifyPdfBufferIntegrity(buffer, located.doc.sizeBytes, located.doc.sha256Checksum);
 
     return { doc: located.doc, buffer, cacheMode: located.cacheMode };
   } catch (error) {
@@ -1327,7 +1489,7 @@ export async function listDocumentsForAdmin() {
     const [docRows, examRows, solRows] = await Promise.all([
       db
         .select({
-          doc: documents,
+          doc: documentMetadataColumns,
           uploaderName: profiles.fullName,
           uploaderEmail: profiles.email,
         })
@@ -1420,7 +1582,7 @@ export async function deleteDocumentForAdmin(
   try {
     const deletedDoc = await db.transaction(async (tx) => {
       const [doc] = await tx
-        .select()
+        .select(documentMetadataColumns)
         .from(documents)
         .where(eq(documents.id, docId))
         .for('update');

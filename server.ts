@@ -7,7 +7,10 @@ import {
   reconcileOrphanedDocumentFiles,
   verifyDocumentStorageWritable,
 } from './src/db/documents.ts';
-import { closeDatabasePool } from './src/db/index.ts';
+import {
+  closeDatabasePool,
+  isCrossReplicaPgListenSupported,
+} from './src/db/index.ts';
 import { expireStalePendingPayments } from './src/db/subscriptions.ts';
 import {
   type AppRuntimeConfig,
@@ -420,7 +423,11 @@ async function startServer() {
       instanceId: SCHEDULER_INSTANCE_ID,
     });
 
-    if (runtimeConfig.sqlConfigured && (runtimeConfig.isProduction || runtimeConfig.deploymentReplicas > 1)) {
+    if (
+      runtimeConfig.sqlConfigured &&
+      isCrossReplicaPgListenSupported() &&
+      (runtimeConfig.isProduction || runtimeConfig.deploymentReplicas > 1)
+    ) {
       void startStudyGoalCrossReplicaListener();
     }
 
