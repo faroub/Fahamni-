@@ -27,17 +27,61 @@ export function parseSqlHostAndPort(
   defaultPort = 5432
 ): { host: string; port: number } {
   const hostTrimmed = rawHost.trim();
+
+  // 1. If SQL_PORT is set (non-empty, numeric), use it and host as given.
   if (env.SQL_PORT) {
     const p = Number(env.SQL_PORT);
     if (Number.isInteger(p) && p > 0) return { host: hostTrimmed, port: p };
+    // Else fall through to default port if invalid.
   }
-  if (!hostTrimmed.startsWith('/') && hostTrimmed.includes(':')) {
+
+  // 2. Unix socket: starts with '/', no port parsing.
+  if (hostTrimmed.startsWith('/')) {
+    return { host: hostTrimmed, port: defaultPort };
+  }
+
+  // 3. Bracketed IPv6: host like [ipv6]:port
+  if (hostTrimmed.startsWith('[')) {
+    const rightBracketIdx = hostTrimmed.indexOf(']');
+    if (rightBracketIdx > -1) {
+      // Check for optional port after ']': host:port)
+      const afterBracket = hostTrimmed.slice(rightBracketIdx + 1);
+      if (afterBracket.startsWith(':')) {
+        const portStr = afterBracket.slice(1);
+        const p = Number(portStr);
+        if (Number.isInteger(p) && p > 0) {
+          return { host: hostTrimmed.slice(1, rightBracketIdx), port: p };
+        }
+      }
+      // No port after bracket
+      return { host: hostTrimmed.slice(1, rightBracketIdx), port: defaultPort };
+    }
+    // Invalid bracket part: treat as regular host? Maybe just return as is.
+    return { host: hostTrimmed, port: defaultPort };
+  }
+
+  // 4. Detect IPv6 address (multiple colons, e.g., ::1, 2001:db8::1)
+  // If the host contains more than one colon, treat as IPv6 without port.
+  const colonCount = hostTrimmed.split(':').length - 1;
+  if (colonCount > 1) {
+    return { host: hostTrimmed, port: defaultPort };
+  }
+
+  // 5. Single colon: possible host:port
+  if (hostTrimmed.includes(':')) {
     const parts = hostTrimmed.split(':');
-    const p = Number(parts[parts.length - 1]);
+    const portStr = parts[parts.length - 1];
+    const p = Number(portStr);
     if (Number.isInteger(p) && p > 0) {
-      return { host: parts.slice(0, -1).join(':'), port: p };
+      // Ensure the remaining part is not empty (valid host)
+      const host = parts.slice(0, -1).join(':');
+      if (host) {
+        return { host, port: p };
+      }
     }
   }
+
+  // 6. No colon: plain hostname, use default port
   return { host: hostTrimmed, port: defaultPort };
 }
 
@@ -94,7 +138,11 @@ export function parsePostgresConnectionUrl(
     return { error: `${sourceEnvVar} must use the postgres:// or postgresql:// scheme` };
   }
 
-  const host = decodeURIComponent(url.hostname || '').trim();
+  let host = decodeURIComponent(url.hostname || '').trim();
+  // Strip brackets if present for IPv6 addresses (they are only for URL notation)
+  if (host.startsWith('[') && host.endsWith(']')) {
+    host = host.slice(1, -1);
+  }
   const user = decodeURIComponent(url.username || '').trim();
   const password = decodeURIComponent(url.password || '');
   const database = decodeURIComponent(url.pathname.replace(/^\/+/, '')).trim();
