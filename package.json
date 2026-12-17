@@ -48,7 +48,7 @@
     "firebase": "^13.4.0",
     "firebase-admin": "^14.5.1",
     "katex": "^0.19.1",
-    "lucide-react": "^0.546.0",
+    "lucide-react": "^1.87.0",
     "motion": "^12.23.24",
     "pdfjs-dist": "^6.5.438",
     "pdfkit": "^0.21.0",
