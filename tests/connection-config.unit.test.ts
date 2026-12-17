@@ -246,7 +246,15 @@ async function main() {
 
   // 6. Discrete configuration parsing
   await runTest('6a. Discrete config uses default values with explicit DB name', () => {
-    const cleanup = overrideEnv({ SQL_DB_NAME: 'fahamni', NODE_ENV: undefined });
+    const cleanup = overrideEnv({
+      SQL_HOST: '127.0.0.1',
+      SQL_PORT: '5432',
+      SQL_USER: 'postgres',
+      SQL_PASSWORD: '',
+      SQL_DB_NAME: 'fahamni',
+      SQL_SSL: 'disable',
+      NODE_ENV: undefined,
+    });
     const res = resolvePgConnection();
     assert.equal(res.host, '127.0.0.1');
     assert.equal(res.port, 5432);
@@ -264,6 +272,7 @@ async function main() {
       SQL_USER: 'appuser',
       SQL_PASSWORD: 'apppass',
       SQL_DB_NAME: 'appdb',
+      SQL_SSL: 'disable',
     });
     const res = resolvePgConnection();
     assert.equal(res.host, 'db.example.com');
@@ -361,7 +370,14 @@ async function main() {
 
   // 12. buildPgPoolOrClientConfig returns correct config
   await runTest('12. buildPgPoolOrClientConfig wraps resolvePgConnection correctly', () => {
-    const cleanup = overrideEnv({ SQL_HOST: '127.0.0.1', SQL_PORT: '5432', SQL_USER: 'u', SQL_DB_NAME: 'd' });
+    const cleanup = overrideEnv({
+      SQL_HOST: '127.0.0.1',
+      SQL_PORT: '5432',
+      SQL_USER: 'u',
+      SQL_PASSWORD: '',
+      SQL_DB_NAME: 'd',
+      SQL_SSL: 'disable',
+    });
     const config = buildPgPoolOrClientConfig({ connectionTimeoutMillis: 5000 });
     assert.equal(config.host, '127.0.0.1');
     assert.equal(config.port, 5432);
