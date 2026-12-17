@@ -49,7 +49,7 @@
     "firebase-admin": "^14.5.1",
     "katex": "^0.19.1",
     "lucide-react": "^0.546.0",
-    "motion": "^12.23.24",
+    "motion": "^14.14.0",
     "pdfjs-dist": "^6.5.438",
     "pdfkit": "^0.21.0",
     "pg": "^8.23.1",
