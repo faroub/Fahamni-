@@ -158,6 +158,7 @@ export interface DocumentStorageAdapter {
 /* ------------------------------------------------------------------ */
 
 export const SAFE_STORAGE_KEY_RE = /^[a-f0-9-]{16,64}\.pdf$/i;
+export const SAFE_STAGING_KEY_RE = /^[a-f0-9-]{16,64}\.pdf\.tmp$/i;
 export const MAX_PDF_BYTES = 64 * 1024 * 1024; // 64 MB
 export const PDF_HEADER_RE = /^%PDF-[12]\.\d/;
 
@@ -174,7 +175,7 @@ function validateStorageKey(storageKey: string): void {
   }
 }
 
-function verifyPdfBufferIntegrity(
+export function verifyPdfBufferIntegrity(
   buffer: Buffer,
   expectedSizeBytes: number,
   expectedSha256: string,

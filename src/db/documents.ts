@@ -7,6 +7,21 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import { logger } from '../lib/logger.ts';
 import {
+  createDocumentStorageAdapter,
+  DocumentStorageAdapter,
+  DocumentStorageError,
+  type DocumentStorageMode,
+  type GetResult,
+  type ListResult,
+  type PutResult,
+  type StreamResult,
+  MAX_PDF_BYTES,
+  SAFE_STORAGE_KEY_RE,
+  SAFE_STAGING_KEY_RE,
+  PDF_HEADER_RE,
+  verifyPdfBufferIntegrity,
+} from '../services/documentStorage.ts';
+import {
   branches,
   departments,
   documents,
@@ -19,20 +34,9 @@ import {
 } from './schema.ts';
 import { HydratedUserAccount, recordAuditLog } from './users.ts';
 
-const DEFAULT_STORAGE_ROOT =
-  process.env.VERCEL === '1'
-    ? path.join('/tmp', 'fahamni-documents')
-    : path.resolve(process.cwd(), path.join('storage', 'documents'));
-
-const CONFIGURED_STORAGE_ROOT = process.env.DOCUMENT_STORAGE_ROOT
-  ? path.resolve(process.cwd(), process.env.DOCUMENT_STORAGE_ROOT)
-  : DEFAULT_STORAGE_ROOT;
-export const MAX_PDF_BYTES = 64 * 1024 * 1024; // 64 MB
 export const MAX_PDF_BASE64_CHARS = Math.ceil((MAX_PDF_BYTES * 4) / 3) + 128;
 
-const SAFE_STORAGE_KEY_RE = /^[a-f0-9-]{16,64}\.pdf$/i;
-const SAFE_STAGING_KEY_RE = /^[a-f0-9-]{16,64}\.pdf\.tmp$/i;
-const PDF_HEADER_RE = /^%PDF-[12]\.\d/;
+export { DocumentStorageError, MAX_PDF_BYTES } from '../services/documentStorage.ts';
 const PDF_OBJECT_RE = /\b\d+\s+\d+\s+obj\b/;
 const PDF_ENDOBJ_RE = /\bendobj\b/;
 const PDF_STRUCTURE_RE = /(\/(Catalog|Root|Pages|ObjStm)\b|\bxref\b)/;
@@ -44,16 +48,19 @@ export type PdfLinkTarget = 'ORIGINAL_EXAM' | 'OFFICIAL_SOLUTION' | 'AI_SOLUTION
 export type DocumentVisibility = 'PUBLIC' | 'AUTHENTICATED' | 'PRIVATE';
 export type PdfCacheMode = 'no-store' | 'public-revalidate';
 
-export class DocumentStorageError extends Error {
-  statusCode: number;
-  code: string;
+/**
+ * Module-level document storage adapter, initialized from DOCUMENT_STORAGE_MODE env var.
+ * All storage operations (put/get/stream/delete/list/exists) go through this adapter,
+ * which routes to the local filesystem adapter (single_replica_local / shared_posix)
+ * or the S3-compatible cloud adapter (s3) based on configuration.
+ */
+let documentStorageAdapter: DocumentStorageAdapter | null = null;
 
-  constructor(statusCode: number, code: string, message: string, options?: { cause?: unknown }) {
-    super(message, options);
-    this.name = 'DocumentStorageError';
-    this.statusCode = statusCode;
-    this.code = code;
+function getDocumentStorageAdapter(): DocumentStorageAdapter {
+  if (!documentStorageAdapter) {
+    documentStorageAdapter = createDocumentStorageAdapter();
   }
+  return documentStorageAdapter;
 }
 
 const inFlightStorageKeys = new Set<string>();
@@ -80,44 +87,12 @@ function normalizePdfBytea(raw: unknown): Buffer | null {
   return null;
 }
 
-function verifyPdfBufferIntegrity(
-  buffer: Buffer,
-  expectedSizeBytes: number,
-  expectedSha256: string
-): void {
-  if (buffer.length <= 0 || buffer.length > MAX_PDF_BYTES || buffer.length !== expectedSizeBytes) {
-    throw new DocumentStorageError(
-      500,
-      'DOCUMENT_INTEGRITY_ERROR',
-      'Stored PDF file size does not match verified database record.'
-    );
-  }
-  const headAscii = buffer.subarray(0, 12).toString('ascii');
-  if (!PDF_HEADER_RE.test(headAscii)) {
-    throw new DocumentStorageError(
-      500,
-      'DOCUMENT_INTEGRITY_ERROR',
-      'Stored file failed PDF signature verification.'
-    );
-  }
-  const actualSha256 = crypto.createHash('sha256').update(buffer).digest('hex');
-  if (actualSha256 !== expectedSha256) {
-    throw new DocumentStorageError(
-      500,
-      'DOCUMENT_CHECKSUM_MISMATCH',
-      'Stored PDF failed cryptographic checksum verification.'
-    );
-  }
-}
-
 async function bestEffortCachePdfToDisk(storageKey: string, buffer: Buffer): Promise<void> {
   try {
-    ensureStorageDir();
-    const targetPath = resolveConfinedPath(storageKey);
-    if (fs.existsSync(targetPath)) return;
-    const stagingPath = resolveConfinedStagingPath(`${storageKey}.tmp`);
-    await fs.promises.writeFile(stagingPath, buffer, { mode: 0o640, flag: 'wx' });
-    await fs.promises.rename(stagingPath, targetPath);
+    const adapter = getDocumentStorageAdapter();
+    const exists = await adapter.exists({ storageKey });
+    if (exists) return;
+    await adapter.put({ storageKey, buffer });
   } catch {
     // Non-fatal: serverless/concurrent read-through falls back to streaming directly from Neon bytea
   }
@@ -133,108 +108,33 @@ function trackInFlightUploadKeys(storageKey: string): () => void {
   };
 }
 
-function ensureStorageDir(rootPath: string = CONFIGURED_STORAGE_ROOT): string {
-  try {
-    if (!fs.existsSync(rootPath)) {
-      fs.mkdirSync(rootPath, { recursive: true, mode: 0o750 });
-    }
-    const realRoot = fs.realpathSync(rootPath);
-    const stat = fs.statSync(realRoot);
-    if (!stat.isDirectory()) {
-      throw new DocumentStorageError(
-        503,
-        'DOCUMENT_STORAGE_UNAVAILABLE',
-        'Configured document storage path is not a directory.'
-      );
-    }
-    return realRoot;
-  } catch (err) {
-    if (err instanceof DocumentStorageError) throw err;
-    throw new DocumentStorageError(
-      503,
-      'DOCUMENT_STORAGE_UNAVAILABLE',
-      'Document storage directory is unavailable.',
-      { cause: err }
-    );
-  }
-}
-
-function resolveExistingStorageDir(rootPath: string = CONFIGURED_STORAGE_ROOT): string {
-  try {
-    const realRoot = fs.realpathSync(rootPath);
-    const stat = fs.statSync(realRoot);
-    if (!stat.isDirectory()) {
-      throw new DocumentStorageError(
-        503,
-        'DOCUMENT_STORAGE_UNAVAILABLE',
-        'Document storage directory is not a valid directory.'
-      );
-    }
-    return realRoot;
-  } catch (err) {
-    if (err instanceof DocumentStorageError) throw err;
-    throw new DocumentStorageError(
-      503,
-      'DOCUMENT_STORAGE_UNAVAILABLE',
-      'Document storage directory is missing or unavailable.',
-      { cause: err }
-    );
-  }
-}
-
 export function getDocumentStorageRoot(): string {
-  return ensureStorageDir();
+  return getDocumentStorageAdapter().rootOrBucket;
 }
 
 /**
- * Verifies at server startup that the configured document storage directory exists,
- * resolves to a valid writable directory, and supports atomic file create/unlink operations.
- * Never leaks raw OS filesystem paths in thrown error messages.
+ * Verifies at server startup that the configured document storage is writable.
+ * Delegates to the DocumentStorageAdapter, which routes to local fs or S3.
+ * Never leaks raw OS paths or cloud credentials in error messages.
  */
 export async function verifyDocumentStorageWritable(
   options?: { storageRootOverride?: string; requirePreexistingDir?: boolean }
 ): Promise<{ rootPath: string }> {
-  const targetRoot = options?.storageRootOverride ?? CONFIGURED_STORAGE_ROOT;
-  const realRoot = options?.requirePreexistingDir
-    ? resolveExistingStorageDir(targetRoot)
-    : ensureStorageDir(targetRoot);
-
-  let stat: fs.Stats;
-  try {
-    stat = await fs.promises.stat(realRoot);
-  } catch (err) {
-    throw new DocumentStorageError(
-      503,
-      'DOCUMENT_STORAGE_UNAVAILABLE',
-      'Configured document storage directory is not accessible.',
-      { cause: err }
-    );
-  }
-  if (!stat.isDirectory()) {
-    throw new DocumentStorageError(
-      503,
-      'DOCUMENT_STORAGE_UNAVAILABLE',
-      'Configured document storage path is not a directory.'
-    );
-  }
-  const probePath = path.join(realRoot, `.startup-probe-${crypto.randomUUID()}.tmp`);
-  try {
-    const fh = await fs.promises.open(probePath, 'wx', 0o600);
-    await fh.close();
-  } catch (err) {
-    throw new DocumentStorageError(
-      503,
-      'STORAGE_ROOT_NOT_WRITABLE',
-      'Configured document storage directory is not writable.',
-      { cause: err }
-    );
-  } finally {
-    await safeUnlinkFile(probePath);
-  }
-  return { rootPath: realRoot };
+  const adapter = createDocumentStorageAdapter(undefined, {
+    localRoot: options?.storageRootOverride,
+  });
+  const health = await adapter.verifyWritable({
+    requirePreexistingDir: options?.requirePreexistingDir,
+  });
+  return { rootPath: health.rootOrBucket };
 }
 
 export function resolveConfinedPath(storageKey: string): string {
+  validateStorageKeyLocal(storageKey);
+  return storageKey;
+}
+
+function validateStorageKeyLocal(storageKey: string): void {
   if (
     typeof storageKey !== 'string' ||
     storageKey.includes('\0') ||
@@ -245,16 +145,6 @@ export function resolveConfinedPath(storageKey: string): string {
   ) {
     throw new DocumentStorageError(400, 'INVALID_STORAGE_KEY', 'Invalid document storage key.');
   }
-  const realRoot = ensureStorageDir();
-  const resolved = path.resolve(realRoot, storageKey);
-  if (path.dirname(resolved) !== realRoot || !resolved.startsWith(realRoot + path.sep)) {
-    throw new DocumentStorageError(
-      400,
-      'PATH_CONFINEMENT_VIOLATION',
-      'Document path escapes confined storage directory.'
-    );
-  }
-  return resolved;
 }
 
 function resolveConfinedStagingPath(stagingKey: string): string {
@@ -268,30 +158,23 @@ function resolveConfinedStagingPath(stagingKey: string): string {
   ) {
     throw new DocumentStorageError(400, 'INVALID_STAGING_KEY', 'Invalid document staging key.');
   }
-  const realRoot = ensureStorageDir();
-  const resolved = path.resolve(realRoot, stagingKey);
-  if (path.dirname(resolved) !== realRoot || !resolved.startsWith(realRoot + path.sep)) {
-    throw new DocumentStorageError(
-      400,
-      'PATH_CONFINEMENT_VIOLATION',
-      'Document staging path escapes confined storage directory.'
-    );
-  }
-  return resolved;
+  return stagingKey;
 }
 
 async function assertConfinedExistingFile(
-  filePath: string,
-  expectedSizeBytes?: number,
-  rootPathOverride?: string
-): Promise<{ realPath: string; sizeBytes: number }> {
-  const realRoot = resolveExistingStorageDir(rootPathOverride);
-  let lstat: fs.Stats;
+  storageKey: string,
+  expectedSizeBytes?: number
+): Promise<{ sizeBytes: number }> {
+  const adapter = getDocumentStorageAdapter();
   try {
-    lstat = await fs.promises.lstat(filePath);
+    const result = await adapter.get({
+      storageKey,
+      expectedSizeBytes,
+    });
+    return { sizeBytes: result.sizeBytes };
   } catch (err) {
-    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
-      throw new DocumentStorageError(404, 'DOCUMENT_FILE_MISSING', 'Document file not found.');
+    if (err instanceof DocumentStorageError && err.code === 'DOCUMENT_FILE_MISSING') {
+      throw err;
     }
     throw new DocumentStorageError(
       503,
@@ -299,77 +182,6 @@ async function assertConfinedExistingFile(
       'Unable to access stored document file.',
       { cause: err }
     );
-  }
-
-  if (lstat.isSymbolicLink() || !lstat.isFile()) {
-    throw new DocumentStorageError(
-      500,
-      'DOCUMENT_INTEGRITY_ERROR',
-      'Stored document is not a regular confined file.'
-    );
-  }
-
-  const realPath = await fs.promises.realpath(filePath);
-  if (path.dirname(realPath) !== realRoot || !realPath.startsWith(realRoot + path.sep)) {
-    throw new DocumentStorageError(
-      500,
-      'PATH_CONFINEMENT_VIOLATION',
-      'Stored document resolves outside the confined storage directory.'
-    );
-  }
-
-  if (lstat.size <= 0 || lstat.size > MAX_PDF_BYTES) {
-    throw new DocumentStorageError(
-      500,
-      'DOCUMENT_INTEGRITY_ERROR',
-      'Stored PDF file failed size integrity bounds.'
-    );
-  }
-
-  if (expectedSizeBytes !== undefined && lstat.size !== expectedSizeBytes) {
-    throw new DocumentStorageError(
-      500,
-      'DOCUMENT_INTEGRITY_ERROR',
-      'Stored PDF file size does not match verified database record.'
-    );
-  }
-
-  const fh = await fs.promises.open(realPath, 'r');
-  try {
-    const headerBuf = Buffer.alloc(10);
-    const { bytesRead } = await fh.read(headerBuf, 0, 10, 0);
-    const headAscii = headerBuf.subarray(0, bytesRead).toString('ascii');
-    if (bytesRead < 8 || !PDF_HEADER_RE.test(headAscii)) {
-      throw new DocumentStorageError(
-        500,
-        'DOCUMENT_INTEGRITY_ERROR',
-        'Stored file failed PDF signature verification.'
-      );
-    }
-  } finally {
-    await fh.close();
-  }
-
-  return { realPath, sizeBytes: lstat.size };
-}
-
-async function computeFileSha256Streaming(realPath: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const hash = crypto.createHash('sha256');
-    const stream = fs.createReadStream(realPath, { highWaterMark: 64 * 1024 });
-    stream.on('data', (chunk) => hash.update(chunk));
-    stream.on('error', reject);
-    stream.on('end', () => resolve(hash.digest('hex')));
-  });
-}
-
-async function safeUnlinkFile(filePath: string): Promise<void> {
-  try {
-    await fs.promises.unlink(filePath);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
-      logger.error('document_storage_error', { operation: 'remove_file', error: err });
-    }
   }
 }
 
@@ -655,19 +467,21 @@ export async function saveValidatedPdfDocument(
   const idempotencyKey = normalizeDocIdempotencyKey(params.idempotencyKey);
   const storageKey = `${crypto.randomUUID()}.pdf`;
 
-  ensureStorageDir();
-  const stagingPath = resolveConfinedStagingPath(`${storageKey}.tmp`);
-  const finalPath = resolveConfinedPath(storageKey);
+  const adapter = getDocumentStorageAdapter();
   const releaseInFlightKeys = trackInFlightUploadKeys(storageKey);
 
-  let promoted = false;
   try {
     if (internalOptions?.beforeStageWriteHook) {
       await internalOptions.beforeStageWriteHook();
     }
 
-    // Stage and fsync validated file BEFORE opening the DB transaction
-    await writeAndVerifyStagingFile(stagingPath, buffer);
+    // Write validated file to storage BEFORE opening the DB transaction to keep lock duration minimal
+    await adapter.put({
+      storageKey,
+      buffer,
+      contentType: 'application/pdf',
+      expectedSha256: sha256Checksum,
+    });
 
     const doc = await db.transaction(async (tx) => {
       if (idempotencyKey) {
@@ -682,9 +496,8 @@ export async function saveValidatedPdfDocument(
           )
           .limit(1);
         if (existing) {
-          const existingPath = resolveConfinedPath(existing.storageKey);
           try {
-            await assertConfinedExistingFile(existingPath, existing.sizeBytes);
+            await assertConfinedExistingFile(existing.storageKey, existing.sizeBytes);
           } catch (err) {
             if (err instanceof DocumentStorageError && err.code === 'DOCUMENT_FILE_MISSING') {
               const [binRow] = await tx
@@ -694,7 +507,7 @@ export async function saveValidatedPdfDocument(
                 .limit(1);
               const dbBuf = normalizePdfBytea(binRow?.pdfData);
               if (!dbBuf) throw err;
-              verifyPdfBufferIntegrity(dbBuf, existing.sizeBytes, existing.sha256Checksum);
+              verifyPdfBufferIntegrity(dbBuf, existing.sizeBytes, existing.sha256Checksum, existing.storageKey);
             } else {
               throw err;
             }
@@ -718,9 +531,6 @@ export async function saveValidatedPdfDocument(
           pdfData: buffer,
         })
         .returning(documentMetadataColumns);
-
-      await promoteAndVerifyStagedFile(stagingPath, finalPath, buffer.length);
-      promoted = true;
 
       if (params.recordAudit) {
         await recordAuditLog(
@@ -747,16 +557,10 @@ export async function saveValidatedPdfDocument(
       return inserted;
     });
 
-    if (!promoted) {
-      await safeUnlinkFile(stagingPath);
-    }
-
     return doc;
   } catch (error) {
-    await safeUnlinkFile(stagingPath);
-    if (promoted) {
-      await safeUnlinkFile(finalPath);
-    }
+    // Clean up the stored object if the transaction failed or rolled back
+    await adapter.delete({ storageKey }).catch(() => {});
     if (error instanceof DocumentStorageError) {
       throw error;
     }
@@ -796,19 +600,21 @@ export async function uploadAndLinkExamPdf(
   const idempotencyKey = normalizeDocIdempotencyKey(params.idempotencyKey);
   const storageKey = `${crypto.randomUUID()}.pdf`;
 
-  ensureStorageDir();
-  const stagingPath = resolveConfinedStagingPath(`${storageKey}.tmp`);
-  const finalPath = resolveConfinedPath(storageKey);
+  const adapter = getDocumentStorageAdapter();
   const releaseInFlightKeys = trackInFlightUploadKeys(storageKey);
 
-  let promoted = false;
   try {
     if (internalOptions?.beforeStageWriteHook) {
       await internalOptions.beforeStageWriteHook();
     }
 
-    // Stage and fsync validated file before DB transaction to keep lock duration minimal
-    await writeAndVerifyStagingFile(stagingPath, buffer);
+    // Write validated file to storage before DB transaction to keep lock duration minimal
+    await adapter.put({
+      storageKey,
+      buffer,
+      contentType: 'application/pdf',
+      expectedSha256: sha256Checksum,
+    });
 
     const result = await db.transaction(async (tx) => {
       // Lock the target exam row to serialize concurrent PDF uploads/links to the same exam
@@ -836,9 +642,8 @@ export async function uploadAndLinkExamPdf(
           .limit(1);
 
         if (existingDoc) {
-          const existingPath = resolveConfinedPath(existingDoc.storageKey);
           try {
-            await assertConfinedExistingFile(existingPath, existingDoc.sizeBytes);
+            await assertConfinedExistingFile(existingDoc.storageKey, existingDoc.sizeBytes);
           } catch (err) {
             if (err instanceof DocumentStorageError && err.code === 'DOCUMENT_FILE_MISSING') {
               const [binRow] = await tx
@@ -848,7 +653,7 @@ export async function uploadAndLinkExamPdf(
                 .limit(1);
               const dbBuf = normalizePdfBytea(binRow?.pdfData);
               if (!dbBuf) throw err;
-              verifyPdfBufferIntegrity(dbBuf, existingDoc.sizeBytes, existingDoc.sha256Checksum);
+              verifyPdfBufferIntegrity(dbBuf, existingDoc.sizeBytes, existingDoc.sha256Checksum, existingDoc.storageKey);
             } else {
               throw err;
             }
@@ -943,10 +748,6 @@ export async function uploadAndLinkExamPdf(
         await internalOptions.beforeFilePromoteHook();
       }
 
-      // Atomic POSIX rename promotes the staged PDF right before DB commit, then verifies file
-      await promoteAndVerifyStagedFile(stagingPath, finalPath, buffer.length);
-      promoted = true;
-
       if (internalOptions?.beforeCommitHook) {
         await internalOptions.beforeCommitHook();
       }
@@ -963,17 +764,10 @@ export async function uploadAndLinkExamPdf(
       };
     });
 
-    if (result.idempotentReplay) {
-      await safeUnlinkFile(stagingPath);
-    }
-
     return result;
   } catch (error) {
-    // Always remove staged or promoted file if transaction failed or rolled back
-    await safeUnlinkFile(stagingPath);
-    if (promoted) {
-      await safeUnlinkFile(finalPath);
-    }
+    // Always remove the stored object if the transaction failed or rolled back
+    await adapter.delete({ storageKey }).catch(() => {});
     if (error instanceof DocumentStorageError) {
       throw error;
     }
@@ -1021,9 +815,8 @@ export async function linkPdfToExam(
       }
 
       // Ensure backing physical file or Neon PostgreSQL binary payload actually exists and passes integrity before linking
-      const docPath = resolveConfinedPath(docRow.storageKey);
       try {
-        await assertConfinedExistingFile(docPath, docRow.sizeBytes);
+        await assertConfinedExistingFile(docRow.storageKey, docRow.sizeBytes);
       } catch (err) {
         if (err instanceof DocumentStorageError && err.code === 'DOCUMENT_FILE_MISSING') {
           const [binaryRow] = await tx
@@ -1035,7 +828,7 @@ export async function linkPdfToExam(
           if (!dbBuf) {
             throw err;
           }
-          verifyPdfBufferIntegrity(dbBuf, docRow.sizeBytes, docRow.sha256Checksum);
+          verifyPdfBufferIntegrity(dbBuf, docRow.sizeBytes, docRow.sha256Checksum, docRow.storageKey);
         } else {
           throw err;
         }
@@ -1114,17 +907,17 @@ export async function linkPdfToExam(
   }
 }
 
-export function restoreDocumentFromExamDocArchive(storageKey: string, originalFilename: string): boolean {
+export async function restoreDocumentFromExamDocArchive(storageKey: string, originalFilename: string): Promise<boolean> {
   if (!originalFilename || !originalFilename.endsWith('.pdf')) return false;
 
-  let targetPath: string;
   try {
-    targetPath = resolveConfinedPath(storageKey);
+    validateStorageKeyLocal(storageKey);
   } catch {
     return false;
   }
 
-  if (fs.existsSync(targetPath)) return true;
+  const adapter = getDocumentStorageAdapter();
+  if (await adapter.exists({ storageKey })) return true;
 
   const examDocDir = path.resolve(process.cwd(), 'exam_doc');
   if (!fs.existsSync(examDocDir)) return false;
@@ -1150,8 +943,7 @@ export function restoreDocumentFromExamDocArchive(storageKey: string, originalFi
     try {
       const buf = fs.readFileSync(foundPath);
       if (buf.length > 500) {
-        fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-        fs.writeFileSync(targetPath, buf);
+        await adapter.put({ storageKey, buffer: buf, contentType: 'application/pdf' });
         logger.info('self_healing_storage_restored', { storageKey, originalFilename, foundPath });
         return true;
       }
@@ -1163,9 +955,9 @@ export function restoreDocumentFromExamDocArchive(storageKey: string, originalFi
 
 type LocatedDocumentSource =
   | {
-      kind: 'disk';
+      kind: 'storage';
       doc: DocumentMetadataRecord;
-      realPath: string;
+      storageKey: string;
       sizeBytes: number;
       cacheMode: PdfCacheMode;
     }
@@ -1282,27 +1074,25 @@ async function authorizeAndLocateDocument(
   const cacheMode: PdfCacheMode =
     visibility === 'PUBLIC' && !hasUnpublishedOnlyLink ? 'public-revalidate' : 'no-store';
 
-  const filePath = resolveConfinedPath(doc.storageKey);
-  let verified: { realPath: string; sizeBytes: number };
+  const adapter = getDocumentStorageAdapter();
   try {
-    verified = await assertConfinedExistingFile(filePath, doc.sizeBytes);
+    await assertConfinedExistingFile(doc.storageKey, doc.sizeBytes);
     return {
-      kind: 'disk',
+      kind: 'storage',
       doc,
-      realPath: verified.realPath,
-      sizeBytes: verified.sizeBytes,
+      storageKey: doc.storageKey,
+      sizeBytes: doc.sizeBytes,
       cacheMode,
     };
   } catch (err) {
     if (err instanceof DocumentStorageError && err.code === 'DOCUMENT_FILE_MISSING') {
-      const restored = restoreDocumentFromExamDocArchive(doc.storageKey, doc.originalFilename);
+      const restored = await restoreDocumentFromExamDocArchive(doc.storageKey, doc.originalFilename);
       if (restored) {
-        verified = await assertConfinedExistingFile(filePath);
         return {
-          kind: 'disk',
+          kind: 'storage',
           doc,
-          realPath: verified.realPath,
-          sizeBytes: verified.sizeBytes,
+          storageKey: doc.storageKey,
+          sizeBytes: doc.sizeBytes,
           cacheMode,
         };
       }
@@ -1314,7 +1104,7 @@ async function authorizeAndLocateDocument(
         .limit(1);
       const dbBuffer = normalizePdfBytea(binaryRow?.pdfData);
       if (dbBuffer) {
-        verifyPdfBufferIntegrity(dbBuffer, doc.sizeBytes, doc.sha256Checksum);
+        verifyPdfBufferIntegrity(dbBuffer, doc.sizeBytes, doc.sha256Checksum, doc.storageKey);
         await bestEffortCachePdfToDisk(doc.storageKey, dbBuffer);
         return {
           kind: 'db',
@@ -1337,7 +1127,7 @@ export async function getDocumentStreamForUser(
   account: HydratedUserAccount | null
 ): Promise<{
   doc: DocumentMetadataRecord;
-  filePath: string;
+  storageKey: string;
   sizeBytes: number;
   cacheMode: PdfCacheMode;
   createReadStream: () => Readable;
@@ -1349,29 +1139,28 @@ export async function getDocumentStreamForUser(
     if (located.kind === 'db') {
       return {
         doc: located.doc,
-        filePath: resolveConfinedPath(located.doc.storageKey),
+        storageKey: located.doc.storageKey,
         sizeBytes: located.sizeBytes,
         cacheMode: located.cacheMode,
         createReadStream: () => Readable.from(located.buffer),
       };
     }
 
-    // Verify full cryptographic SHA-256 integrity before streaming headers or bytes to the client
-    const actualSha256 = await computeFileSha256Streaming(located.realPath);
-    if (actualSha256 !== located.doc.sha256Checksum) {
-      throw new DocumentStorageError(
-        500,
-        'DOCUMENT_CHECKSUM_MISMATCH',
-        'Stored PDF failed cryptographic checksum verification.'
-      );
-    }
+    // Use the storage adapter to stream the document. The adapter verifies SHA-256
+    // integrity before any bytes are sent to the client.
+    const adapter = getDocumentStorageAdapter();
+    const streamResult = await adapter.getStream({
+      storageKey: located.storageKey,
+      expectedSha256: located.doc.sha256Checksum,
+      expectedSizeBytes: located.sizeBytes,
+    });
 
     return {
       doc: located.doc,
-      filePath: located.realPath,
-      sizeBytes: located.sizeBytes,
+      storageKey: located.storageKey,
+      sizeBytes: streamResult.sizeBytes,
       cacheMode: located.cacheMode,
-      createReadStream: () => fs.createReadStream(located.realPath, { highWaterMark: 64 * 1024 }),
+      createReadStream: streamResult.createReadStream,
     };
   } catch (error) {
     if (error instanceof DocumentStorageError) {
@@ -1407,10 +1196,14 @@ export async function getDocumentBinaryForUser(
       };
     }
 
-    const buffer = await fs.promises.readFile(located.realPath);
-    verifyPdfBufferIntegrity(buffer, located.doc.sizeBytes, located.doc.sha256Checksum);
+    const adapter = getDocumentStorageAdapter();
+    const getResult = await adapter.get({
+      storageKey: located.storageKey,
+      expectedSha256: located.doc.sha256Checksum,
+      expectedSizeBytes: located.sizeBytes,
+    });
 
-    return { doc: located.doc, buffer, cacheMode: located.cacheMode };
+    return { doc: located.doc, buffer: getResult.buffer, cacheMode: located.cacheMode };
   } catch (error) {
     if (error instanceof DocumentStorageError) {
       throw error;
@@ -1632,9 +1425,9 @@ export async function deleteDocumentForAdmin(
 
     if (!deletedDoc) return false;
 
-    // Physical file deletion runs strictly AFTER DB commit; orphan reconciler catches crashes here
-    const targetPath = resolveConfinedPath(deletedDoc.storageKey);
-    await safeUnlinkFile(targetPath);
+    // Physical object deletion runs strictly AFTER DB commit; orphan reconciler catches crashes here
+    const adapter = getDocumentStorageAdapter();
+    await adapter.delete({ storageKey: deletedDoc.storageKey }).catch(() => {});
 
     return true;
   } catch (error) {
@@ -1644,8 +1437,9 @@ export async function deleteDocumentForAdmin(
 }
 
 /**
- * Crash-recovery reconciliation between filesystem storage (`storage/documents`)
- * and PostgreSQL `documents`. Removes symlinks immediately without following targets,
+ * Crash-recovery reconciliation between storage and PostgreSQL `documents`.
+ * Uses the DocumentStorageAdapter to list and delete objects.
+ * Removes symlinks immediately without following targets,
  * removes stale `.tmp` staging files and orphaned `.pdf` files whose DB metadata row
  * was rolled back or deleted, cleans unexpected stray files past the grace period,
  * and reports any DB rows whose backing disk file is missing.
@@ -1669,7 +1463,7 @@ export async function reconcileOrphanedDocumentFiles(options?: {
       ? options.signal.reason
       : new Error('Document orphan reconciliation aborted.');
   }
-  const realRoot = resolveExistingStorageDir(options?.storageRootOverride);
+  const adapter = getDocumentStorageAdapter();
   const gracePeriodMs = Math.max(0, options?.gracePeriodMs ?? 5 * 60 * 1000);
   const cutoffMs = Date.now() - gracePeriodMs;
 
@@ -1681,23 +1475,13 @@ export async function reconcileOrphanedDocumentFiles(options?: {
       );
   const knownKeys = new Set(knownKeyList);
 
-  let entries: string[];
-  try {
-    entries = await fs.promises.readdir(realRoot);
-  } catch (err) {
-    throw new DocumentStorageError(
-      503,
-      'DOCUMENT_STORAGE_UNAVAILABLE',
-      'Unable to list document storage directory during reconciliation.',
-      { cause: err }
-    );
-  }
+  const listResult = await adapter.list({});
   const diskPdfKeys = new Set<string>();
   const removedTempFiles: string[] = [];
   const removedOrphanPdfFiles: string[] = [];
   const removedSymlinks: string[] = [];
 
-  for (const name of entries) {
+  for (const entry of listResult.entries) {
     if (options?.signal?.aborted) {
       throw options.signal.reason instanceof Error
         ? options.signal.reason
@@ -1706,30 +1490,8 @@ export async function reconcileOrphanedDocumentFiles(options?: {
     if (options?.beforeEntryStep) {
       await options.beforeEntryStep();
     }
+    const name = entry.storageKey;
     if (!name || name === '.' || name === '..' || name.includes('/') || name.includes('\\')) {
-      continue;
-    }
-
-    const fullPath = path.resolve(realRoot, name);
-    if (path.dirname(fullPath) !== realRoot || !fullPath.startsWith(realRoot + path.sep)) {
-      continue;
-    }
-
-    let lstat: fs.Stats;
-    try {
-      lstat = await fs.promises.lstat(fullPath);
-    } catch {
-      continue;
-    }
-
-    // Never follow symlinks inside storage root — remove the symlink entry itself immediately
-    if (lstat.isSymbolicLink()) {
-      await safeUnlinkFile(fullPath);
-      removedSymlinks.push(name);
-      continue;
-    }
-
-    if (!lstat.isFile()) {
       continue;
     }
 
@@ -1743,11 +1505,11 @@ export async function reconcileOrphanedDocumentFiles(options?: {
 
     const isTmp = SAFE_STAGING_KEY_RE.test(name);
     const isPdf = SAFE_STORAGE_KEY_RE.test(name);
-    const pastGracePeriod = gracePeriodMs === 0 || lstat.mtimeMs <= cutoffMs;
+    const pastGracePeriod = gracePeriodMs === 0 || entry.lastModified.getTime() <= cutoffMs;
 
     if (isTmp) {
       if (pastGracePeriod) {
-        await safeUnlinkFile(fullPath);
+        await adapter.delete({ storageKey: name });
         removedTempFiles.push(name);
       }
       continue;
@@ -1756,7 +1518,7 @@ export async function reconcileOrphanedDocumentFiles(options?: {
     if (!isPdf) {
       // Remove unexpected non-PDF stray files inside confined storage once past grace period
       if (pastGracePeriod) {
-        await safeUnlinkFile(fullPath);
+        await adapter.delete({ storageKey: name });
         removedOrphanPdfFiles.push(name);
       }
       continue;
@@ -1764,8 +1526,6 @@ export async function reconcileOrphanedDocumentFiles(options?: {
 
     if (!knownKeys.has(name) && pastGracePeriod) {
       // Fail closed: re-verify against PostgreSQL right before unlink to protect concurrent uploads
-      // committed after the initial snapshot (including across replicas on a shared POSIX volume).
-      // Any DB error aborts before unlinking the candidate file.
       const existsInDb = options?.verifyKeyInDb
         ? await options.verifyKeyInDb(name)
         : Boolean(
@@ -1782,16 +1542,16 @@ export async function reconcileOrphanedDocumentFiles(options?: {
         diskPdfKeys.add(name);
         continue;
       }
-      await safeUnlinkFile(fullPath);
+      await adapter.delete({ storageKey: name });
       removedOrphanPdfFiles.push(name);
       continue;
     }
 
     if (knownKeys.has(name)) {
-      if (lstat.size === 0) {
+      if (entry.sizeBytes === 0) {
         // Zero-byte corrupted file cannot be served; mark as missing and clean up
         if (pastGracePeriod) {
-          await safeUnlinkFile(fullPath);
+          await adapter.delete({ storageKey: name });
           removedOrphanPdfFiles.push(name);
         }
       } else {
