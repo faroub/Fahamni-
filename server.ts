@@ -217,7 +217,15 @@ export async function createApp(options: CreateAppOptions = {}): Promise<{
   });
 
   if (options.mountFrontend === false) {
-    app.all('/api/*', (_req, res) => {
+    app.all('/api', (_req, res) => {
+      const correlationId = getCorrelationId();
+      return res.status(404).json({
+        error: 'API endpoint not found.',
+        code: 'API_ROUTE_NOT_FOUND',
+        ...(correlationId ? { correlationId } : {}),
+      });
+    });
+    app.all(/^\/api\//, (_req, res) => {
       const correlationId = getCorrelationId();
       return res.status(404).json({
         error: 'API endpoint not found.',
@@ -227,7 +235,15 @@ export async function createApp(options: CreateAppOptions = {}): Promise<{
     });
   } else if (!runtimeConfig.isProduction && process.env.SERVE_STATIC_DIST !== 'true') {
     // Ensure unmatched /api/* endpoints return structured JSON 404 even in dev mode
-    app.all('/api/*', (_req, res) => {
+    app.all('/api', (_req, res) => {
+      const correlationId = getCorrelationId();
+      return res.status(404).json({
+        error: 'API endpoint not found.',
+        code: 'API_ROUTE_NOT_FOUND',
+        ...(correlationId ? { correlationId } : {}),
+      });
+    });
+    app.all(/^\/api\//, (_req, res) => {
       const correlationId = getCorrelationId();
       return res.status(404).json({
         error: 'API endpoint not found.',

@@ -1543,6 +1543,21 @@ async function main() {
         'Structured 404 must include correlationId'
       );
 
+      // Exact `/api` path (no trailing segment) must also return structured JSON 404,
+      // never fall through to the SPA index.html fallback.
+      const exactApi = await httpJson<{ error: string; code: string; correlationId?: string }>(
+        server!.baseUrl,
+        '/api',
+        { headers: studentHeaders }
+      );
+      assert.equal(exactApi.status, 404);
+      assert.equal(exactApi.data.code, 'API_ROUTE_NOT_FOUND');
+      assert.ok(
+        typeof exactApi.data.correlationId === 'string' &&
+          exactApi.data.correlationId.length > 0,
+        'Exact /api structured 404 must include correlationId'
+      );
+
       return 'Verified extracted apiSchemas contracts and modular route 404 handling';
     });
 

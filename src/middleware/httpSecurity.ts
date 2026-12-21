@@ -277,8 +277,18 @@ export function registerUnmatchedApiAndProductionStaticRoutes(
   app: Express,
   distPath: string
 ): void {
-  // Never serve SPA index.html for unknown /api/* endpoints
-  app.all('/api/*', (_req: Request, res: Response) => {
+  // Never serve SPA index.html for unknown /api/* endpoints.
+  // Handle both the exact `/api` path and `/api/<anything>` so that no API
+  // path ever falls through to the SPA index.html fallback.
+  app.all('/api', (_req: Request, res: Response) => {
+    const correlationId = getCorrelationId();
+    return res.status(404).json({
+      error: 'API endpoint not found.',
+      code: 'API_ROUTE_NOT_FOUND',
+      ...(correlationId ? { correlationId } : {}),
+    });
+  });
+  app.all(/^\/api\//, (_req: Request, res: Response) => {
     const correlationId = getCorrelationId();
     return res.status(404).json({
       error: 'API endpoint not found.',
@@ -303,7 +313,7 @@ export function registerUnmatchedApiAndProductionStaticRoutes(
     })
   );
 
-  app.get('*', (req: Request, res: Response) => {
+  app.get(/.*/, (req: Request, res: Response) => {
     const correlationId = getCorrelationId();
     if (isFileAssetRequestPath(req.path)) {
       return res.status(404).json({

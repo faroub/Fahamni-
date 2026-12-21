@@ -866,7 +866,10 @@ export function verifyAndParsePaymentWebhook(input: {
         verifiedStatus,
         referenceCode: d.data.metadata.referenceCode,
         providerCheckoutId: d.data.id,
-        providerTransactionId: d.data.id,
+        // Chargily Pay V2 webhooks provide the checkout session id (data.id) but no
+        // separate provider-level transaction id. Keep providerTransactionId null so
+        // it is never conflated with the checkout id; settlement synthesizes one.
+        providerTransactionId: null,
         amountDzd: d.data.amount,
         currency: d.data.currency.toUpperCase(),
         customerUid: d.data.metadata.customerUid,

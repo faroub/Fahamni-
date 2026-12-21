@@ -37,6 +37,8 @@ const ALL_SUITES: SuiteEntry[] = [
   { suite: 'unit', file: 'tests/storage-failure-matrix.test.ts' },
   { suite: 'unit', file: 'tests/serverless-security.test.ts' }, // NEW
   { suite: 'unit', file: 'tests/connection-config.unit.test.ts' }, // NEW
+  { suite: 'unit', file: 'tests/firebase-config.unit.test.ts' }, // NEW
+  { suite: 'unit', file: 'tests/document-storage-abstraction.test.ts' }, // NEW
   { suite: 'api', file: 'tests/api-routes-integration.test.ts' },
   { suite: 'e2e', file: 'tests/e2e-critical-workflows.test.ts' },
   { suite: 'frontend', file: 'tests/frontend-audit-verification.test.ts' },

@@ -191,6 +191,18 @@ async function main() {
         }
       }
 
+      // Regression: Chargily checkout id must populate providerCheckoutId only,
+      // never providerTransactionId (no separate transaction id exists in V2 webhooks).
+      const paidRes2 = verifyAndParsePaymentWebhook({
+        rawBody: Buffer.from(paidPayload),
+        headers: { signature: computeChargilyWebhookSignature(paidPayload, chargilySecret) },
+      });
+      assert.equal(paidRes2.ok, true);
+      if (paidRes2.ok) {
+        assert.ok(paidRes2.event.providerCheckoutId!.startsWith('chk_'), 'providerCheckoutId must be the Chargily checkout id');
+        assert.equal(paidRes2.event.providerTransactionId, null, 'providerTransactionId must be null for Chargily Pay V2 webhooks');
+      }
+
       return 'checkout.paid, failed, canceled, expired & currency casing normalized to DZD';
     });
 

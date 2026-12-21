@@ -1,0 +1,3 @@
+- [Phase 2 abstraction complete](memory/phase2-abstraction-complete.md) — Document storage abstraction layer (local + S3) is complete, all tests pass.
+- [Phase 3 migration script created](memory/phase3-migration-script-created.md) — `scripts/migrate-documents-to-cloud.ts` created for migrating existing documents to cloud storage.
+- [Pending tasks](memory/pending-tasks.md) — Remaining Prompt 5 tasks: Phase 3 testing, Phase 4 decommission, route integration.

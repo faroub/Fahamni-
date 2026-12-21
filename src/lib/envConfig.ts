@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import firebaseConfig from '../../firebase-applet-config.json';
+import { FIREBASE_PROJECT_ID } from '../lib/firebase-admin.ts';
 import {
   isPlaceholderOrEmptyDbValue,
   parsePostgresConnectionUrl,
@@ -8,7 +8,7 @@ import {
 } from '../db/connectionConfig.ts';
 import { validatePaymentGatewayConfig } from '../services/paymentGateway.ts';
 
-export type DocumentStorageMode = 'single_replica_local' | 'shared_posix';
+export type DocumentStorageMode = 'single_replica_local' | 'shared_posix' | 's3';
 
 export class StartupConfigError extends Error {
   missingOrInvalid: string[];
@@ -40,6 +40,10 @@ export interface AppRuntimeConfig {
   sqlSslMode: 'disable' | 'require';
   documentStorageMode: DocumentStorageMode;
   documentStorageRoot: string;
+  s3Bucket: string | null;
+  s3Region: string;
+  s3Endpoint: string | null;
+  s3ForcePathStyle: boolean;
   deploymentReplicas: number;
   paymentProviderMode: 'live' | 'test' | 'unconfigured';
 }
@@ -268,12 +272,25 @@ export function validateStartupEnvironment(
     errors.push('GEMINI_API_KEY must be set to a valid server API key in production');
   }
 
-  // Firebase project validation
-  const firebaseProjectId =
-    (env.FIREBASE_PROJECT_ID || '').trim() ||
-    (typeof firebaseConfig?.projectId === 'string' ? firebaseConfig.projectId.trim() : '');
-  if (!firebaseProjectId || (isProduction && isPlaceholderOrEmpty(firebaseProjectId))) {
+  // Firebase project validation — single authoritative source.
+  // firebase-admin.ts initializes Firebase Admin and validates token audience/issuer
+  // against the projectId in firebase-applet-config.json. That same value is the one
+  // source of truth here. An environment-level FIREBASE_PROJECT_ID is rejected if it
+  // conflicts, so tokens from the wrong Firebase project can never authenticate.
+  if (!FIREBASE_PROJECT_ID || isPlaceholderOrEmpty(FIREBASE_PROJECT_ID)) {
+    errors.push('Firebase projectId is missing or set to a placeholder in firebase-applet-config.json');
+  } else if (isProduction && isPlaceholderOrEmpty(FIREBASE_PROJECT_ID)) {
     errors.push('Firebase projectId is missing or set to a placeholder in production');
+  }
+
+  const envFirebaseProjectId = (env.FIREBASE_PROJECT_ID || '').trim();
+  if (
+    envFirebaseProjectId &&
+    envFirebaseProjectId !== FIREBASE_PROJECT_ID
+  ) {
+    errors.push(
+      `FIREBASE_PROJECT_ID ("${envFirebaseProjectId}") conflicts with the authoritative Firebase projectId ("${FIREBASE_PROJECT_ID}") from firebase-applet-config.json`
+    );
   }
 
   // Admin bootstrap configuration pairing check (fail fast if misconfigured)
@@ -302,14 +319,17 @@ export function validateStartupEnvironment(
     .toLowerCase();
   const rawStorageMode = cleanedStorageMode || 'single_replica_local';
   const isValidStorageMode =
-    rawStorageMode === 'single_replica_local' || rawStorageMode === 'shared_posix';
+    rawStorageMode === 'single_replica_local' ||
+    rawStorageMode === 'shared_posix' ||
+    rawStorageMode === 's3';
+  const validStorageModeList = isProduction
+    ? '"single_replica_local", "shared_posix", or "s3"'
+    : '"single_replica_local", "shared_posix", or "s3"';
   if (!isValidStorageMode && isProduction) {
-    errors.push(
-      'DOCUMENT_STORAGE_MODE must be either "single_replica_local" or "shared_posix"'
-    );
+    errors.push(`DOCUMENT_STORAGE_MODE must be either ${validStorageModeList}`);
   }
   const documentStorageMode: DocumentStorageMode =
-    rawStorageMode === 'shared_posix' ? 'shared_posix' : 'single_replica_local';
+    rawStorageMode === 'shared_posix' ? 'shared_posix' : rawStorageMode === 's3' ? 's3' : 'single_replica_local';
 
   const deploymentReplicas = parseBoundedInt(env, 'DEPLOYMENT_REPLICAS', 1, 1, 100, errors);
   const explicitStorageRoot = (env.DOCUMENT_STORAGE_ROOT ?? '').trim();
@@ -328,9 +348,31 @@ export function validateStartupEnvironment(
     );
   }
 
-  if (isProduction && deploymentReplicas > 1 && documentStorageMode !== 'shared_posix') {
+  // S3-compatible cloud storage configuration
+  let s3Bucket: string | null = null;
+  let s3Region = 'us-east-1';
+  let s3Endpoint: string | null = null;
+  let s3ForcePathStyle = false;
+
+  if (documentStorageMode === 's3') {
+    s3Bucket = (env.S3_BUCKET || '').trim() || null;
+    s3Region = (env.S3_REGION || 'us-east-1').trim() || 'us-east-1';
+    s3Endpoint = (env.S3_ENDPOINT || '').trim() || null;
+    s3ForcePathStyle = (env.S3_FORCE_PATH_STYLE || '').trim().toLowerCase() === 'true';
+
+    if (!s3Bucket) {
+      errors.push('S3_BUCKET is required when DOCUMENT_STORAGE_MODE=s3');
+    }
+    if (isProduction && !s3Bucket) {
+      errors.push(
+        'S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY are required for S3-compatible storage in production'
+      );
+    }
+  }
+
+  if (isProduction && deploymentReplicas > 1 && documentStorageMode === 'single_replica_local') {
     errors.push(
-      'Multi-replica production deployments (DEPLOYMENT_REPLICAS > 1) cannot use DOCUMENT_STORAGE_MODE=single_replica_local; configure a shared persistent POSIX mount (DOCUMENT_STORAGE_MODE=shared_posix + DOCUMENT_STORAGE_ROOT) or restrict DEPLOYMENT_REPLICAS=1'
+      'Multi-replica production deployments (DEPLOYMENT_REPLICAS > 1) cannot use DOCUMENT_STORAGE_MODE=single_replica_local; configure a shared persistent POSIX mount (DOCUMENT_STORAGE_MODE=shared_posix + DOCUMENT_STORAGE_ROOT) or use cloud storage (DOCUMENT_STORAGE_MODE=s3)'
     );
   }
 
@@ -441,7 +483,7 @@ export function validateStartupEnvironment(
     logLevel,
     geminiConfigured,
     sqlConfigured,
-    firebaseProjectId,
+    firebaseProjectId: FIREBASE_PROJECT_ID,
     schedulerEnabled,
     sqlPoolMax,
     sqlConnectionTimeoutMs,
@@ -450,6 +492,10 @@ export function validateStartupEnvironment(
     sqlSslMode,
     documentStorageMode,
     documentStorageRoot,
+    s3Bucket,
+    s3Region,
+    s3Endpoint,
+    s3ForcePathStyle,
     deploymentReplicas,
     paymentProviderMode: paymentValidation.status.mode,
   };
@@ -478,6 +524,10 @@ export function formatStartupConfigSummary(config: AppRuntimeConfig): string {
     `  Payment Provider Mode:   ${config.paymentProviderMode}`,
     `  Scheduler Enabled:       ${config.schedulerEnabled}`,
     `  Document Storage Mode:   ${config.documentStorageMode}`,
+    `  Document Storage Root:   ${config.documentStorageRoot}`,
+    config.s3Bucket
+      ? `  S3 Bucket:               ${config.s3Bucket} (${config.s3Region}${config.s3Endpoint ? `, endpoint=${config.s3Endpoint}` : ''})`
+      : `  S3 Bucket:               not configured`,
     `  Deployment Replicas:     ${config.deploymentReplicas}`,
     `  Test Mode Configuration: ${isTestConfig}`,
     '================================================================================',
