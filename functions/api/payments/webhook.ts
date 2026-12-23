@@ -1,6 +1,6 @@
 import { createD1Db, jsonResponse, errorResponse } from '../_shared.ts';
-import { payments, subscriptions, studentProfiles, walletLedgerEntries, auditLogs } from '../../../src/db/schema.d1.ts';
-import { eq, and } from 'drizzle-orm';
+import { payments, subscriptions, walletLedgerEntries, auditLogs } from '../../../src/db/schema.d1.ts';
+import { eq } from 'drizzle-orm';
 import { verifyAndParsePaymentWebhook } from '../../../src/services/paymentGateway.ts';
 
 const CURRENCY = 'DZD';

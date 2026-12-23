@@ -1,6 +1,5 @@
 import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '../_shared.ts';
 import { documents } from '../../../src/db/schema.d1.ts';
-import { eq } from 'drizzle-orm';
 
 export const onRequestGet = async (context: any) => {
   try {

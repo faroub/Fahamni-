@@ -161,7 +161,6 @@ function extractSpkiFromCert(pemCert: string): ArrayBuffer {
   // TBSCertificate ::= SEQUENCE
   expectTag(0x30);
   const tbsLen = readLength();
-  const tbsStart = pos;
   const tbsEnd = pos + tbsLen;
 
   // version [0] EXPLICIT (optional, present in Google certs)

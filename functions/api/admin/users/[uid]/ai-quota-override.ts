@@ -1,4 +1,4 @@
-import { createD1Db, authenticateRequest, jsonResponse, errorResponse, parseJsonBody } from '../../../_shared.ts';
+import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '../../../_shared.ts';
 import { profiles, aiQuotaOverrides, auditLogs } from '../../../../../src/db/schema.d1.ts';
 import { eq } from 'drizzle-orm';
 

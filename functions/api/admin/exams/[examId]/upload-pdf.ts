@@ -1,10 +1,9 @@
-import { createD1Db, authenticateRequest, jsonResponse, errorResponse, parseJsonBody } from '../../../_shared.ts';
+import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '../../../_shared.ts';
 import { documents, exams, examSolutions, auditLogs } from '../../../../../src/db/schema.d1.ts';
 import { eq, and } from 'drizzle-orm';
 import crypto from 'crypto';
 
 const MAX_PDF_BYTES = 64 * 1024 * 1024; // 64 MB
-const SAFE_STORAGE_KEY_RE = /^[a-f0-9-]{16,64}\.pdf$/i;
 const PDF_HEADER_RE = /^%PDF-[12]\.\d/;
 
 function sanitizeFilename(name: string): string {

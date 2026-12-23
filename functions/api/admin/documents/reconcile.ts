@@ -52,7 +52,6 @@ export const onRequestPost = async (context: any) => {
 
     // Fetch all document metadata from DB
     const allDocs = await db.select().from(documents);
-    const dbStorageKeys = new Set(allDocs.map((d: any) => d.r2Key || d.storageKey));
     const dbByKey = new Map<string, any>();
     for (const doc of allDocs) {
       const key = (doc as any).r2Key || (doc as any).storageKey;
