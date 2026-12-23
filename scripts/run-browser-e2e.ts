@@ -102,10 +102,13 @@ async function main() {
     throw new Error('[SETUP_FAILURE] Failed to build the E2E frontend bundle.');
   }
 
-  const tempDocs = createTempDocStorageRoot();
+  let tempDocs: ReturnType<typeof createTempDocStorageRoot> | null = null;
   let server: Awaited<ReturnType<typeof startRealQaServer>> | null = null;
+  let playwrightExitCode = 0;
+  let cleanupError: unknown = null;
 
   try {
+    tempDocs = createTempDocStorageRoot();
     console.log('[browser-e2e] Starting Express QA server...');
     server = await startRealQaServer({
       envOverrides: {
@@ -142,20 +145,37 @@ async function main() {
 
     if (exitCode !== 0) {
       console.error(`[browser-e2e] Playwright tests failed with exit code ${exitCode}`);
-      process.exit(exitCode);
+      playwrightExitCode = exitCode;
+    } else {
+      console.log('[browser-e2e] All Playwright browser E2E workflows passed successfully!');
     }
-
-    console.log('[browser-e2e] All Playwright browser E2E workflows passed successfully!');
   } finally {
-    tempDocs.restore();
+    if (tempDocs) {
+      try {
+        tempDocs.restore();
+      } catch (err) {
+        cleanupError = err;
+        console.error('[browser-e2e] Cleanup error restoring temp document storage:', err);
+      }
+    }
     if (server) {
-      await server.close().catch(() => {});
+      try {
+        await server.close();
+      } catch (err) {
+        if (!cleanupError) cleanupError = err;
+        console.error('[browser-e2e] Cleanup error closing QA server:', err);
+      }
     }
   }
+
+  if (cleanupError) {
+    console.error('[browser-e2e] One or more cleanup operations failed (see above).');
+  }
+  process.exit(playwrightExitCode);
 }
 
 main()
-  .then(() => process.exit(0))
+  .then(() => {})
   .catch((err) => {
     console.error('[browser-e2e] Test runner failed:', err);
     process.exit(1);
