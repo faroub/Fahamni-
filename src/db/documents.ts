@@ -1463,7 +1463,10 @@ export async function reconcileOrphanedDocumentFiles(options?: {
       ? options.signal.reason
       : new Error('Document orphan reconciliation aborted.');
   }
-  const adapter = getDocumentStorageAdapter();
+  const adapter =
+    options?.storageRootOverride
+      ? createDocumentStorageAdapter(undefined, { localRoot: options.storageRootOverride })
+      : getDocumentStorageAdapter();
   const gracePeriodMs = Math.max(0, options?.gracePeriodMs ?? 5 * 60 * 1000);
   const cutoffMs = Date.now() - gracePeriodMs;
 
