@@ -238,12 +238,19 @@ export function resolvePgConnection(options?: {
     if (!parsed) {
       throw new Error(error || `Invalid PostgreSQL connection URL in ${selectedUrl.key}`);
     }
+    const resolvedDatabase = options?.databaseOverride || parsed.database;
+    const nodeEnv = (env.NODE_ENV || '').trim().toLowerCase();
+    if (nodeEnv === 'test' && !resolvedDatabase.endsWith('_test')) {
+      throw new Error(
+        `Refusing test-mode PostgreSQL connection to non-test database "${resolvedDatabase}" from ${selectedUrl.key}.`
+      );
+    }
     return {
       host: parsed.host,
       port: parsed.port,
       user: parsed.user,
       password: parsed.password,
-      database: options?.databaseOverride || parsed.database,
+      database: resolvedDatabase,
       useSsl: parsed.useSsl,
       isUnixSocketHost: false,
       isPooledEndpoint: parsed.isPooledEndpoint,
@@ -260,10 +267,17 @@ export function resolvePgConnection(options?: {
   const useSsl = !isUnixSocketHost && (rawSsl === 'require' || rawSsl === 'true');
 
   const rawDb = (options?.databaseOverride || env.SQL_DB_NAME || env.SQL_DB_NAME_TEST || '').trim();
+  const nodeEnv = (env.NODE_ENV || '').trim().toLowerCase();
   const isTest =
-    (env.NODE_ENV || '').trim().toLowerCase() === 'test' ||
+    nodeEnv === 'test' ||
     rawDb.endsWith('_test') ||
     !env.SQL_DB_NAME;
+
+  if (nodeEnv === 'test' && rawDb && !rawDb.endsWith('_test') && !options?.databaseOverride) {
+    throw new Error(
+      `Refusing test-mode PostgreSQL connection to non-test database "${rawDb}".`
+    );
+  }
 
   const appUser = (env.SQL_USER || 'postgres').trim();
   const appPassword =
