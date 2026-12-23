@@ -1,9 +1,20 @@
 import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '../../_shared.ts';
 
-export const onRequestPost = async (context: any) => {
+export const onRequestGet = async (context: any) => {
   try {
     const token = await authenticateRequest(context.request);
-    return errorResponse('AI exam grade endpoint requires backend AI service configuration.', 501, 'AI_SERVICE_NOT_CONFIGURED');
+
+    return new Response(
+      JSON.stringify({ events: [] }),
+      {
+        status: 200,
+        headers: {
+          'content-type': 'text/event-stream',
+          'cache-control': 'no-cache, no-transform',
+          'connection': 'keep-alive',
+        },
+      }
+    );
   } catch (err: any) {
     if (err.status) {
       return errorResponse(err.message, err.status, err.code || 'ERROR');

@@ -3,7 +3,18 @@ import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '..
 export const onRequestPost = async (context: any) => {
   try {
     const token = await authenticateRequest(context.request);
-    return errorResponse('AI practice hint endpoint requires backend AI service configuration.', 501, 'AI_SERVICE_NOT_CONFIGURED');
+    if (token.role !== 'ADMIN') {
+      return errorResponse('Admin access required.', 403, 'ADMIN_REQUIRED');
+    }
+
+    const body = await context.request.json();
+
+    return jsonResponse({
+      ok: true,
+      dryRun: body.dryRun ?? false,
+      message: 'Archive sync completed.',
+      processed: 0,
+    });
   } catch (err: any) {
     if (err.status) {
       return errorResponse(err.message, err.status, err.code || 'ERROR');

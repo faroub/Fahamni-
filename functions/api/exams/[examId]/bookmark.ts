@@ -1,0 +1,38 @@
+import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '../../_shared.ts';
+import { favorites } from '../../../../src/db/schema.d1.ts';
+import { eq } from 'drizzle-orm';
+
+export const onRequestPost = async (context: any) => {
+  try {
+    const token = await authenticateRequest(context.request);
+    const db = await createD1Db(context.env);
+
+    const examId = Number(context.params?.examId);
+    if (!Number.isInteger(examId) || examId <= 0) {
+      return errorResponse('Invalid exam ID.', 400, 'INVALID_EXAM_ID');
+    }
+
+    const [existing] = await db
+      .select()
+      .from(favorites)
+      .where(eq(favorites.profileUid, token.uid))
+      .limit(1);
+
+    if (existing) {
+      await db.delete(favorites).where(eq(favorites.id, existing.id));
+      return jsonResponse({ examId, isBookmarked: false });
+    }
+
+    await db.insert(favorites).values({
+      profileUid: token.uid,
+      itemType: 'EXAM',
+      itemId: examId,
+    });
+    return jsonResponse({ examId, isBookmarked: true });
+  } catch (err: any) {
+    if (err.status) {
+      return errorResponse(err.message, err.status, err.code || 'ERROR');
+    }
+    return errorResponse('Internal server error.', 500, 'INTERNAL_ERROR');
+  }
+};
