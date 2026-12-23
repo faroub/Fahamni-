@@ -1,6 +1,6 @@
 import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '../../_shared.ts';
 import { favorites } from '../../../../src/db/schema.d1.ts';
-import { eq } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 
 export const onRequestPost = async (context: any) => {
   try {
@@ -12,10 +12,17 @@ export const onRequestPost = async (context: any) => {
       return errorResponse('Invalid exam ID.', 400, 'INVALID_EXAM_ID');
     }
 
+    // Filter by itemType AND itemId to avoid deleting unrelated favorites
     const [existing] = await db
       .select()
       .from(favorites)
-      .where(eq(favorites.profileUid, token.uid))
+      .where(
+        and(
+          eq(favorites.profileUid, token.uid),
+          eq(favorites.itemType, 'EXAM'),
+          eq(favorites.itemId, examId)
+        )
+      )
       .limit(1);
 
     if (existing) {

@@ -1,25 +1,41 @@
-import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '../_shared.ts';
+import { createD1Db, authenticateRequest, jsonResponse, errorResponse, parseJsonBody } from '../_shared.ts';
 import { learningActivityEvents } from '../../../src/db/schema.d1.ts';
+import { eq } from 'drizzle-orm';
 
 export const onRequestPost = async (context: any) => {
   try {
     const token = await authenticateRequest(context.request);
+    const body = await parseJsonBody<{ durationMinutes?: number; label?: string; idempotencyKey?: string }>(context.request);
 
-    let body: { durationMinutes?: number; label?: string };
-    try {
-      body = await context.request.json();
-    } catch {
-      return errorResponse('Invalid JSON body.', 400, 'INVALID_JSON');
+    // Validate duration (1-1440 minutes)
+    const durationMinutes = body.durationMinutes;
+    if (typeof durationMinutes !== 'number' || !Number.isFinite(durationMinutes) || durationMinutes < 1 || durationMinutes > 1440) {
+      return errorResponse('durationMinutes must be between 1 and 1440.', 400, 'INVALID_DURATION');
     }
 
-    if (!body.durationMinutes || !body.label) {
-      return errorResponse('durationMinutes and label are required.', 400, 'MISSING_FIELDS');
+    // Validate label
+    const label = typeof body.label === 'string' ? body.label.trim().slice(0, 200) : '';
+    if (!label) {
+      return errorResponse('label is required.', 400, 'MISSING_LABEL');
     }
 
     const db = await createD1Db(context.env);
     const now = new Date().toISOString();
     const today = now.slice(0, 10);
-    const idempotencyKey = `${token.uid}:STUDY_SESSION:${body.label}:${now}`;
+
+    // Idempotency key: use provided or generate from content
+    const idempotencyKey = body.idempotencyKey || `${token.uid}:STUDY_SESSION:${label}:${durationMinutes}:${today}`;
+
+    // Check for duplicate
+    const existing = await db
+      .select()
+      .from(learningActivityEvents)
+      .where(eq(learningActivityEvents.idempotencyKey, idempotencyKey))
+      .limit(1);
+
+    if (existing.length > 0) {
+      return jsonResponse({ ok: true, idempotentReplay: true }, 200);
+    }
 
     await db.insert(learningActivityEvents).values({
       profileUid: token.uid,
@@ -29,9 +45,9 @@ export const onRequestPost = async (context: any) => {
       subjectId: null,
       examId: null,
       lessonId: null,
-      durationMinutes: body.durationMinutes,
+      durationMinutes: Math.floor(durationMinutes),
       exerciseCountDelta: 0,
-      label: body.label,
+      label,
       idempotencyKey,
       occurredAt: now,
       activityDateUtc: today,
