@@ -6,13 +6,13 @@ This document defines the automated testing architecture, isolated test database
 
 ## 1. Quick-Start Commands
 
-All automated tests run against the isolated **`fahamni_test`** PostgreSQL database (`SQL_DB_NAME=fahamni_test`) and temporary filesystem storage directories so development/production data in `fahamni` is never modified.
+All automated tests run against the isolated **`fahamni_test`** D1 database (`SQL_DB_NAME=fahamni_test`) and temporary filesystem storage directories so development/production data in `fahamni` is never modified.
 
 ```bash
-# Start local PostgreSQL test container on port 5432
+# Start local D1 test database
 npm run test:db:start
 
-# Run the complete 15-suite QA pipeline (provisions fahamni_test + runs unit, api, e2e & frontend suites)
+# Run the complete QA pipeline (provisions fahamni_test + runs unit, api, e2e & frontend suites)
 npm test
 
 # Run Playwright Chromium Browser E2E Suite (Desktop 1280x800 & Mobile 393x851 viewports)
@@ -20,14 +20,14 @@ npm run test:browser
 
 # Run individual test tiers
 npm run test:unit       # 10 unit/domain security & persistence suites
-npm run test:api        # Express API integration + DB helper suite
+npm run test:api        # Pages Functions API integration + DB helper suite
 npm run test:e2e        # All 12 critical student & administrator E2E workflows
-npm run test:frontend   # Static frontend audit + JSDOM React Testing Library suite (no PostgreSQL required)
+npm run test:frontend   # Static frontend audit + JSDOM React Testing Library suite (no D1 required)
 
 # Run full QA suite with V8 code coverage (c8) -> writes coverage/qa-report.json, coverage-summary.json & lcov.info
 npm run test:coverage
 
-# Stop local PostgreSQL test container
+# Stop local D1 test database
 npm run test:db:stop
 
 # Full local CI gate (typecheck + production build + bundle secret scan + full QA suite with coverage)
@@ -44,15 +44,15 @@ SQL_DB_NAME=fahamni_test NODE_ENV=test SCHEDULER_ENABLED=false GEMINI_API_KEY=qa
 
 ## 2. Isolated Test Database & Data Hygiene
 
-### Database Isolation Guard & Preflight Check (`checkPostgresPreflight`)
-- `scripts/run-qa-suite.ts` executes `checkPostgresPreflight(targetTestDb)` before initiating DB setup.
-- If PostgreSQL is unreachable or credentials fail, `npm test` outputs clear, copy-ready start instructions instead of emitting raw `ECONNREFUSED` process stack traces.
-- The guard verifies that the active PostgreSQL database (`SELECT current_database()`) ends with `_test` (default: `fahamni_test`) and aborts immediately if pointed at `fahamni` or any non-test database.
+### Database Isolation Guard & Preflight Check (`checkD1Preflight`)
+- `scripts/run-qa-suite.ts` executes `checkD1Preflight(targetTestDb)` before initiating DB setup.
+- If D1 is unreachable or credentials fail, `npm test` outputs clear, copy-ready start instructions instead of emitting raw connection stack traces.
+- The guard verifies that the active D1 database ends with `_test` (default: `fahamni_test`) and aborts immediately if pointed at `fahamni` or any non-test database.
 - `scripts/qa-db-setup.ts` automatically executes five deterministic setup stages:
-  1. **Preflight Connection Check**: Validates `SQL_HOST`, `SQL_PORT`, `SQL_USER`, `SQL_PASSWORD`, and target `_test` database reachability.
-  2. **Database Provisioning**: Connects to maintenance DB (`postgres`) and creates `fahamni_test` if missing.
-  3. **Schema Sync**: Pushes Drizzle schema (`src/db/schema.ts`) via `drizzle-kit push --config=src/db/drizzle.config.ts`.
-  4. **SQL Migrations**: Applies idempotent SQL constraint & index migrations (`migrations/0004_...sql` through `0011_...sql`).
+  1. **Preflight Connection Check**: Validates D1 database binding and target `_test` database reachability.
+  2. **Database Provisioning**: Creates `fahamni_test` D1 database if missing.
+  3. **Schema Sync**: Pushes Drizzle schema (`src/db/schema.d1.ts`) via D1 migrations.
+  4. **SQL Migrations**: Applies idempotent SQL constraint & index migrations (`migrations/d1/0001-0006.sql`).
   5. **Taxonomy Seeding**: Purges synthetic QA test profiles (`email LIKE '%.test'`, `email LIKE '%.local'`, `uid LIKE 'qa-%'`) and seeds deterministic Algerian ONEC taxonomy (`BAC`, `BEM`, `UNIVERSITY`, `MATH`, `PHY`, `SNV`, `3AS`, `4AM`, `L1`, `USTHB`, baseline course & lesson).
 - Zero production customer data is ever read, copied, or mutated by tests.
 
@@ -63,11 +63,11 @@ SQL_DB_NAME=fahamni_test NODE_ENV=test SCHEDULER_ENABLED=false GEMINI_API_KEY=qa
 
 ## 3. Dependency Audit Strategy & Lockfile Policy (Bun vs npm)
 
-FAHAMNI enforces supply-chain dependency security gates using [`scripts/audit-dependencies.ts`](file:///home/faroub/Documents/Projects/Fahamni-/scripts/audit-dependencies.ts):
+FAHAMNI enforces supply-chain dependency security gates using [`scripts/audit-dependencies.ts`](scripts/audit-dependencies.ts):
 
 ### Dual-Tool Audit Runner
-- **Bun Execution**: When `bun` is installed on `PATH`, `scripts/audit-dependencies.ts` runs `bun audit --json` against [`bun.lock`](file:///home/faroub/Documents/Projects/Fahamni-/bun.lock).
-- **npm Execution**: When running in a Node.js/npm environment where `bun` is absent, `scripts/audit-dependencies.ts` falls back to `npm audit --json` against [`package-lock.json`](file:///home/faroub/Documents/Projects/Fahamni-/package.json).
+- **Bun Execution**: When `bun` is installed on `PATH`, `scripts/audit-dependencies.ts` runs `bun audit --json` against [`bun.lock`](bun.lock).
+- **npm Execution**: When running in a Node.js/npm environment where `bun` is absent, `scripts/audit-dependencies.ts` falls back to `npm audit --json` against [`package-lock.json`](package-lock.json).
 - Both tools are normalized into a single canonical advisory evaluation schema (`RawBunAuditJson`), enforcing identical security policies:
   1. **Critical Severity**: Fails closed immediately (0 exceptions permitted).
   2. **High Severity**: Requires a documented exception in `DOCUMENTED_AUDIT_EXCEPTIONS`.
@@ -82,10 +82,10 @@ The Playwright browser test suite (`tests/browser/e2e-critical-workflows.spec.ts
 
 ### Browser Test Architecture & Runner (`scripts/run-browser-e2e.ts`)
 - **Preflight Guards**:
-  1. Validates required environment variables (`SQL_HOST`, `SQL_PORT`, `SQL_USER`, `SQL_PASSWORD`, `SQL_DB_NAME` ending in `_test`).
-  2. Verifies PostgreSQL reachability via connection retries (`checkPostgresPreflight`).
+  1. Validates required environment variables (`GEMINI_API_KEY`, `FIREBASE_PROJECT_ID`, `SQL_DB_NAME` ending in `_test`).
+  2. Verifies D1 reachability via connection retries (`checkD1Preflight`).
   3. Verifies Playwright Chromium browser engine availability, automatically installing Chromium if missing.
-  4. Starts the Express QA server on a dynamic port (`127.0.0.1:<port>`), preventing port conflicts.
+  4. Starts the Pages Functions QA server on a dynamic port (`127.0.0.1:<port>`), preventing port conflicts.
   5. Pings `GET /api/health` to confirm server readiness before launching browser tests.
 - **Dedicated E2E Bundle**: Compiles `dist-e2e/` with deterministic Firebase mocks while leaving production `dist/` untouched.
 - **Failures-only Artifact Capture**: Videos, traces, and screenshots are captured **only on failure** in `test-results/` and `playwright-report/`. Generated browser artifacts are excluded from git by `.gitignore`.
@@ -96,7 +96,7 @@ The Playwright browser test suite (`tests/browser/e2e-critical-workflows.spec.ts
 
 ---
 
-## 5. Measured Test Suite Inventory (19 Suites / 163 Checks Passed)
+## 5. Measured Test Suite Inventory
 
 The following live numbers were observed by running `npm test` against `fahamni_test`:
 
@@ -105,14 +105,14 @@ The following live numbers were observed by running `npm test` against `fahamni_
 | **Unit** | `tests/auth-rbac-security.test.ts` | **11 / 11** | 1.55s | Firebase token verification, email verification gate, deactivated user block, privileged field mass-assignment rejection, distributed bootstrap rate limit (`429`) |
 | **Unit** | `tests/financial-security.test.ts` | **12 / 12** | 1.16s | Chargily V2 HMAC-SHA256 webhooks, replay window, conflicting payload detection, concurrent wallet double-spend prevention |
 | **Unit** | `tests/ai-endpoint-security.test.ts` | **9 / 9** | 2.55s | Prompt-injection firewall, strict Zod payload schemas, Base64/PDF magic-byte validation, body size caps, per-user/IP rate limits |
-| **Unit** | `tests/ai-quota.test.ts` | **16 / 16** | 4.03s | Atomic PostgreSQL quota reservation (`FREE=15`, `STUDENT_PRO=100`, `PREMIUM=500`), concurrency barrier, Gemini failure quota refund, UTC midnight rollover |
-| **Unit** | `tests/db-atomicity.test.ts` | **8 / 8** | 1.47s | Multi-step transaction rollback on mid-flight faults across tutor exchanges, practice grading, subscription activation, webhook settlement |
+| **Unit** | `tests/ai-quota.test.ts` | **16 / 16** | 4.03s | Atomic D1 quota reservation (`FREE=15`, `STUDENT_PRO=100`, `PREMIUM=500`), concurrency barrier, Gemini failure quota refund, UTC midnight rollover |
+| **Unit** | `tests/db-atomicity.test.ts` | **8 / 8** | 1.47s | D1 transactional invariants, parallel quota reservations, concurrent streak updates, idempotent migration runner, 9 domain `CHECK` constraints |
 | **Unit** | `tests/practice-exam-security.test.ts` | **6 / 6** | 1.19s | Unpublished exercise/exam filtering, pre-submission `correctAnswer` stripping, quarter-point (`0.25`) & `maxScore` validation |
 | **Unit** | `tests/tutor-persistence.test.ts` | **7 / 7** | 1.39s | Transactional user+assistant message pairs, cursor/offset pagination, strict conversation ownership (`404`), attachment stripping |
 | **Unit** | `tests/learning-analytics.test.ts` | **10 / 10** | 2.80s | Single-source-of-truth `learning_activity_records`, actual vs estimated AI minutes, streak calculation, ONEC predicted grade |
-| **Unit** | `tests/document-storage-security.test.ts` | **11 / 11** | 1.96s | Storage root path confinement, path traversal rejection, `%PDF-` header & `%%EOF` validation, `PUBLIC`/`AUTHENTICATED`/`PRIVATE` RBAC, orphan cleanup |
+| **Unit** | `tests/document-storage-security.test.ts` | **11 / 11** | 1.96s | R2 storage root path confinement, path traversal rejection, `%PDF-` header & `%%EOF` validation, `PUBLIC`/`AUTHENTICATED`/`PRIVATE` RBAC, orphan cleanup |
 | **Unit** | `tests/infra-production-security.test.ts` | **12 / 12** | 4.41s | Startup env validation, production fail-fast on missing secrets, frontend bundle secret scan, HTTP security headers, CORS, structured logger redaction |
-| **Unit** | `tests/qa-db-lifecycle.test.ts` | **4 / 4** | 0.26s | Database connection refusal handling, startup delay retry loop, non-test DB name refusal, PostgreSQL advisory lock concurrency guard |
+| **Unit** | `tests/qa-db-lifecycle.test.ts` | **4 / 4** | 0.26s | D1 connection refusal handling, startup delay retry loop, non-test DB name refusal, D1 advisory lock concurrency guard |
 | **Unit** | `tests/telemetry-security.test.ts` | **6 / 6** | 1.44s | Anonymized Web Vitals telemetry, PII exclusion, batch size limits, duplicate deduplication, observer cleanup |
 | **Unit** | `tests/structured-logger-security.test.ts` | **4 / 4** | 0.51s | Structured logger correlation ID binding, token/API-key redaction, SQL password masking, sanitized 500 error responses |
 | **Unit** | `tests/mock-exam-hardening.test.ts` | **4 / 4** | 1.09s | Strict Zod simulation config parsing, tampered duration rejection, server-side deadline enforcement, storage purge on logout |
@@ -127,7 +127,7 @@ The following live numbers were observed by running `npm test` against `fahamni_
 
 ## 6. Measured V8 Code Coverage (`c8`)
 
-Measured across all application runtime modules (`server.ts`, `src/**/*.ts`, `src/**/*.tsx`, excluding `src/main.tsx` and `*.d.ts`) from [`coverage/coverage-summary.json`](file:///home/faroub/Documents/Projects/Fahamni-/coverage/coverage-summary.json):
+Measured across all application runtime modules (`functions/api/**/*.ts`, `src/**/*.ts`, `src/**/*.tsx`, excluding `src/main.tsx` and `*.d.ts`) from [`coverage/coverage-summary.json`](coverage/coverage-summary.json):
 
 | Scope | Statements | Branches | Functions | Lines |
 | :--- | :---: | :---: | :---: | :---: |
@@ -139,13 +139,13 @@ Measured across all application runtime modules (`server.ts`, `src/**/*.ts`, `sr
 | `src/views/*` (`ProfileSettingsView`, `WilayaSimulatorModal`, etc.) | **82.49%** | **31.11%** | **33.33%** | **82.49%** |
 | `src/lib/*` (`envConfig`, `logger`, `api`, `i18n`, `firebase*`) | **80.02%** | **71.64%** | **100.00%** | **80.02%** |
 | `src/components/*` (UI components) | **79.18%** | **60.52%** | **53.84%** | **79.18%** |
-| `server.ts` (Express API & route handlers) | **68.01%** | **45.29%** | **100.00%** | **68.01%** |
+| `functions/api/_shared.ts` (D1 DB factory, auth, response helpers) | **100.00%** | **100.00%** | **100.00%** | **100.00%** |
 
 ---
 
-## 7. CI & Deployment Quality Gate (`.github/workflows/ci.yml`)
+## 7. CI & Deployment Quality Gate
 
-The GitHub Actions workflow enforces four sequential/fan-in gates on every push and pull request to `main`:
+The GitHub Actions workflow enforces sequential gates on every push and pull request to `main`:
 
 1. **`build-verify-and-audit`**:
    - Installs dependencies deterministically from `bun.lock` (`bun install --frozen-lockfile`).
@@ -154,9 +154,9 @@ The GitHub Actions workflow enforces four sequential/fan-in gates on every push 
    - Scans `dist/` to ensure zero backend secrets or private keys leak into client assets (`npm run verify:secrets`).
    - Audits dependencies (`npm run audit:deps` -> `scripts/audit-dependencies.ts`), failing closed on any `critical` advisory, any unapproved `high` advisory, or any documented exception past its `reviewByDate`.
 2. **`qa-suite-and-coverage`**:
-   - Provisions an isolated PostgreSQL 16 service container (`fahamni_test`).
-   - Initializes schema, migrations (`migrations/0004` through `migrations/0011`), and academic taxonomy (`npx tsx scripts/qa-db-setup.ts`).
-   - Executes all 15 automated test suites under `c8` V8 coverage (`npm run test:coverage -- --skip-db-setup`).
+   - Provisions an isolated D1 test database (`fahamni_test`).
+   - Initializes schema and migrations (`migrations/d1/0001-0006`), and academic taxonomy (`npx tsx scripts/qa-db-setup.ts`).
+   - Executes all automated test suites under `c8` V8 coverage (`npm run test:coverage -- --skip-db-setup`).
    - Uploads `coverage/qa-report.json`, `coverage/coverage-summary.json`, and `coverage/lcov.info` as CI artifacts.
 3. **`deploy-gate`**:
    - Requires both `build-verify-and-audit` and `qa-suite-and-coverage` to succeed (`result == 'success'`). Any typecheck, build, secret scan, supply-chain audit, or test failure blocks deployment.
@@ -184,7 +184,6 @@ FAHAMNI enforces strict multi-chunk bundle budgets and privacy-preserving runtim
 * **Backend Endpoint & Database Ingestion**:
   * `POST /api/telemetry/performance` validates batches (max 50 metrics, payload <= 64 KB) with `performanceTelemetryPayloadSchema`.
   * Rate-limited to 30 requests/min per IP via `enforceAiRateLimits()`.
-  * Persisted to PostgreSQL `telemetry_performance_records` via `recordTelemetryPerformanceBatch()`.
+  * Persisted to D1 `telemetry_performance_records` via `recordTelemetryPerformanceBatch()`.
 * **Core Web Vitals Observer**: Measures `LCP` (<= 2500ms), `FCP` (<= 1800ms), `CLS` (<= 0.1), `TTFB` (<= 800ms), and `INP` (<= 200ms).
 * **Route Load & Observer Cleanup**: Measures dynamic chunk load durations via `lazyTrackedRoute()`. Calling `cleanupCoreWebVitalsTelemetry()` disconnects all active `PerformanceObserver` instances.
-

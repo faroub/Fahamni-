@@ -1,6 +1,6 @@
 # Local Building, Running & Testing Guide — FAHAMNI
 
-This document provides a step-by-step walkthrough for building, running, and testing the **FAHAMNI** platform on your local machine.
+This document provides a step-by-step walkthrough for building, running, and testing the **FAHAMNI** platform on your local machine using Cloudflare Pages Functions + D1 + R2.
 
 ---
 
@@ -8,7 +8,7 @@ This document provides a step-by-step walkthrough for building, running, and tes
 
 Before starting, ensure you have the following installed on your machine:
 * **Node.js**: v20+ or **Bun**: v1.1+ (recommended)
-* **Docker**: Docker Desktop or Docker Compose (for the local PostgreSQL database container)
+* **Wrangler CLI**: `npm install -g wrangler` (for local D1 + Pages Functions development)
 * **Git**
 
 ---
@@ -30,12 +30,12 @@ npm install
 
 ---
 
-## 3. Starting the Local PostgreSQL Test Database
+## 3. Starting the Local D1 Test Database
 
-FAHAMNI runs against an isolated PostgreSQL database (`SQL_DB_NAME=fahamni_test`).
+FAHAMNI runs against an isolated D1 test database (`SQL_DB_NAME=fahamni_test`).
 
 ```bash
-# Starts the local PostgreSQL container on port 5432 and waits for readiness
+# Starts the local D1 test database and Pages Functions dev server
 npm run test:db:start
 ```
 
@@ -49,17 +49,17 @@ npm run test:db:start
 To run the application locally in development mode:
 
 ```bash
-npm run dev
+npx wrangler pages dev
 ```
 
-* Open **[http://localhost:3000](http://localhost:3000)** in your browser.
-* The dev server runs Express API routes together with Vite Hot Module Replacement (HMR) for frontend components.
+* Open **[http://localhost:8788](http://localhost:8788)** in your browser.
+* Pages Functions dev server runs API routes together with Vite Hot Module Replacement (HMR) for frontend components.
 
 ---
 
 ## 5. Building & Running in Production Mode
 
-To compile the production build and test the production Express server locally:
+To compile the production build and test locally:
 
 ```bash
 # 1. Compile client assets into dist/
@@ -69,31 +69,31 @@ npm run build
 npm run verify:secrets
 npm run verify:bundle-budget
 
-# 3. Start the production Express server
-npm run start
+# 3. Preview production Pages Functions locally
+npx wrangler pages deploy --dry-run
 ```
 
 ---
 
 ## 6. Running Test Suites
 
-FAHAMNI contains 24 automated test suites organized by tier:
+FAHAMNI contains automated test suites organized by tier:
 
 ### A. Run Full QA Suite
 ```bash
-# Provisions fahamni_test database and runs all 24 QA test suites
+# Provisions fahamni_test D1 database and runs all QA test suites
 npm test
 ```
 
 ### B. Run Individual Test Tiers
 ```bash
-# In-memory React UI, router, and browser storage tests (no PostgreSQL needed)
+# In-memory React UI, router, and browser storage tests (no D1 needed)
 npm run test:frontend
 
 # Domain security, financial verification, repository, and database unit tests
 npm run test:unit
 
-# Express API integration tests
+# Pages Functions API integration tests
 npm run test:api
 
 # Critical multi-step student & administrator E2E workflows
@@ -113,14 +113,14 @@ SQL_DB_NAME=fahamni_test NODE_ENV=test SCHEDULER_ENABLED=false GEMINI_API_KEY=qa
 
 ### D. Complete Local CI Gate
 ```bash
-# Runs the full 8-stage local CI validation pipeline
+# Runs the full CI validation pipeline
 npm run ci
 ```
 
-The `npm run ci` command executes all 8 CI validation stages sequentially:
+The `npm run ci` command executes all CI validation stages sequentially:
 1. `npm run lint` — TypeScript static type-checking (`tsc --noEmit`).
-2. `npm run build` — Production Vite client build.
-3. `npm run verify:migrations` — Pure SQL migration verification.
+2. `npm run build` — Production Vite + wrangler build.
+3. `npm run verify:migrations` — D1 SQL migration verification.
 4. `npm run verify:secrets` — Secret scanner ensuring zero keys in `dist/`.
 5. `npm run verify:bundle-budget` — Bundle size budget enforcement.
 6. `npm run audit:deps` — Dependency vulnerability audit gate.
