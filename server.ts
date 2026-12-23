@@ -472,6 +472,21 @@ async function startServer() {
     }
   });
 
+  httpServer.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EADDRINUSE') {
+      logger.error('server_port_already_in_use', {
+        port: runtimeConfig.port,
+        error: err.message,
+      });
+    } else {
+      logger.error('server_listen_error', {
+        port: runtimeConfig.port,
+        error: err.message,
+      });
+    }
+    process.exit(1);
+  });
+
   httpServer.keepAliveTimeout = 65_000;
   httpServer.headersTimeout = 66_000;
 
