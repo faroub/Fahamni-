@@ -82,10 +82,11 @@ export function registerMockExamSessionRoutes(
   });
 
   app.post('/api/practice/mock-sessions', requireAuth, async (req: AuthRequest, res) => {
-    const validated = validateRequestPayload(createMockSessionSchema, req.body ?? {});
-    if (!validated.ok) {
-      return res.status(400).json({ error: validated.message, code: 'INVALID_MOCK_SESSION' });
-    }
+  const validated = validateRequestPayload(createMockSessionSchema, req.body ?? {});
+  if (!validated.ok) {
+    const err = validated as { ok: false; message: string; unrecognizedKeys: string[]; issuePath: string };
+    return res.status(400).json({ error: err.message, code: 'INVALID_MOCK_SESSION' });
+  }
     try {
       const session = await createMockExamSession({
         uid: req.account!.uid,
@@ -115,7 +116,8 @@ export function registerMockExamSessionRoutes(
       }
       const validated = validateRequestPayload(updateMockSessionSujetSchema, req.body ?? {});
       if (!validated.ok) {
-        return res.status(400).json({ error: validated.message, code: 'INVALID_SUJET_CHOICE' });
+        const err = validated as { ok: false; message: string; unrecognizedKeys: string[]; issuePath: string };
+        return res.status(400).json({ error: err.message, code: 'INVALID_SUJET_CHOICE' });
       }
       try {
         const session = await updateMockExamSessionSujet({
@@ -138,7 +140,8 @@ export function registerMockExamSessionRoutes(
   app.post('/api/practice/mock-attempts', requireAuth, async (req: AuthRequest, res) => {
     const validated = validateRequestPayload(recordMockAttemptSchema, req.body ?? {});
     if (!validated.ok) {
-      const isForbiddenGrading = validated.unrecognizedKeys.some((k) =>
+      const err = validated as { ok: false; message: string; unrecognizedKeys: string[]; issuePath: string };
+      const isForbiddenGrading = err.unrecognizedKeys.some((k) =>
         ['score', 'maxscore', 'durationseconds', 'accuracypercent', 'weaktopics'].includes(
           k.toLowerCase()
         )
@@ -149,11 +152,11 @@ export function registerMockExamSessionRoutes(
           action: 'FORBIDDEN_MOCK_SCORE_FABRICATION_BLOCKED',
           entityType: 'mock_exam',
           entityId: req.account!.uid,
-          metadata: { unrecognizedKeys: validated.unrecognizedKeys },
+          metadata: { unrecognizedKeys: err.unrecognizedKeys },
         });
       }
       return res.status(400).json({
-        error: validated.message,
+        error: err.message,
         code: isForbiddenGrading ? 'FORBIDDEN_GRADING_FIELD' : 'INVALID_MOCK_ATTEMPT_PAYLOAD',
       });
     }
@@ -203,18 +206,19 @@ export function registerMockExamSessionRoutes(
 
         const validated = validateRequestPayload(practiceHintRequestSchema, req.body ?? {});
         if (!validated.ok) {
+          const err = validated as { ok: false; message: string; unrecognizedKeys: string[]; issuePath: string };
           void recordAiSecurityEvent({
             actorUid: req.account!.uid,
             action: 'AI_VALIDATION_REJECTED',
             endpoint,
             ip: extractClientIp(req),
-            reason: validated.message,
+            reason: err.message,
             metadata: {
-              issuePath: validated.issuePath,
-              unrecognizedKeys: validated.unrecognizedKeys,
+              issuePath: err.issuePath,
+              unrecognizedKeys: err.unrecognizedKeys,
             },
           });
-          return res.status(400).json({ error: validated.message, code: 'AI_INVALID_REQUEST' });
+          return res.status(400).json({ error: err.message, code: 'AI_INVALID_REQUEST' });
         }
 
         let resolvedPromptText = validated.data.questionPrompt;
@@ -338,7 +342,8 @@ ${wrapUntrustedContent('STUDENT_ATTEMPT', cleanAttempt || 'None yet', nonce)}`;
 
         const validated = validateRequestPayload(examGradeRequestSchema, req.body ?? {});
         if (!validated.ok) {
-          const isForbiddenGrading = validated.unrecognizedKeys.some((k) =>
+          const err = validated as { ok: false; message: string; unrecognizedKeys: string[]; issuePath: string };
+          const isForbiddenGrading = err.unrecognizedKeys.some((k) =>
             [
               'baremepts',
               'score',
@@ -357,13 +362,13 @@ ${wrapUntrustedContent('STUDENT_ATTEMPT', cleanAttempt || 'None yet', nonce)}`;
               : 'AI_VALIDATION_REJECTED',
             endpoint,
             ip: extractClientIp(req),
-            reason: validated.message,
+            reason: err.message,
             metadata: {
-              issuePath: validated.issuePath,
-              unrecognizedKeys: validated.unrecognizedKeys,
+              issuePath: err.issuePath,
+              unrecognizedKeys: err.unrecognizedKeys,
             },
           });
-          return res.status(400).json({ error: validated.message, code: 'AI_INVALID_REQUEST' });
+          return res.status(400).json({ error: err.message, code: 'AI_INVALID_REQUEST' });
         }
 
         const authoritativeExercise = await resolveAuthoritativeExamExercise(

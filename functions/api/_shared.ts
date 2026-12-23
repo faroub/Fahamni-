@@ -1,4 +1,5 @@
 import * as schema from '../../src/db/schema.d1.ts';
+import { eq } from 'drizzle-orm';
 
 /**
  * Minimal D1Database interface matching Cloudflare's D1 binding.
@@ -44,7 +45,9 @@ const PUBLIC_KEYS_CACHE_TTL_MS = 60 * 60 * 1000;
 
 /**
  * Fetch Google's public x509 certificates for Firebase ID token verification.
- * Results are cached for 1 hour.
+ * Results are cached for 1 hour. On key-service failure, returns the stale
+ * cache (if any) so already-verified tokens continue to work briefly during
+ * transient outages rather than failing closed on every request.
  */
 async function fetchGooglePublicKeys(): Promise<{ [kid: string]: string }> {
   const now = Date.now();
@@ -52,14 +55,31 @@ async function fetchGooglePublicKeys(): Promise<{ [kid: string]: string }> {
     return publicKeysCache;
   }
 
-  const response = await fetch(GOOGLE_X509_URL as string);
-  if (!response.ok) {
-    throw new Error(`Failed to fetch Google public keys: HTTP ${response.status}`);
+  try {
+    const response = await fetch(GOOGLE_X509_URL as string);
+    if (!response.ok) {
+      throw new Error(`Failed to fetch Google public keys: HTTP ${response.status}`);
+    }
+    const keys: { [kid: string]: string } = await response.json();
+    publicKeysCache = keys;
+    publicKeysFetchedAt = now;
+    return keys;
+  } catch (err) {
+    // Key service outage: return stale cache if available, otherwise throw
+    if (publicKeysCache) {
+      return publicKeysCache;
+    }
+    throw new Error('Unable to retrieve Firebase public keys');
   }
-  const keys: { [kid: string]: string } = await response.json();
-  publicKeysCache = keys;
-  publicKeysFetchedAt = now;
-  return keys;
+}
+
+/**
+ * Clear the cached Firebase public keys.
+ * Intended for test use to force a fresh fetch on the next verification.
+ */
+export function clearFirebasePublicKeysCache() {
+  publicKeysCache = null;
+  publicKeysFetchedAt = 0;
 }
 
 /**
@@ -147,41 +167,41 @@ function extractSpkiFromCert(pemCert: string): ArrayBuffer {
   // version [0] EXPLICIT (optional, present in Google certs)
   if (pos < tbsEnd && data[pos] === 0xa0) {
     pos++; // tag 0xA0
-    readLength(); // length
-    // version INTEGER
-    expectTag(0x02);
-    readLength();
-    while (data[pos] === 0) pos++; // skip leading zero bytes
-    pos++; // skip value byte(s)
+    const verLen = readLength();
+    pos += verLen; // skip version value
   }
 
   // serialNumber INTEGER
   expectTag(0x02);
-  readLength();
-  while (data[pos] === 0) pos++; // skip leading zero bytes
-  pos++; // skip value byte(s)
+  const serialLen = readLength();
+  pos += serialLen; // skip serial number value
 
   // signature AlgorithmIdentifier ::= SEQUENCE
   expectTag(0x30);
-  readLength();
+  const sigAlgLen = readLength();
+  pos += sigAlgLen; // skip AlgorithmIdentifier content
 
   // issuer Name ::= SEQUENCE
   expectTag(0x30);
-  readLength();
+  const issuerLen = readLength();
+  pos += issuerLen; // skip issuer content
 
   // validity ::= SEQUENCE (two Time values)
   expectTag(0x30);
-  readLength();
+  const validityLen = readLength();
+  pos += validityLen; // skip validity content
 
   // subject Name ::= SEQUENCE
   expectTag(0x30);
-  readLength();
+  const subjectLen = readLength();
+  pos += subjectLen; // skip subject content
 
   // subjectPublicKeyInfo SubjectPublicKeyInfo ::= SEQUENCE
   const spkiStart = pos;
   expectTag(0x30);
   const spkiLen = readLength();
-  const spkiBytes = data.slice(spkiStart, spkiStart + 2 + spkiLen);
+  const spkiEnd = pos + spkiLen;
+  const spkiBytes = data.slice(spkiStart, spkiEnd);
   return uint8ArrayToBuffer(spkiBytes);
 }
 
@@ -200,8 +220,11 @@ async function importRs256PublicKey(spkiDer: ArrayBuffer): Promise<CryptoKey> {
 
 /**
  * Firebase ID token claims.
+ * Firebase ID tokens use the `sub` claim for the user ID, not `uid`.
+ * The `uid` field is derived from `sub` for compatibility with callers.
  */
 export interface FirebaseDecodedToken {
+  sub: string;
   uid: string;
   email: string;
   email_verified: boolean;
@@ -214,15 +237,17 @@ export interface FirebaseDecodedToken {
   auth_time?: number;
   [key: string]: unknown;
 }
-
 /**
  * Verify a Firebase ID token cryptographically and validate claims.
+ * Verifies the RS256 signature BEFORE trusting any claims, then checks
+ * sub, aud, iss, exp, iat, auth_time, and email_verified.
  * Returns the decoded token payload on success, throws on failure.
+ * Error messages are generic to avoid leaking token internals.
  */
 export async function verifyFirebaseIdToken(token: string): Promise<FirebaseDecodedToken> {
   const parts = token.split('.');
   if (parts.length !== 3) {
-    const err = new Error('Invalid ID token format') as Error & { code?: string };
+    const err = new Error('Invalid ID token') as Error & { code?: string };
     err.code = 'auth/invalid-id-token';
     throw err;
   }
@@ -233,68 +258,40 @@ export async function verifyFirebaseIdToken(token: string): Promise<FirebaseDeco
     const headerJson = new TextDecoder().decode(base64urlDecode(parts[0]));
     header = JSON.parse(headerJson);
   } catch {
-    const err = new Error('Invalid ID token header') as Error & { code?: string };
+    const err = new Error('Invalid ID token') as Error & { code?: string };
     err.code = 'auth/invalid-id-token';
     throw err;
   }
 
   if (header.alg !== 'RS256') {
-    const err = new Error('Unsupported ID token algorithm') as Error & { code?: string };
+    const err = new Error('Invalid ID token') as Error & { code?: string };
     err.code = 'auth/invalid-id-token';
     throw err;
   }
 
   const kid = header.kid;
-  if (!kid) {
-    const err = new Error('Missing key ID in ID token header') as Error & { code?: string };
+  if (!kid || typeof kid !== 'string') {
+    const err = new Error('Invalid ID token') as Error & { code?: string };
     err.code = 'auth/invalid-id-token';
     throw err;
   }
 
   // Decode payload
-  let payload: FirebaseDecodedToken;
+  let payload: Record<string, unknown>;
   try {
     const payloadJson = new TextDecoder().decode(base64urlDecode(parts[1]));
     payload = JSON.parse(payloadJson);
   } catch {
-    const err = new Error('Invalid ID token payload') as Error & { code?: string };
+    const err = new Error('Invalid ID token') as Error & { code?: string };
     err.code = 'auth/invalid-id-token';
     throw err;
   }
 
-  // Verify claims
-  const nowSec = Math.floor(Date.now() / 1000);
-  if (!payload.exp || payload.exp <= nowSec) {
-    const err = new Error('ID token expired') as Error & { code?: string };
-    err.code = 'auth/id-token-expired';
-    throw err;
-  }
-  if (payload.iat && payload.iat > nowSec + 60) {
-    const err = new Error('ID token issued in the future') as Error & { code?: string };
-    err.code = 'auth/invalid-id-token';
-    throw err;
-  }
-  if (payload.aud !== FIREBASE_PROJECT_ID) {
-    const err = new Error('ID token audience mismatch') as Error & { code?: string };
-    err.code = 'auth/argument-error';
-    throw err;
-  }
-  if (!payload.iss || payload.iss !== FIREBASE_EXPECTED_ISSUER) {
-    const err = new Error('ID token issuer mismatch') as Error & { code?: string };
-    err.code = 'auth/argument-error';
-    throw err;
-  }
-  if (!payload.uid || typeof payload.uid !== 'string' || !payload.uid.trim()) {
-    const err = new Error('ID token missing subject UID') as Error & { code?: string };
-    err.code = 'auth/invalid-id-token';
-    throw err;
-  }
-
-  // Verify signature using Google's public keys
+  // --- Verify RS256 signature FIRST (before trusting any claims) ---
   const keys = await fetchGooglePublicKeys();
   const certPem = keys[kid];
   if (!certPem) {
-    const err = new Error('Public key not found for kid') as Error & { code?: string };
+    const err = new Error('Invalid ID token') as Error & { code?: string };
     err.code = 'auth/invalid-id-token';
     throw err;
   }
@@ -313,18 +310,88 @@ export async function verifyFirebaseIdToken(token: string): Promise<FirebaseDeco
   );
 
   if (!valid) {
-    const err = new Error('ID token signature verification failed') as Error & { code?: string };
+    const err = new Error('Invalid ID token') as Error & { code?: string };
     err.code = 'auth/invalid-id-token';
     throw err;
   }
 
-  if (!payload.email || payload.email_verified !== true) {
-    const err = new Error('Email not verified') as Error & { code?: string };
+  // --- Claims are now trustworthy because the signature is valid ---
+
+  // Validate subject (Firebase uses `sub`, not `uid`)
+  const sub = payload.sub;
+  if (!sub || typeof sub !== 'string' || !sub.trim()) {
+    const err = new Error('Invalid ID token') as Error & { code?: string };
+    err.code = 'auth/invalid-id-token';
+    throw err;
+  }
+
+  // Validate audience
+  const aud = payload.aud;
+  if (!aud || typeof aud !== 'string' || aud !== FIREBASE_PROJECT_ID) {
+    const err = new Error('Invalid ID token') as Error & { code?: string };
+    err.code = 'auth/invalid-id-token';
+    throw err;
+  }
+
+  // Validate issuer
+  const iss = payload.iss;
+  if (!iss || typeof iss !== 'string' || iss !== FIREBASE_EXPECTED_ISSUER) {
+    const err = new Error('Invalid ID token') as Error & { code?: string };
+    err.code = 'auth/invalid-id-token';
+    throw err;
+  }
+
+  // Validate expiration
+  const nowSec = Math.floor(Date.now() / 1000);
+  const exp = payload.exp;
+  if (!exp || typeof exp !== 'number' || exp <= nowSec) {
+    const err = new Error('Invalid ID token') as Error & { code?: string };
+    err.code = 'auth/id-token-expired';
+    throw err;
+  }
+
+  // Validate issued-at (not in the future, with 60s clock tolerance)
+  const iat = payload.iat;
+  if (iat !== undefined && (typeof iat !== 'number' || iat > nowSec + 60)) {
+    const err = new Error('Invalid ID token') as Error & { code?: string };
+    err.code = 'auth/invalid-id-token';
+    throw err;
+  }
+
+  // Validate auth-time (not in the future)
+  const authTime = payload.auth_time;
+  if (authTime !== undefined && (typeof authTime !== 'number' || authTime > nowSec + 60)) {
+    const err = new Error('Invalid ID token') as Error & { code?: string };
+    err.code = 'auth/invalid-id-token';
+    throw err;
+  }
+
+  // Validate email is present and verified
+  const email = payload.email;
+  if (!email || typeof email !== 'string') {
+    const err = new Error('Invalid ID token') as Error & { code?: string };
+    err.code = 'auth/invalid-id-token';
+    throw err;
+  }
+  if (payload.email_verified !== true) {
+    const err = new Error('Invalid ID token') as Error & { code?: string };
     err.code = 'auth/email-not-verified';
     throw err;
   }
 
-  return payload;
+  return {
+    sub: sub.trim(),
+    uid: sub.trim(),
+    email: String(email),
+    email_verified: true,
+    name: typeof payload.name === 'string' ? payload.name : undefined,
+    picture: typeof payload.picture === 'string' ? payload.picture : undefined,
+    aud: FIREBASE_PROJECT_ID,
+    iss: FIREBASE_EXPECTED_ISSUER,
+    exp: exp as number,
+    iat: typeof iat === 'number' ? iat : 0,
+    auth_time: typeof authTime === 'number' ? authTime : undefined,
+  } as FirebaseDecodedToken;
 }
 
 /**
@@ -399,6 +466,53 @@ export async function authenticateRequest(request: Request): Promise<FirebaseDec
   }
 
   return verifyFirebaseIdToken(token);
+}
+
+/**
+ * Check D1 profiles table for account deactivation and token revocation.
+ * Returns the authenticated token, or throws an error if the account is
+ * deactivated or the session has been revoked.
+ */
+export async function authenticateRequestWithDb(
+  request: Request,
+  env: { DB: D1Database }
+): Promise<FirebaseDecodedToken> {
+  const token = await authenticateRequest(request);
+  const db = await createD1Db(env);
+
+  const [profile] = await db
+    .select()
+    .from(schema.profiles)
+    .where(eq(schema.profiles.uid, token.uid))
+    .limit(1);
+
+  if (!profile) {
+    const err = new Error('Authentication failed') as Error & { code?: string; status?: number };
+    err.code = 'AUTH_FAILED';
+    err.status = 401;
+    throw err;
+  }
+
+  if (!profile.isActive) {
+    const err = new Error('Authentication failed') as Error & { code?: string; status?: number };
+    err.code = 'ACCOUNT_DEACTIVATED';
+    err.status = 403;
+    throw err;
+  }
+
+  const tokensRevokedAt = profile.tokensRevokedAt;
+  if (tokensRevokedAt) {
+    const revokedMs = typeof tokensRevokedAt === 'string' ? Date.parse(tokensRevokedAt) : 0;
+    const tokenIatMs = (typeof token.iat === 'number' ? token.iat : 0) * 1000;
+    if (Number.isFinite(revokedMs) && tokenIatMs < revokedMs) {
+      const err = new Error('Authentication failed') as Error & { code?: string; status?: number };
+      err.code = 'SESSION_REVOKED';
+      err.status = 401;
+      throw err;
+    }
+  }
+
+  return token;
 }
 
 /**

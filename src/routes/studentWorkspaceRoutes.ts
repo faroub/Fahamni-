@@ -210,15 +210,16 @@ export function registerStudentDashboardAndExamRoutes(
   app.get('/api/dashboard/study-companion', requireAuth, async (req: AuthRequest, res) => {
     const validatedQuery = validateRequestPayload(studyCompanionQuerySchema, req.query ?? {});
     if (!validatedQuery.ok) {
+      const err = validatedQuery as { ok: false; message: string; unrecognizedKeys: string[]; issuePath: string };
       void recordAiSecurityEvent({
         actorUid: req.account!.uid,
         action: 'AI_VALIDATION_REJECTED',
         endpoint: '/api/dashboard/study-companion',
         ip: extractClientIp(req),
-        reason: validatedQuery.message,
-        metadata: { issuePath: validatedQuery.issuePath },
+        reason: err.message,
+        metadata: { issuePath: err.issuePath },
       });
-      return res.status(400).json({ error: validatedQuery.message, code: 'AI_INVALID_REQUEST' });
+      return res.status(400).json({ error: err.message, code: 'AI_INVALID_REQUEST' });
     }
 
     const reqAbort = createRequestAbortSignal(req, res);
@@ -324,7 +325,8 @@ export function registerStudentDashboardAndExamRoutes(
   app.post('/api/dashboard/study-goal/progress', requireAuth, async (req: AuthRequest, res) => {
     const validated = validateRequestPayload(studyGoalProgressSchema, req.body ?? {});
     if (!validated.ok) {
-      const hasForbiddenGrading = validated.unrecognizedKeys.some((k) =>
+      const err = validated as { ok: false; message: string; unrecognizedKeys: string[]; issuePath: string };
+      const hasForbiddenGrading = err.unrecognizedKeys.some((k) =>
         ['score', 'maxscore', 'accuracypercent', 'masterypercent'].includes(k.toLowerCase())
       );
       if (hasForbiddenGrading) {
@@ -333,11 +335,11 @@ export function registerStudentDashboardAndExamRoutes(
           action: 'FORBIDDEN_PROGRESS_FABRICATION_BLOCKED',
           entityType: 'study_goal',
           entityId: req.account!.uid,
-          metadata: { unrecognizedKeys: validated.unrecognizedKeys },
+          metadata: { unrecognizedKeys: err.unrecognizedKeys },
         });
       }
       return res.status(400).json({
-        error: validated.message,
+        error: err.message,
         code: hasForbiddenGrading ? 'FORBIDDEN_GRADING_FIELD' : 'INVALID_STUDY_GOAL_PAYLOAD',
       });
     }
@@ -994,17 +996,18 @@ export function registerLearningSubscriptionAndNotificationRoutes(
     });
 
     if (!verification.ok) {
-      if (verification.statusCode === 401) {
+      const err = verification as { ok: false; statusCode: number; error: string; code: string };
+      if (err.statusCode === 401) {
         await db
           .insert(auditLogs)
           .values({
             actorUid: null,
             action: 'WEBHOOK_SIGNATURE_REJECTED',
             entityType: 'payment_webhook',
-            entityId: verification.code,
+            entityId: err.code,
             metadata: {
-              code: verification.code,
-              reason: verification.error,
+              code: err.code,
+              reason: err.error,
               hasChargilySignature: Boolean(req.headers['signature']),
               hasFahamniSignature: Boolean(req.headers['x-fahamni-signature']),
             },
@@ -1012,8 +1015,8 @@ export function registerLearningSubscriptionAndNotificationRoutes(
           .catch(() => {});
       }
       return res
-        .status(verification.statusCode)
-        .json({ error: verification.error, code: verification.code });
+        .status(err.statusCode)
+        .json({ error: err.error, code: err.code });
     }
 
     try {

@@ -188,7 +188,7 @@ export function validateChargilyCheckoutUrl(
 ): UrlValidationResult {
   const base = validateChargilyHttpsAuthorityAndPath(rawUrl);
   if (!base.ok) {
-    return { ok: false, reason: base.reason };
+    return { ok: false, reason: (base as { ok: false; reason: string }).reason };
   }
 
   const { parsed, rawPath } = base;
@@ -258,7 +258,7 @@ export function validateChargilyApiEndpoint(
 ): UrlValidationResult {
   const base = validateChargilyHttpsAuthorityAndPath(rawUrl);
   if (!base.ok) {
-    return { ok: false, reason: base.reason };
+    return { ok: false, reason: (base as { ok: false; reason: string }).reason };
   }
 
   const expectedPath = mode === 'test' ? '/test/api/v2/checkouts' : '/api/v2/checkouts';

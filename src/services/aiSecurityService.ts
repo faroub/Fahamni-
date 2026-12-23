@@ -953,7 +953,7 @@ export const practiceHintOutputSchema = z
 function unwrapNormalizedAiScore(rawScore: number, maxScore: number): number {
   const res = validateAndNormalizeAiScore(rawScore, maxScore);
   if (!res.ok) {
-    throw new Error(res.reason);
+    throw new Error((res as { ok: false; reason: string }).reason);
   }
   return res.normalized;
 }

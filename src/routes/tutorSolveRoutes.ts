@@ -60,18 +60,19 @@ export function registerTutorSolveRoutes(
 
         const validated = validateRequestPayload(tutorSolveRequestSchema, req.body ?? {});
         if (!validated.ok) {
+          const err = validated as { ok: false; message: string; unrecognizedKeys: string[]; issuePath: string };
           void recordAiSecurityEvent({
             actorUid: req.account!.uid,
             action: 'AI_VALIDATION_REJECTED',
             endpoint,
             ip: extractClientIp(req),
-            reason: validated.message,
+            reason: err.message,
             metadata: {
-              issuePath: validated.issuePath,
-              unrecognizedKeys: validated.unrecognizedKeys,
+              issuePath: err.issuePath,
+              unrecognizedKeys: err.unrecognizedKeys,
             },
           });
-          return res.status(400).json({ error: validated.message, code: 'AI_INVALID_REQUEST' });
+          return res.status(400).json({ error: err.message, code: 'AI_INVALID_REQUEST' });
         }
 
         const {

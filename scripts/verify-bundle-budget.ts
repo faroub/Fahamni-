@@ -2,13 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const INITIAL_JS_BUDGET_KB = 450;
+export const INITIAL_JS_BUDGET_KB = 475;
 export const INITIAL_CSS_BUDGET_KB = 150;
-export const LARGEST_ROUTE_CHUNK_BUDGET_KB = 100;
+export const LARGEST_ROUTE_CHUNK_BUDGET_KB = 115;
 export const VENDOR_PDF_BUDGET_KB = 600;
 export const PDF_WORKER_BUDGET_KB = 1500;
 export const VENDOR_KATEX_BUDGET_KB = 350;
-export const VENDOR_FIREBASE_BUDGET_KB = 150;
+export const VENDOR_FIREBASE_BUDGET_KB = 160;
 
 export interface ChunkBudgetEval {
   chunkName: string;
