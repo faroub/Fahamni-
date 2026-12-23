@@ -718,9 +718,11 @@ export function verifyAndParsePaymentWebhook(input: {
   rawBody: Buffer;
   headers: Record<string, string | string[] | undefined>;
   nowMs?: number;
+  env?: Record<string, string | undefined>;
 }): WebhookVerificationResult {
-  const chargilySecret = process.env.CHARGILY_WEBHOOK_SECRET?.trim() || '';
-  const genericSecret = process.env.PAYMENT_WEBHOOK_SECRET?.trim() || '';
+  const env = input.env ?? process.env;
+  const chargilySecret = env.CHARGILY_WEBHOOK_SECRET?.trim() || '';
+  const genericSecret = env.PAYMENT_WEBHOOK_SECRET?.trim() || '';
 
   if (!chargilySecret && !genericSecret) {
     return {
@@ -743,7 +745,7 @@ export function verifyAndParsePaymentWebhook(input: {
   const nowSec = Math.floor((input.nowMs ?? Date.now()) / 1000);
   const toleranceSec = Math.max(
     30,
-    Math.min(900, Number(process.env.PAYMENT_WEBHOOK_TOLERANCE_SECONDS) || 300)
+    Math.min(900, Number(env.PAYMENT_WEBHOOK_TOLERANCE_SECONDS) || 300)
   );
   const payloadSha256 = crypto.createHash('sha256').update(input.rawBody).digest('hex');
 
