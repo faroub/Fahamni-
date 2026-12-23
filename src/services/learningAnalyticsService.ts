@@ -21,6 +21,13 @@ import {
 
 export const ESTIMATED_MINUTES_PER_AI_EXCHANGE = 4;
 export const MAX_TASK_CREDITED_MINUTES = 60;
+
+/**
+ * Upper bound on AI-message rows scanned when estimating AI tutor activity.
+ * This is an approximation (used for streaks/quotas), so capping rows prevents
+ * unbounded memory/CPU for power users with large conversation histories.
+ */
+export const AI_ACTIVITY_ESTIMATE_ROW_LIMIT = 2000;
 export const BASELINE_GOAL_EFFECTIVE_DATE_UTC = '1970-01-01';
 
 export const VERIFIED_GRADED_ATTEMPT_TYPES = [
@@ -916,7 +923,8 @@ export async function loadEstimatedAiActivityForUser(
     .from(aiMessages)
     .innerJoin(aiConversations, eq(aiMessages.conversationId, aiConversations.id))
     .where(and(...conds))
-    .orderBy(desc(aiMessages.createdAt));
+    .orderBy(desc(aiMessages.createdAt))
+    .limit(AI_ACTIVITY_ESTIMATE_ROW_LIMIT);
 
   const byDateUtc = new Map<string, { exchanges: number; estimatedMinutes: number }>();
   const events: EstimatedAiActivity['events'] = [];
