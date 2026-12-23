@@ -158,6 +158,7 @@ export interface DocumentStorageAdapter {
 /* ------------------------------------------------------------------ */
 
 export const SAFE_STORAGE_KEY_RE = /^[a-f0-9-]{16,64}\.pdf$/i;
+export const SAFE_STAGING_KEY_RE = /^[a-f0-9-]{16,64}\.pdf\.tmp$/i;
 export const MAX_PDF_BYTES = 64 * 1024 * 1024; // 64 MB
 export const PDF_HEADER_RE = /^%PDF-[12]\.\d/;
 
@@ -174,7 +175,7 @@ function validateStorageKey(storageKey: string): void {
   }
 }
 
-function verifyPdfBufferIntegrity(
+export function verifyPdfBufferIntegrity(
   buffer: Buffer,
   expectedSizeBytes: number,
   expectedSha256: string,
@@ -269,7 +270,16 @@ export class LocalFilesystemAdapter implements DocumentStorageAdapter {
   }
 
   private resolveConfinedPath(storageKey: string): string {
-    validateStorageKey(storageKey);
+    if (
+      typeof storageKey !== 'string' ||
+      storageKey.includes('\0') ||
+      storageKey.includes('/') ||
+      storageKey.includes('\\') ||
+      storageKey.includes('..') ||
+      (!SAFE_STORAGE_KEY_RE.test(storageKey) && !SAFE_STAGING_KEY_RE.test(storageKey))
+    ) {
+      throw new DocumentStorageError(400, 'INVALID_STORAGE_KEY', 'Invalid document storage key.');
+    }
     const realRoot = this.ensureDir();
     const resolved = path.resolve(realRoot, storageKey);
     if (path.dirname(resolved) !== realRoot || !resolved.startsWith(realRoot + path.sep)) {
@@ -542,7 +552,7 @@ export class LocalFilesystemAdapter implements DocumentStorageAdapter {
     for (const name of diskEntries) {
       if (name === '.' || name === '..') continue;
       if (!name.startsWith(prefix)) continue;
-      if (!SAFE_STORAGE_KEY_RE.test(name)) continue;
+      if (!SAFE_STORAGE_KEY_RE.test(name) && !SAFE_STAGING_KEY_RE.test(name)) continue;
 
       const fullPath = path.resolve(realRoot, name);
       if (path.dirname(fullPath) !== realRoot || !fullPath.startsWith(realRoot + path.sep)) continue;
