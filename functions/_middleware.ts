@@ -1,0 +1,76 @@
+// Pages middleware types (local, since @cloudflare/workers-types is not installed)
+export interface PagesFunctionContext {
+  request: Request;
+  env: Record<string, unknown>;
+  waitUntil(promise: Promise<unknown>): void;
+  passThroughOnException(): void;
+  next(): Promise<Response>;
+}
+
+export interface MiddlewareHandler {
+  (context: PagesFunctionContext, next: () => Promise<Response>): Promise<Response | void>;
+}
+
+// CORS configuration - must match the app's allowed origins
+const ALLOWED_ORIGINS = new Set<string>([
+  'https://fahamni.pages.dev',
+  'https://www.fahamni.dz',
+  'https://fahamni.dz',
+]);
+
+// In development, allow localhost
+if (typeof process !== 'undefined' && process.env && process.env.NODE_ENV !== 'production') {
+  ALLOWED_ORIGINS.add('http://localhost:5173');
+  ALLOWED_ORIGINS.add('http://localhost:3000');
+  ALLOWED_ORIGINS.add('http://127.0.0.1:5173');
+  ALLOWED_ORIGINS.add('http://127.0.0.1:3000');
+}
+
+const ALLOWED_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
+const ALLOWED_HEADERS = [
+  'authorization',
+  'content-type',
+  'idempotency-key',
+  'x-admin-confirm',
+  'x-requested-with',
+];
+
+export const onRequest = async (
+  context: PagesFunctionContext,
+  next: () => Promise<Response>
+): Promise<Response> => {
+  const request = context.request;
+  const origin = request.headers.get('origin') || '';
+
+  // Handle CORS preflight
+  if (request.method === 'OPTIONS') {
+    const isAllowedOrigin = ALLOWED_ORIGINS.has(origin) || origin === '';
+    const headers: Record<string, string> = {
+      'access-control-max-age': '86400',
+      'access-control-allow-methods': ALLOWED_METHODS.join(', '),
+      'access-control-allow-headers': ALLOWED_HEADERS.join(', '),
+      vary: 'Origin',
+    };
+    if (isAllowedOrigin) {
+      headers['access-control-allow-origin'] = origin;
+      headers['access-control-allow-credentials'] = 'true';
+    }
+    return new Response(null, { status: 204, headers });
+  }
+
+  // Set CORS headers on all responses
+  const response = await next();
+
+  if (ALLOWED_ORIGINS.has(origin)) {
+    response.headers.set('access-control-allow-origin', origin);
+    response.headers.set('access-control-allow-credentials', 'true');
+  }
+
+  response.headers.set('vary', 'Origin');
+  response.headers.set('x-content-type-options', 'nosniff');
+  response.headers.set('referrer-policy', 'strict-origin-when-cross-origin');
+
+  return response;
+};
+
+export { ALLOWED_ORIGINS, ALLOWED_METHODS, ALLOWED_HEADERS };
