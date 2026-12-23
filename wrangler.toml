@@ -1,0 +1,54 @@
+# Cloudflare Pages + D1 configuration for FAHAMNI
+# Run: npx wrangler pages project create fahamni --production
+# Then: npx wrangler d1 create fahamni-db  (get database_id, update below)
+
+name = "fahamni"
+compatibility_date = "2026-12-23"
+
+# Pages build
+build_command = "npm run build"
+build_output = "dist"
+
+# Pages Functions directory (API routes live here)
+functions_directory = "functions"
+
+# ---------------------------------------------------------------------------
+# D1 Database binding
+# After creating the D1 DB, update database_id with the value from
+# `npx wrangler d1 info fahamni-db`
+# ---------------------------------------------------------------------------
+[[d1_databases]]
+binding = "DB"          // Available in Functions as env.DB
+database_name = "fahamni-db"
+database_id = ""        // <-- fill in after `npx wrangler d1 create fahamni-db`
+
+# ---------------------------------------------------------------------------
+# R2 Object Storage binding (exam + correction PDFs)
+# Replaces local filesystem + Google Drive read path
+# ---------------------------------------------------------------------------
+[[r2_buckets]]
+binding = "DOCUMENTS"   // Available in Functions as env.DOCUMENTS
+bucket_name = "fahamni-documents"
+preview_bucket_name = "fahamni-documents-preview"
+
+# ---------------------------------------------------------------------------
+# Environment variables / secrets
+# Set secrets with: npx wrangler secret put <NAME>
+# ---------------------------------------------------------------------------
+[vars]
+NODE_ENV = "production"
+LOG_LEVEL = "info"
+CORS_ALLOWED_ORIGINS = ""
+APP_URL = ""
+# Firebase Auth (client-side config, no admin SDK needed on Workers)
+FIREBASE_PROJECT_ID = ""
+FIREBASE_API_KEY = ""
+# AI
+GEMINI_MODEL = "gemini-4-hydrogen"
+# Payments (Chargily Pay V2)
+CHARGILY_MODE = "test"
+# Document storage mode for R2
+DOCUMENT_STORAGE_MODE = "r2"
+
+[observability]
+enabled = true
