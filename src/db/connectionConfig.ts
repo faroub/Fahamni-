@@ -238,12 +238,22 @@ export function resolvePgConnection(options?: {
     if (!parsed) {
       throw new Error(error || `Invalid PostgreSQL connection URL in ${selectedUrl.key}`);
     }
+    const resolvedDatabase = options?.databaseOverride || parsed.database;
+    const nodeEnv = (env.NODE_ENV || '').trim().toLowerCase();
+    // A DATABASE_URL must never bypass test-database name validation: in test
+    // mode the resolved database must be an isolated *_test database. This
+    // prevents a production DATABASE_URL from being used accidentally during QA.
+    if (nodeEnv === 'test' && !resolvedDatabase.endsWith('_test')) {
+      throw new Error(
+        `Refusing test-mode PostgreSQL connection to non-test database "${resolvedDatabase}" from ${selectedUrl.key}.`
+      );
+    }
     return {
       host: parsed.host,
       port: parsed.port,
       user: parsed.user,
       password: parsed.password,
-      database: options?.databaseOverride || parsed.database,
+      database: resolvedDatabase,
       useSsl: parsed.useSsl,
       isUnixSocketHost: false,
       isPooledEndpoint: parsed.isPooledEndpoint,
