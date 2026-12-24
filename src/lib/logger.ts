@@ -33,17 +33,20 @@ function isBrokenPipeError(err: unknown): boolean {
   return code === 'EPIPE' || code === 'ERR_STREAM_DESTROYED';
 }
 
-process.stdout?.on('error', (err) => {
-  if (isBrokenPipeError(err)) {
-    stdoutPipeBroken = true;
-  }
-});
-
-process.stderr?.on('error', (err) => {
-  if (isBrokenPipeError(err)) {
-    stderrPipeBroken = true;
-  }
-});
+if (typeof process !== 'undefined' && process && typeof process.stdout?.on === 'function') {
+  process.stdout.on('error', (err: unknown) => {
+    if (isBrokenPipeError(err)) {
+      stdoutPipeBroken = true;
+    }
+  });
+}
+if (typeof process !== 'undefined' && process && typeof process.stderr?.on === 'function') {
+  process.stderr.on('error', (err: unknown) => {
+    if (isBrokenPipeError(err)) {
+      stderrPipeBroken = true;
+    }
+  });
+}
 
 export function setMinLogLevel(level: LogLevel): void {
   activeMinLogLevel = level;
