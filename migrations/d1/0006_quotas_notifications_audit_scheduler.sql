@@ -37,7 +37,6 @@ CREATE TABLE IF NOT EXISTS ai_usage_ledger (
   metadata_json TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-  UNIQUE (profile_uid, endpoint, idempotency_key) WHERE idempotency_key IS NOT NULL,
   CHECK (units > 0),
   CHECK (daily_limit_snapshot > 0),
   CHECK (status IN ('RESERVED', 'CONSUMED', 'RELEASED', 'EXPIRED'))
@@ -148,3 +147,5 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 );
 
 CREATE INDEX IF NOT EXISTS schema_migrations_applied_at_idx ON schema_migrations(applied_at);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ai_usage_ledger_idempotency_uidx ON ai_usage_ledger(profile_uid, endpoint, idempotency_key) WHERE idempotency_key IS NOT NULL;

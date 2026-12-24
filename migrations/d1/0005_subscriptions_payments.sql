@@ -13,7 +13,6 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   current_period_end TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-  UNIQUE (profile_uid) WHERE status = 'ACTIVE',
   CHECK (price_dzd >= 0),
   CHECK (status IN ('PENDING_PAYMENT', 'ACTIVE', 'CANCELLED', 'EXPIRED', 'FAILED')),
   CHECK (plan_tier IN ('FREE', 'STUDENT_PRO', 'PREMIUM')),
@@ -45,9 +44,6 @@ CREATE TABLE IF NOT EXISTS payments (
   settled_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-  UNIQUE (profile_uid, idempotency_key) WHERE idempotency_key IS NOT NULL,
-  UNIQUE (provider_checkout_id) WHERE provider_checkout_id IS NOT NULL,
-  UNIQUE (provider_transaction_id) WHERE provider_transaction_id IS NOT NULL,
   CHECK (amount_dzd > 0),
   CHECK (status IN ('PENDING', 'COMPLETED', 'FAILED', 'CANCELLED')),
   CHECK (payment_purpose IN ('SUBSCRIPTION', 'WALLET_TOPUP')),
@@ -56,6 +52,11 @@ CREATE TABLE IF NOT EXISTS payments (
 
 CREATE INDEX IF NOT EXISTS payments_profile_idx ON payments(profile_uid);
 CREATE INDEX IF NOT EXISTS payments_status_idx ON payments(status);
+
+CREATE UNIQUE INDEX IF NOT EXISTS subscriptions_one_active_per_user_uidx ON subscriptions(profile_uid) WHERE status = 'ACTIVE';
+CREATE UNIQUE INDEX IF NOT EXISTS payments_profile_idempotency_uidx ON payments(profile_uid, idempotency_key) WHERE idempotency_key IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS payments_provider_checkout_uidx ON payments(provider_checkout_id) WHERE provider_checkout_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS payments_provider_transaction_uidx ON payments(provider_transaction_id) WHERE provider_transaction_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS wallet_ledger_entries (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -24,7 +24,7 @@ pages_build_output_dir = "./dist"
 binding = "fahamni_db"          
 database_name = "fahamni-db"
 database_id = "c52f7a62-1570-4300-abd8-9d665d2a8953"        
-
+migrations_dir = "migrations/d1"
 # ---------------------------------------------------------------------------
 # R2 Object Storage binding (exam + correction PDFs)
 # Replaces local filesystem + Google Drive read path
