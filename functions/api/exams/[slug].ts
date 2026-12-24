@@ -33,20 +33,33 @@ export const onRequestGet = async (context: any) => {
     //    students. Unpublished (DRAFT/ARCHIVED) exams are accessible only to
     //    DB-verified administrators. Return 404 (not 403) for inaccessible
     //    unpublished exams to avoid disclosing their existence.
+    let isAdmin = false;
     if (exam.publicationStatus !== 'PUBLISHED') {
-      let isAdmin = false;
+      try {
+        await requireAdmin(context, auth);
+        isAdmin = true;
+      } catch {
+        return errorResponse('Exam not found.', 404, 'EXAM_NOT_FOUND');
+      }
+    } else {
+      // Even published exams: check admin status to decide whether to expose
+      // privileged correction material (contentJson). We do not trust JWT claims;
+      // only a DB-verified admin may receive contentJson.
       try {
         await requireAdmin(context, auth);
         isAdmin = true;
       } catch {
         isAdmin = false;
       }
-      if (!isAdmin) {
-        return errorResponse('Exam not found.', 404, 'EXAM_NOT_FOUND');
-      }
     }
 
-    return jsonResponse({ exam });
+    // Strip privileged correction material (answer keys, solutions, rubrics,
+    // internal explanations) from student-facing responses. Only DB-verified
+    // administrators receive contentJson.
+    const { contentJson: _contentJson, ...safeExam } = exam as any;
+    const responseExam = isAdmin ? exam : safeExam;
+
+    return jsonResponse({ exam: responseExam });
   } catch (err: any) {
     if (err.status) {
       return errorResponse(err.message, err.status, err.code || 'ERROR');

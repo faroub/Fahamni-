@@ -61,7 +61,6 @@ export const onRequestGet = async (context: any) => {
         originalDocumentId: exams.originalDocumentId,
         viewCount: exams.viewCount,
         downloadCount: exams.downloadCount,
-        contentJson: exams.contentJson,
         createdAt: exams.createdAt,
         updatedAt: exams.updatedAt,
       })
