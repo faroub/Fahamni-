@@ -1,6 +1,6 @@
 import { createD1Db, authenticateRequest, jsonResponse, errorResponse, parseJsonBody } from '../_shared.ts';
 import { payments, studentProfiles } from '../../../src/db/schema.d1.ts';
-import { eq } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 import { createExternalCheckoutSession } from '../../../src/services/paymentGateway.ts';
 import crypto from 'crypto';
 
@@ -34,14 +34,42 @@ export const onRequestPost = async (context: any) => {
     const idempotencyKey = body.idempotencyKey || `topup:${token.uid}:${amountDzd}:${crypto.randomUUID()}`;
     const referenceCode = `TOPUP-${crypto.randomUUID().replace(/-/g, '').slice(0, 16).toUpperCase()}`;
 
-    // Check idempotency
+    // Check idempotency — scoped to authenticated user's UID
     const [existingPayment] = await db
       .select()
       .from(payments)
-      .where(eq(payments.idempotencyKey, idempotencyKey))
+      .where(
+        and(
+          eq(payments.profileUid, token.uid),
+          eq(payments.idempotencyKey, idempotencyKey)
+        )
+      )
       .limit(1);
 
     if (existingPayment) {
+      // Verify request parameters match the original transaction
+      if (existingPayment.amountDzd !== amountDzd) {
+        return errorResponse(
+          'Idempotency key reused with different amount.',
+          409,
+          'IDEMPOTENCY_MISMATCH'
+        );
+      }
+      if (existingPayment.provider !== paymentMethod) {
+        return errorResponse(
+          'Idempotency key reused with different payment method.',
+          409,
+          'IDEMPOTENCY_MISMATCH'
+        );
+      }
+      if (existingPayment.paymentPurpose !== 'WALLET_TOPUP') {
+        return errorResponse(
+          'Idempotency key reused with different transaction purpose.',
+          409,
+          'IDEMPOTENCY_MISMATCH'
+        );
+      }
+
       return jsonResponse({
         idempotentReplay: true,
         settlementRequired: true,
@@ -54,22 +82,60 @@ export const onRequestPost = async (context: any) => {
     }
 
     // Create durable pending payment transaction
-    const [inserted] = await db
-      .insert(payments)
-      .values({
-        profileUid: token.uid,
-        paymentPurpose: 'WALLET_TOPUP',
-        amountDzd,
-        currency: 'DZD',
-        provider: paymentMethod,
-        externalProvider: 'UNCONFIGURED_GATEWAY',
-        referenceCode,
-        idempotencyKey,
-        status: 'PENDING',
-        createdAt: now,
-        updatedAt: now,
-      })
-      .returning();
+    let inserted: any;
+    try {
+      const [result] = await db
+        .insert(payments)
+        .values({
+          profileUid: token.uid,
+          paymentPurpose: 'WALLET_TOPUP',
+          amountDzd,
+          currency: 'DZD',
+          provider: paymentMethod,
+          externalProvider: 'UNCONFIGURED_GATEWAY',
+          referenceCode,
+          idempotencyKey,
+          status: 'PENDING',
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning();
+      inserted = result;
+    } catch (insertErr: any) {
+      // Unique constraint violation — concurrent request already created this payment
+      // Re-fetch the existing payment for this user + key
+      const [concurrent] = await db
+        .select()
+        .from(payments)
+        .where(
+          and(
+            eq(payments.profileUid, token.uid),
+            eq(payments.idempotencyKey, idempotencyKey)
+          )
+        )
+        .limit(1);
+
+      if (concurrent) {
+        // Verify parameters match
+        if (concurrent.amountDzd !== amountDzd || concurrent.provider !== paymentMethod) {
+          return errorResponse(
+            'Idempotency key reused with different parameters.',
+            409,
+            'IDEMPOTENCY_MISMATCH'
+          );
+        }
+        return jsonResponse({
+          idempotentReplay: true,
+          settlementRequired: true,
+          amountDzd: concurrent.amountDzd,
+          paymentMethod: concurrent.provider,
+          referenceCode: concurrent.referenceCode,
+          status: concurrent.status,
+          createdAt: concurrent.createdAt,
+        }, 200);
+      }
+      throw insertErr;
+    }
 
     // Attempt to create external checkout session
     const checkoutResult = await createExternalCheckoutSession(
