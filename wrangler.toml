@@ -21,17 +21,17 @@ pages_build_output_dir = "./dist"
 # `npx wrangler d1 info fahamni-db`
 # ---------------------------------------------------------------------------
 [[d1_databases]]
-binding = "DB"          
+binding = "fahamni_db"          
 database_name = "fahamni-db"
-database_id = ""        
+database_id = "c52f7a62-1570-4300-abd8-9d665d2a8953"        
 
 # ---------------------------------------------------------------------------
 # R2 Object Storage binding (exam + correction PDFs)
 # Replaces local filesystem + Google Drive read path
 # ---------------------------------------------------------------------------
 [[r2_buckets]]
-binding = "DOCUMENTS"   
-bucket_name = "fahamni-documents"
+binding = "fahamni-docs"   
+bucket_name = "fahamni-docs"
 preview_bucket_name = "fahamni-documents-preview"
 
 # ---------------------------------------------------------------------------
