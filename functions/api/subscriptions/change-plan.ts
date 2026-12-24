@@ -1,4 +1,4 @@
-import { createD1Db, authenticateRequest, jsonResponse, errorResponse, parseJsonBody } from '../_shared.ts';
+import { createD1Db, authenticateRequest, authenticateRequestWithDb, jsonResponse, errorResponse, parseJsonBody } from '../_shared.ts';
 import { subscriptions, payments, auditLogs } from '../../../src/db/schema.d1.ts';
 import { eq, and } from 'drizzle-orm';
 import crypto from 'crypto';
@@ -18,7 +18,7 @@ const PLAN_AI_LIMITS: Record<string, number> = {
 
 export const onRequestPost = async (context: any) => {
   try {
-    const token = await authenticateRequest(context.request);
+    const token = await authenticateRequestWithDb(context.request, context.env);
     const db = await createD1Db(context.env);
     const body = await parseJsonBody<{ planTier?: string; billingCycle?: string }>(context.request);
 

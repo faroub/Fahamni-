@@ -1,9 +1,9 @@
-import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '../../_shared.ts';
+import { createD1Db, authenticateRequest, authenticateRequestWithDb, jsonResponse, errorResponse } from '../../_shared.ts';
 import { learningActivityEvents } from '../../../../src/db/schema.d1.ts';
 
 export const onRequestPost = async (context: any) => {
   try {
-    const token = await authenticateRequest(context.request);
+    const token = await authenticateRequestWithDb(context.request, context.env);
 
     let body: { activityType?: string; durationMinutes?: number; label?: string; subjectName?: string };
     try {

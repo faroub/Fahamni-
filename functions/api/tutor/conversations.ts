@@ -1,10 +1,10 @@
-import { createD1Db, authenticateRequest, jsonResponse, errorResponse, parseJsonBody } from '../_shared.ts';
+import { createD1Db, authenticateRequest, authenticateRequestWithDb, jsonResponse, errorResponse, parseJsonBody } from '../_shared.ts';
 import { aiConversations, aiMessages } from '../../../src/db/schema.d1.ts';
 import { eq, desc } from 'drizzle-orm';
 
 export const onRequestGet = async (context: any) => {
   try {
-    const token = await authenticateRequest(context.request);
+    const token = await authenticateRequestWithDb(context.request, context.env);
     const db = await createD1Db(context.env);
 
     const conversations = await db
@@ -24,7 +24,7 @@ export const onRequestGet = async (context: any) => {
 
 export const onRequestPost = async (context: any) => {
   try {
-    const token = await authenticateRequest(context.request);
+    const token = await authenticateRequestWithDb(context.request, context.env);
     const db = await createD1Db(context.env);
     const body = await parseJsonBody<{ title?: string; subjectName?: string }>(context.request);
 

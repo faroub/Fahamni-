@@ -1,10 +1,10 @@
-import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '../../_shared.ts';
+import { createD1Db, authenticateRequest, authenticateRequestWithDb, jsonResponse, errorResponse } from '../../_shared.ts';
 import { aiConversations, aiMessages } from '../../../../src/db/schema.d1.ts';
 import { eq } from 'drizzle-orm';
 
 export const onRequestGet = async (context: any) => {
   try {
-    const token = await authenticateRequest(context.request);
+    const token = await authenticateRequestWithDb(context.request, context.env);
     const db = await createD1Db(context.env);
 
     const conversationId = Number(context.params?.conversationId);
@@ -43,7 +43,7 @@ export const onRequestGet = async (context: any) => {
 
 export const onRequestPatch = async (context: any) => {
   try {
-    const token = await authenticateRequest(context.request);
+    const token = await authenticateRequestWithDb(context.request, context.env);
     const db = await createD1Db(context.env);
 
     const conversationId = Number(context.params?.conversationId);
@@ -102,7 +102,7 @@ export const onRequestPatch = async (context: any) => {
 
 export const onRequestDelete = async (context: any) => {
   try {
-    const token = await authenticateRequest(context.request);
+    const token = await authenticateRequestWithDb(context.request, context.env);
     const db = await createD1Db(context.env);
 
     const conversationId = Number(context.params?.conversationId);

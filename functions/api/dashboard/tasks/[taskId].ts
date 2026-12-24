@@ -1,10 +1,10 @@
-import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '../../_shared.ts';
+import { createD1Db, authenticateRequest, authenticateRequestWithDb, jsonResponse, errorResponse } from '../../_shared.ts';
 import { dailyStudyTasks } from '../../../../src/db/schema.d1.ts';
 import { eq } from 'drizzle-orm';
 
 export const onRequestPatch = async (context: any) => {
   try {
-    const token = await authenticateRequest(context.request);
+    const token = await authenticateRequestWithDb(context.request, context.env);
 
     const taskId = Number(context.params?.taskId);
     if (!Number.isInteger(taskId) || taskId <= 0) {
@@ -69,7 +69,7 @@ export const onRequestPatch = async (context: any) => {
 
 export const onRequestDelete = async (context: any) => {
   try {
-    const token = await authenticateRequest(context.request);
+    const token = await authenticateRequestWithDb(context.request, context.env);
 
     const taskId = Number(context.params?.taskId);
     if (!Number.isInteger(taskId) || taskId <= 0) {

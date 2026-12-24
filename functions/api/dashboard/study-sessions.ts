@@ -1,10 +1,10 @@
-import { createD1Db, authenticateRequest, jsonResponse, errorResponse, parseJsonBody } from '../_shared.ts';
+import { createD1Db, authenticateRequest, authenticateRequestWithDb, jsonResponse, errorResponse, parseJsonBody } from '../_shared.ts';
 import { learningActivityEvents } from '../../../src/db/schema.d1.ts';
 import { eq } from 'drizzle-orm';
 
 export const onRequestPost = async (context: any) => {
   try {
-    const token = await authenticateRequest(context.request);
+    const token = await authenticateRequestWithDb(context.request, context.env);
     const body = await parseJsonBody<{ durationMinutes?: number; label?: string; idempotencyKey?: string }>(context.request);
 
     // Validate duration (1-1440 minutes)

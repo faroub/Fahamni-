@@ -1,10 +1,10 @@
-import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '../../_shared.ts';
+import { createD1Db, authenticateRequest, authenticateRequestWithDb, jsonResponse, errorResponse } from '../../_shared.ts';
 import { studentProgress } from '../../../../src/db/schema.d1.ts';
 import { eq, and } from 'drizzle-orm';
 
 export const onRequestPost = async (context: any) => {
   try {
-    const token = await authenticateRequest(context.request);
+    const token = await authenticateRequestWithDb(context.request, context.env);
     const db = await createD1Db(context.env);
 
     const examId = Number(context.params?.examId);

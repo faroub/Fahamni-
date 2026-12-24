@@ -1,4 +1,4 @@
-import { createD1Db, authenticateRequest, jsonResponse, errorResponse, parseJsonBody } from '../_shared.ts';
+import { createD1Db, authenticateRequest, authenticateRequestWithDb, jsonResponse, errorResponse, parseJsonBody } from '../_shared.ts';
 import { payments, studentProfiles } from '../../../src/db/schema.d1.ts';
 import { eq, and } from 'drizzle-orm';
 import { createExternalCheckoutSession } from '../../../src/services/paymentGateway.ts';
@@ -6,7 +6,7 @@ import crypto from 'crypto';
 
 export const onRequestPost = async (context: any) => {
   try {
-    const token = await authenticateRequest(context.request);
+    const token = await authenticateRequestWithDb(context.request, context.env);
     const db = await createD1Db(context.env);
     const body = await parseJsonBody<{ amountDzd?: number; paymentMethod?: string; idempotencyKey?: string }>(context.request);
 

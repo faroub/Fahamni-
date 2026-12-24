@@ -1,4 +1,4 @@
-import { createD1Db, authenticateRequest, jsonResponse, errorResponse, parseJsonBody } from '../_shared.ts';
+import { createD1Db, authenticateRequest, authenticateRequestWithDb, jsonResponse, errorResponse, parseJsonBody } from '../_shared.ts';
 import { subjects, branches, exams, documents, examSolutions, auditLogs } from '../../../src/db/schema.d1.ts';
 import { eq } from 'drizzle-orm';
 import crypto from 'crypto';
@@ -26,7 +26,7 @@ function decodePdfBase64(b64: string): Buffer {
 
 export const onRequestPost = async (context: any) => {
   try {
-    const token = await authenticateRequest(context.request);
+    const token = await authenticateRequestWithDb(context.request, context.env);
     const db = await createD1Db(context.env);
     const body = await parseJsonBody<{ title?: string; program?: string; year?: number; subjectName?: string; branchName?: string; examPdfBase64?: string; solutionPdfBase64?: string; visibility?: string }>(context.request);
 

@@ -1,11 +1,11 @@
-import { createD1Db, authenticateRequest, requireAdmin, jsonResponse, errorResponse } from '../_shared.ts';
+import { createD1Db, authenticateRequest, authenticateRequestWithDb, requireAdmin, jsonResponse, errorResponse } from '../_shared.ts';
 import { exams } from '../../../src/db/schema.d1.ts';
 import { eq } from 'drizzle-orm';
 
 export const onRequestGet = async (context: any) => {
   try {
     // 1. Authenticate (JWT verified, claims validated)
-    const auth = await authenticateRequest(context.request);
+    const auth = await authenticateRequestWithDb(context.request, context.env);
 
     // 2. Get slug from path param
     const slug = context.params?.slug;
