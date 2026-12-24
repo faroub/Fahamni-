@@ -1,3 +1,4 @@
+import './helpers/force-test-db.ts';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -7,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import { DecodedIdToken } from 'firebase-admin/auth';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { setupIsolatedQaDatabase } from '../scripts/qa-db-setup.ts';
 import { z } from 'zod';
 import { db } from '../src/db/index.ts';
@@ -482,6 +483,16 @@ async function cleanup() {
 
 async function main() {
   await setupIsolatedQaDatabase();
+
+  // Defense in depth: refuse to run against any database that is not a *_test DB.
+  const dbNameRes = await db.execute(sql`SELECT current_database() AS db_name`);
+  const dbName = String(((dbNameRes.rows as Array<{ db_name?: string }>)[0]?.db_name) ?? '');
+  if (!dbName.endsWith('_test')) {
+    throw new Error(
+      `Refusing to run document storage security tests against non-test database "${dbName}".`
+    );
+  }
+
   console.log('=== TASK 09: Document Storage & PDF Delivery Security Suite ===\n');
   let harness: TestHarness | null = null;
 

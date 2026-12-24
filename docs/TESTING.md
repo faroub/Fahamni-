@@ -6,10 +6,10 @@ This document defines the automated testing architecture, isolated test database
 
 ## 1. Quick-Start Commands
 
-All automated tests run against the isolated **`fahamni_test`** D1 database (`SQL_DB_NAME=fahamni_test`) and temporary filesystem storage directories so development/production data in `fahamni` is never modified.
+All database-backed automated tests run against the isolated **PostgreSQL** `fahamni_test` database (`SQL_DB_NAME=fahamni_test`, enforced to end in `_test`) and temporary filesystem storage directories so development/production data in `fahamni` is never modified. Cloudflare-specific tests use mocked D1/R2 fixtures and do not require a database.
 
 ```bash
-# Start local D1 test database
+# Start the PostgreSQL test database (Docker Compose)
 npm run test:db:start
 
 # Run the complete QA pipeline (provisions fahamni_test + runs unit, api, e2e & frontend suites)
@@ -27,7 +27,7 @@ npm run test:frontend   # Static frontend audit + JSDOM React Testing Library su
 # Run full QA suite with V8 code coverage (c8) -> writes coverage/qa-report.json, coverage-summary.json & lcov.info
 npm run test:coverage
 
-# Stop local D1 test database
+# Stop the PostgreSQL test database
 npm run test:db:stop
 
 # Full local CI gate (typecheck + production build + bundle secret scan + full QA suite with coverage)
@@ -44,15 +44,17 @@ SQL_DB_NAME=fahamni_test NODE_ENV=test SCHEDULER_ENABLED=false GEMINI_API_KEY=qa
 
 ## 2. Isolated Test Database & Data Hygiene
 
-### Database Isolation Guard & Preflight Check (`checkD1Preflight`)
-- `scripts/run-qa-suite.ts` executes `checkD1Preflight(targetTestDb)` before initiating DB setup.
-- If D1 is unreachable or credentials fail, `npm test` outputs clear, copy-ready start instructions instead of emitting raw connection stack traces.
-- The guard verifies that the active D1 database ends with `_test` (default: `fahamni_test`) and aborts immediately if pointed at `fahamni` or any non-test database.
-- `scripts/qa-db-setup.ts` automatically executes five deterministic setup stages:
-  1. **Preflight Connection Check**: Validates D1 database binding and target `_test` database reachability.
-  2. **Database Provisioning**: Creates `fahamni_test` D1 database if missing.
-  3. **Schema Sync**: Pushes Drizzle schema (`src/db/schema.d1.ts`) via D1 migrations.
-  4. **SQL Migrations**: Applies idempotent SQL constraint & index migrations (`migrations/d1/0001-0006.sql`).
+### Database Isolation Guard & Preflight Check (`checkPostgresPreflight`)
+- `scripts/run-qa-suite.ts` executes `checkPostgresPreflight(targetTestDb)` before initiating DB setup.
+- If PostgreSQL is unreachable or credentials fail, `npm test` outputs clear, copy-ready start instructions instead of emitting raw connection stack traces.
+- The guard verifies that the active test database ends with `_test` (default: `fahamni_test`) and aborts immediately if pointed at `fahamni` or any non-test database.
+- `scripts/qa-db-setup.ts` automatically executes deterministic setup stages against PostgreSQL:
+  1. **Preflight Connection Check**: Validates the PostgreSQL connection and target `_test` database reachability.
+  2. **Database Provisioning**: Creates `fahamni_test` if missing.
+  3. **Schema Sync**: Pushes the Drizzle PostgreSQL schema (`src/db/schema.ts`) via `drizzle-kit push`.
+  4. **SQL Migrations**: Applies the PostgreSQL SQL migrations (`migrations/0001-0014*.sql`) via `scripts/migrate.ts`.
+  5. **Taxonomy Seeding**: Purges synthetic QA test profiles (`email LIKE '%.test'`, `email LIKE '%.local'`, `uid LIKE 'qa-%'`) and seeds deterministic Algerian ONEC taxonomy (`BAC`, `BEM`, `UNIVERSITY`, `MATH`, `PHY`, `SNV`, `3AS`, `4AM`, `L1`, `USTHB`, baseline course & lesson).
+- The D1 SQL files (`migrations/d1/*.sql`) are not used by the QA PostgreSQL setup; D1 is exercised by Cloudflare unit tests with mocked D1/R2 fixtures.
   5. **Taxonomy Seeding**: Purges synthetic QA test profiles (`email LIKE '%.test'`, `email LIKE '%.local'`, `uid LIKE 'qa-%'`) and seeds deterministic Algerian ONEC taxonomy (`BAC`, `BEM`, `UNIVERSITY`, `MATH`, `PHY`, `SNV`, `3AS`, `4AM`, `L1`, `USTHB`, baseline course & lesson).
 - Zero production customer data is ever read, copied, or mutated by tests.
 
@@ -96,9 +98,18 @@ The Playwright browser test suite (`tests/browser/e2e-critical-workflows.spec.ts
 
 ---
 
-## 5. Measured Test Suite Inventory
+## 5. Test suite inventory
 
-The following live numbers were observed by running `npm test` against `fahamni_test`:
+The authoritative suite list is `ALL_SUITES` in `scripts/run-qa-suite.ts` (30 files). Pass counts and durations are printed by the runner at execution and, with `--coverage`, captured in `coverage/qa-report.json`; they are not hard-coded in this guide. Current inventory by tier:
+
+- **Unit (24):** auth-rbac-security, financial-security, payment-security, ai-endpoint-security, ai-quota, db-atomicity, practice-exam-security, tutor-persistence, learning-analytics, document-storage-security, infra-production-security, qa-db-lifecycle, telemetry-security, structured-logger-security, mock-exam-hardening, doc-consistency, chargily-provider-contract, storage-failure-matrix, serverless-security, connection-config.unit, firebase-config.unit, cloudflare-functions-security, cloudflare-upload-r2-failure, deployment-config-audit.
+- **API (1):** api-routes-integration.
+- **E2E (1):** e2e-critical-workflows.
+- **Frontend (4):** frontend-audit-verification, frontend-components, frontend-routing, browser-storage.
+
+> **Historical snapshot:** The table below is a previously recorded run and is superseded by the runtime-generated results above. Regenerate current numbers with `npm run test:coverage` (or a tier script) and read `coverage/qa-report.json`.
+
+## 5a. Historical measured table (superseded)
 
 | Tier | Test File | Checks Passed | Duration | Coverage Focus |
 | :--- | :--- | :---: | :---: | :--- |
@@ -125,9 +136,11 @@ The following live numbers were observed by running `npm test` against `fahamni_
 
 ---
 
-## 6. Measured V8 Code Coverage (`c8`)
+## 6. Code coverage (`c8`)
 
-Measured across all application runtime modules (`functions/api/**/*.ts`, `src/**/*.ts`, `src/**/*.tsx`, excluding `src/main.tsx` and `*.d.ts`) from [`coverage/coverage-summary.json`](coverage/coverage-summary.json):
+Coverage is produced by `npm run test:coverage` (c8 V8 coverage) and summarized in `coverage/coverage-summary.json` / `coverage/lcov.info`; the authoritative numbers are those from the latest run, not values hard-coded here. The table below is a historical snapshot.
+
+> **Historical snapshot:** The percentages below were recorded in an earlier run and are superseded by the current `coverage/coverage-summary.json`.
 
 | Scope | Statements | Branches | Functions | Lines |
 | :--- | :---: | :---: | :---: | :---: |
@@ -154,8 +167,8 @@ The GitHub Actions workflow enforces sequential gates on every push and pull req
    - Scans `dist/` to ensure zero backend secrets or private keys leak into client assets (`npm run verify:secrets`).
    - Audits dependencies (`npm run audit:deps` -> `scripts/audit-dependencies.ts`), failing closed on any `critical` advisory, any unapproved `high` advisory, or any documented exception past its `reviewByDate`.
 2. **`qa-suite-and-coverage`**:
-   - Provisions an isolated D1 test database (`fahamni_test`).
-   - Initializes schema and migrations (`migrations/d1/0001-0006`), and academic taxonomy (`npx tsx scripts/qa-db-setup.ts`).
+   - Provisions an isolated PostgreSQL test database (`fahamni_test`, enforced to end in `_test`) via Docker Compose.
+   - Syncs the PostgreSQL schema (`drizzle-kit push`), applies PostgreSQL migrations (`migrations/0001-0014*.sql`), and seeds academic taxonomy (`npx tsx scripts/qa-db-setup.ts`).
    - Executes all automated test suites under `c8` V8 coverage (`npm run test:coverage -- --skip-db-setup`).
    - Uploads `coverage/qa-report.json`, `coverage/coverage-summary.json`, and `coverage/lcov.info` as CI artifacts.
 3. **`deploy-gate`**:

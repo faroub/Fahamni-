@@ -127,3 +127,4 @@ Legend: **Auth** = required authentication level; **Own** = resource ownership e
 
 ## Regression tests
 - `tests/cloudflare-authz-regression.test.ts` — 24 assertions covering owner-scoped queries for `master`, `submit-answer`, `favorite`, `requireAdmin` (non-admin/inactive), `upload-pdf` target/visibility validation, and telemetry metrics cap.
+- `tests/cloudflare-upload-r2-failure.test.ts` — drives the real `upload-pdf` handler with a verified RS256 admin token and a mock D1 (positional rows) plus an R2 bucket that fails on `put`; asserts `500 STORAGE_UPLOAD_FAILED` with no `documents` insert and no exam update (put precedes metadata insert), and that a failed `documents` insert deletes the R2 object and writes no exam link (`DB_INSERT_FAILED`). Guards the R2-failure/no-misleading-metadata invariant at the route level.

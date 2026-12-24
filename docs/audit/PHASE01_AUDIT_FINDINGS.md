@@ -1,3 +1,5 @@
+> **HISTORICAL RECORD — not current operational guidance.** This register documents the previous Express + PostgreSQL (Cloud SQL) + Vercel baseline and is preserved for audit traceability. Current architecture/deployment: [../ARCHITECTURE.md](../ARCHITECTURE.md), [../DEPLOYMENT.md](../DEPLOYMENT.md).
+
 # Phase 0 & 1 — Repository Baseline & CI Integrity: Audit Register
 
 **Review baseline commit:** `9a558cb24b26d5651d0cbcc4140a403fff8b14a9` (feat(db): add Neon and pooled connection support, 2026-12-15)

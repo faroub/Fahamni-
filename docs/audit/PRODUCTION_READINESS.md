@@ -1,3 +1,5 @@
+> **HISTORICAL RECORD — not current operational guidance.** This document describes the previous Express + PostgreSQL (Cloud SQL) + Vercel deployment and is preserved for audit traceability. The active Cloudflare target is documented in [../DEPLOYMENT.md](../DEPLOYMENT.md) and [../ARCHITECTURE.md](../ARCHITECTURE.md).
+
 # FAHAMNI — Production Readiness & Operations Checklist
 
 **Date:** 2026-12-03  

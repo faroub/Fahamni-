@@ -1,3 +1,5 @@
+> **HISTORICAL RECORD — not current operational guidance.** This document describes the previous Express + PostgreSQL (Cloud SQL) + Vercel architecture and is preserved for audit traceability. The active Cloudflare Pages + D1 + R2 architecture is in [../ARCHITECTURE.md](../ARCHITECTURE.md); deployment is in [../DEPLOYMENT.md](../DEPLOYMENT.md).
+
 # FAHAMNI — Architecture Review
 
 **Date:** 2026-12-23  

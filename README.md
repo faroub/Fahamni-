@@ -14,13 +14,21 @@ FAHAMNI runs on **Cloudflare Pages Functions** with **D1** (SQLite) database and
 | Database | Cloudflare D1 (SQLite via Drizzle ORM) |
 | Object Storage | Cloudflare R2 (PDFs, documents) |
 | Auth | Firebase Authentication (RS256 JWT verification) |
-| Frontend | React 19 + Vite 8 |
+| Frontend | React 19 + Vite 6 |
 | Schema | `src/db/schema.d1.ts` (Drizzle SQLite schema) |
-| Migrations | `migrations/d1/0001-0006.sql` |
+| Migrations | `migrations/d1/0001-0006.sql` (D1) · `migrations/0001-0014*.sql` (previous PostgreSQL) |
+
+> **Active vs legacy/alternate:** The active runtime is Cloudflare Pages Functions + D1 + R2 + Firebase (above). The repository also retains a previous Express 5 + PostgreSQL 16 + Vercel implementation (`server.ts`, `src/db/schema.ts`, `migrations/0001-0014*.sql`, `vercel.json`) used by local development and by routes not yet ported to Cloudflare (notably AI generation and PDF streaming/export). The QA suite provisions a PostgreSQL test database; Cloudflare-specific unit tests use mocked D1/R2. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the authoritative architecture and [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for deployment. Note: `npm run verify:migrations` validates the PostgreSQL migrations, not the D1 SQL files.
 
 ---
 
-## Supported Package Managers & Installation
+## Documentation and commands
+
+- Authoritative architecture: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+- Production deployment: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
+- Testing: [`docs/TESTING.md`](docs/TESTING.md) · Local development: [`docs/LOCAL_TESTING.md`](docs/LOCAL_TESTING.md)
+
+Every command in this README is a `package.json` script. External platform commands (Wrangler, Docker, PostgreSQL tools, Playwright browsers) are documented with their purpose in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md#10-command-reference-packagejson-vs-external-platform-commands) and are not `npm` scripts.
 
 FAHAMNI supports deterministic, clean installations using both **Bun** (primary) and **npm** (secondary). The primary lockfile is pinned in `bun.lock`.
 
@@ -49,7 +57,7 @@ npm install
 # Typecheck TypeScript source
 npm run lint
 
-# Build production bundle (Vite + wrangler)
+# Build production frontend bundle (Vite)
 npm run build
 
 # Verify D1 schema migrations
@@ -73,14 +81,7 @@ npm run ci
 
 ### QA Test Suite & Database Setup
 
-The QA test suite runs against an isolated **D1 test database** (`SQL_DB_NAME` ending in `_test`, e.g. `fahamni_test`). It **refuses** to execute against non-`_test` database names to prevent accidental mutation of development or production data.
-
-#### 1. Start Local D1 Test Database (Quickest)
-
-```bash
-# Starts local D1 test database via wrangler
-npm run test:db:start
-```
+The QA test suite provisions an isolated **PostgreSQL** test database (`SQL_DB_NAME` ending in `_test`, e.g. `fahamni_test`) via Docker Compose. It **refuses** to execute against non-`_test` database names to prevent accidental mutation of development or production data. Cloudflare-specific tests use mocked D1/R2 fixtures and do not require a real D1.
 
 #### 2. Run Test Suites
 
@@ -116,8 +117,8 @@ npm run test:db:stop
 ```
 
 > [!NOTE]
-> **D1 Preflight & Safety Guards**  
-> If D1 is stopped when running database tests, `npm test` prints clear, copy-ready start commands instead of emitting raw connection stack traces.
+> **PostgreSQL test-database preflight & safety guards**  
+> If the PostgreSQL test database is stopped when running database tests, `npm test` prints clear, copy-ready start commands instead of emitting raw connection stack traces.
 
 ### Continuous Integration (CI) Pipeline
 
@@ -129,8 +130,8 @@ npm run ci
 
 This command executes all CI validation stages sequentially:
 1. `npm run lint` — TypeScript static type-checking (`tsc --noEmit`).
-2. `npm run build` — Production Vite + wrangler build.
-3. `npm run verify:migrations` — D1 SQL migration verification and schema introspection.
+2. `npm run build` — Production Vite frontend build (`dist`).
+3. `npm run verify:migrations` — PostgreSQL migration verification on a fresh database (not D1 SQL).
 4. `npm run verify:secrets` — Secret scanner ensuring zero credentials or keys bleed into `dist/`.
 5. `npm run verify:bundle-budget` — Bundle size budget enforcement for entry, vendor, and route chunks.
 6. `npm run audit:deps` — Dependency vulnerability and advisory policy evaluation gate.
@@ -152,7 +153,7 @@ npm run audit:deps
 
 ## Dependency Graph & Peer Resolution Architecture
 
-- **Vite 8 & `@tailwindcss/vite`**: Expect `esbuild@^0.27.0 || ^0.28.0` (provided transitively by `tsx` / `esbuild@0.28.x`).
+- **Vite 6 & `@tailwindcss/vite`**: Expect a compatible transitive `esbuild` (provided by `tsx`/Vite).
 - **Drizzle Kit (`drizzle-kit@0.31.11`)**: Uses nested `esbuild@^0.25.4` (or `0.18.20` CLI utilities).
 - **Direct `esbuild` Dev Dependency**: Removed from root `package.json` because `esbuild` is not directly imported in application code. Removing the top-level constraint allows both `bun` and `npm` to construct a valid, unconflicted dependency tree.
 - **Drizzle ORM SQLite (`drizzle-orm/sqlite-core`)**: Used with Cloudflare D1 via `drizzle-orm/d1`.

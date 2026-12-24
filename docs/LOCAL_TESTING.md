@@ -1,6 +1,6 @@
 # Local Building, Running & Testing Guide — FAHAMNI
 
-This document provides a step-by-step walkthrough for building, running, and testing the **FAHAMNI** platform on your local machine using Cloudflare Pages Functions + D1 + R2.
+This document provides a step-by-step walkthrough for building, running, and testing **FAHAMNI** locally. There are two local modes: (a) the previous/alternate Express + PostgreSQL runtime via `npm run dev` (uses `.env`), and (b) Cloudflare Pages Functions + D1 + R2 via `npx wrangler pages dev` (uses bindings and `.dev.vars`). The automated QA suite provisions an isolated PostgreSQL `fahamni_test` database.
 
 ---
 
@@ -30,30 +30,36 @@ npm install
 
 ---
 
-## 3. Starting the Local D1 Test Database
+## 3. Starting the local PostgreSQL test database
 
-FAHAMNI runs against an isolated D1 test database (`SQL_DB_NAME=fahamni_test`).
+Database-backed tests use an isolated PostgreSQL `fahamni_test` database (the name must end in `_test`). `npm run test:db:start` starts the Docker Compose PostgreSQL container (`docker-compose.test.yml`, service `postgres-test`); it does **not** start D1 or the Pages dev server.
 
 ```bash
-# Starts the local D1 test database and Pages Functions dev server
 npm run test:db:start
 ```
 
+For local Cloudflare/D1 development, use `npx wrangler pages dev` with your D1/R2 bindings and `.dev.vars` (or `wrangler` local D1); that is a separate local mode from the PostgreSQL test container.
+
 > [!NOTE]
-> Environment defaults for local development and testing are pre-configured in [`.env.example`](../.env.example). No manual `.env` file setup is needed for standard local development or testing.
+> Defaults for the local Express/PostgreSQL runtime are documented in [`.env.example`](../.env.example). Cloudflare configuration uses `wrangler.toml` bindings/vars and secrets, not this `.env`.
 
 ---
 
-## 4. Running the Development Server
+## 4. Running the development server
 
-To run the application locally in development mode:
+**Previous/alternate runtime (Express + PostgreSQL):**
+```bash
+npm run dev
+# http://localhost:3000
+```
+This runs `server.ts` against PostgreSQL using `.env`.
 
+**Cloudflare Pages Functions + D1 + R2 (local):**
 ```bash
 npx wrangler pages dev
+# http://localhost:8788
 ```
-
-* Open **[http://localhost:8788](http://localhost:8788)** in your browser.
-* Pages Functions dev server runs API routes together with Vite Hot Module Replacement (HMR) for frontend components.
+This serves the Functions and static assets locally with bindings; provide `.dev.vars`/bindings for secrets and D1/R2.
 
 ---
 
@@ -69,8 +75,9 @@ npm run build
 npm run verify:secrets
 npm run verify:bundle-budget
 
-# 3. Preview production Pages Functions locally
-npx wrangler pages deploy --dry-run
+# 3. Preview locally (Functions + static)
+npx wrangler pages dev
+# (frontend only: npm run preview)
 ```
 
 ---
@@ -81,7 +88,7 @@ FAHAMNI contains automated test suites organized by tier:
 
 ### A. Run Full QA Suite
 ```bash
-# Provisions fahamni_test D1 database and runs all QA test suites
+# Provisions the PostgreSQL fahamni_test database and runs all QA test suites
 npm test
 ```
 
@@ -119,8 +126,8 @@ npm run ci
 
 The `npm run ci` command executes all CI validation stages sequentially:
 1. `npm run lint` — TypeScript static type-checking (`tsc --noEmit`).
-2. `npm run build` — Production Vite + wrangler build.
-3. `npm run verify:migrations` — D1 SQL migration verification.
+2. `npm run build` — Production Vite frontend build (`dist`).
+3. `npm run verify:migrations` — PostgreSQL migration verification on a fresh database (not D1 SQL).
 4. `npm run verify:secrets` — Secret scanner ensuring zero keys in `dist/`.
 5. `npm run verify:bundle-budget` — Bundle size budget enforcement.
 6. `npm run audit:deps` — Dependency vulnerability audit gate.

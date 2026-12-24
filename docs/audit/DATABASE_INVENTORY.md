@@ -1,3 +1,5 @@
+> **HISTORICAL RECORD — not current operational guidance.** This document describes the previous Express + PostgreSQL (Cloud SQL) + Vercel data layer and is preserved for audit traceability. The active D1 schema is `src/db/schema.d1.ts`; see [../ARCHITECTURE.md](../ARCHITECTURE.md) and [../DEPLOYMENT.md](../DEPLOYMENT.md).
+
 # FAHAMNI — Database Schema, Constraints, Indexes & Migrations Inventory (PROMPT 0)
 
 **Date:** 2026-11-30  

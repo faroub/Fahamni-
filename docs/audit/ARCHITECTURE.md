@@ -1,3 +1,5 @@
+> **HISTORICAL RECORD — not current operational guidance.** This document describes the previous Express + PostgreSQL (Cloud SQL) + Vercel implementation (before the Cloudflare Pages + D1 + R2 migration) and is preserved for audit traceability. Findings/status here reflect the past and may not describe the current codebase. For the active architecture see [../ARCHITECTURE.md](../ARCHITECTURE.md); for deployment see [../DEPLOYMENT.md](../DEPLOYMENT.md).
+
 # FAHAMNI — System Architecture & Module Inventory (PROMPT 0)
 
 **Date:** 2026-11-30  

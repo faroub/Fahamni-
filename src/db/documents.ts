@@ -131,7 +131,16 @@ export async function verifyDocumentStorageWritable(
 
 export function resolveConfinedPath(storageKey: string): string {
   validateStorageKeyLocal(storageKey);
-  return storageKey;
+  const root = path.resolve(getDocumentStorageRoot());
+  const resolved = path.resolve(root, storageKey);
+  if (path.dirname(resolved) !== root || !resolved.startsWith(root + path.sep)) {
+    throw new DocumentStorageError(
+      400,
+      'PATH_CONFINEMENT_VIOLATION',
+      'Document path escapes confined storage directory.'
+    );
+  }
+  return resolved;
 }
 
 function validateStorageKeyLocal(storageKey: string): void {
@@ -174,6 +183,11 @@ async function assertConfinedExistingFile(
     return { sizeBytes: result.sizeBytes };
   } catch (err) {
     if (err instanceof DocumentStorageError && err.code === 'DOCUMENT_FILE_MISSING') {
+      throw err;
+    }
+    // Preserve integrity/confinement errors (e.g. symlink or non-regular file)
+    // instead of masking them as a generic storage-unavailable error.
+    if (err instanceof DocumentStorageError && err.code === 'DOCUMENT_INTEGRITY_ERROR') {
       throw err;
     }
     throw new DocumentStorageError(
@@ -1470,6 +1484,30 @@ export async function reconcileOrphanedDocumentFiles(options?: {
   const gracePeriodMs = Math.max(0, options?.gracePeriodMs ?? 5 * 60 * 1000);
   const cutoffMs = Date.now() - gracePeriodMs;
 
+  // Fail closed: for local backends the storage root must already exist. Never
+  // create it here (that would mask an unmounted/missing mount and silently
+  // write into the wrong place). S3 is bucket-based and has no local root.
+  if (adapter.mode !== 's3') {
+    const root = adapter.rootOrBucket;
+    try {
+      const st = fs.statSync(root);
+      if (!st.isDirectory()) {
+        throw new DocumentStorageError(
+          503,
+          'DOCUMENT_STORAGE_UNAVAILABLE',
+          'Document storage directory is unavailable.'
+        );
+      }
+    } catch (err) {
+      if (err instanceof DocumentStorageError) throw err;
+      throw new DocumentStorageError(
+        503,
+        'DOCUMENT_STORAGE_UNAVAILABLE',
+        'Document storage directory is unavailable.'
+      );
+    }
+  }
+
   // Fail closed: if PostgreSQL cannot be queried, abort BEFORE reading/mutating any disk files
   const knownKeyList = options?.queryKnownKeys
     ? await options.queryKnownKeys()
@@ -1477,12 +1515,71 @@ export async function reconcileOrphanedDocumentFiles(options?: {
         (r) => r.storageKey
       );
   const knownKeys = new Set(knownKeyList);
-
-  const listResult = await adapter.list({});
   const diskPdfKeys = new Set<string>();
   const removedTempFiles: string[] = [];
   const removedOrphanPdfFiles: string[] = [];
   const removedSymlinks: string[] = [];
+
+  // Remove symlinks inside the storage root without following their targets.
+  // The adapter's list() intentionally omits symlinks, so scan the local root directly.
+  if (adapter.mode !== 's3') {
+    const root = adapter.rootOrBucket;
+    try {
+      const entries = await fs.promises.readdir(root);
+      for (const name of entries) {
+        if (!SAFE_STORAGE_KEY_RE.test(name) && !SAFE_STAGING_KEY_RE.test(name)) continue;
+        if (inFlightStorageKeys.has(name)) continue;
+        const fullPath = resolveConfinedPath(name);
+        let st: fs.Stats;
+        try {
+          st = await fs.promises.lstat(fullPath);
+        } catch {
+          continue;
+        }
+        if (st.isSymbolicLink()) {
+          // unlink removes the link itself, never the external target
+          await adapter.delete({ storageKey: name }).catch(() => {});
+          removedSymlinks.push(name);
+        }
+      }
+    } catch {
+      // Non-fatal: symlink cleanup must not abort orphan reconciliation.
+    }
+  }
+
+  // Remove unexpected non-PDF/staging stray files that the adapter's list() omits.
+  // Valid PDFs (SAFE_STORAGE_KEY_RE) and staging keys are left to the main loop below;
+  // known DB rows and in-flight uploads are never touched.
+  if (adapter.mode !== 's3') {
+    const root = adapter.rootOrBucket;
+    try {
+      const entries = await fs.promises.readdir(root, { withFileTypes: true });
+      for (const ent of entries) {
+        const name = ent.name;
+        if (SAFE_STORAGE_KEY_RE.test(name) || SAFE_STAGING_KEY_RE.test(name)) continue;
+        if (inFlightStorageKeys.has(name)) continue;
+        if (knownKeys.has(name)) continue;
+        const pastGrace = gracePeriodMs === 0 || Date.now() <= cutoffMs;
+        if (!pastGrace) continue;
+        if (!ent.isFile()) continue; // symlinks/dirs handled elsewhere
+        const fullPath = path.resolve(root, name);
+        if (path.dirname(fullPath) !== root || !fullPath.startsWith(root + path.sep)) continue;
+        try {
+          const st = await fs.promises.lstat(fullPath);
+          if (!st.isFile()) continue;
+        } catch {
+          continue;
+        }
+        // Remove directly: adapter.delete enforces the PDF key regex and would reject strays.
+        await fs.promises.unlink(fullPath).catch(() => {});
+        removedOrphanPdfFiles.push(name);
+      }
+    } catch {
+      // Non-fatal: stray cleanup must not abort orphan reconciliation.
+    }
+  }
+
+  const listResult = await adapter.list({});
 
   for (const entry of listResult.entries) {
     if (options?.signal?.aborted) {
@@ -1565,6 +1662,7 @@ export async function reconcileOrphanedDocumentFiles(options?: {
 
   const missingDiskFiles: string[] = [];
   for (const key of knownKeys) {
+    if (removedSymlinks.includes(key)) continue;
     if (!diskPdfKeys.has(key)) {
       missingDiskFiles.push(key);
     }
