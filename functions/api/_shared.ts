@@ -578,15 +578,4 @@ export function getUrlParam(request: Request, name: string): string | null {
   return url.searchParams.get(name);
 }
 
-/**
- * Get a path segment from the request URL.
- * segments[0] = 'api', segments[1] = resource, segments[2] = param value
- */
-export function getPathParam(request: Request, index: number): string | null {
-  const url = new URL(request.url);
-  const segments = url.pathname.split('/').filter(Boolean);
-  if (index >= 0 && index < segments.length) {
-    return segments[index];
-  }
-  return null;
-}
+
