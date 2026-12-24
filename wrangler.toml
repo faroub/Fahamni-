@@ -5,8 +5,14 @@
 name = "fahamni"
 compatibility_date = "2026-12-23"
 
-# Pages build output; the build command and `functions/` directory are
-# configured by Cloudflare Pages or supplied to `wrangler pages deploy`.
+# Pages build
+build_command = "npm run build"
+build_output = "dist"
+
+# Pages Functions directory (API routes live here)
+functions_directory = "functions"
+
+# Pages build output directory (used by wrangler pages deploy)
 pages_build_output_dir = "./dist"
 
 # ---------------------------------------------------------------------------
