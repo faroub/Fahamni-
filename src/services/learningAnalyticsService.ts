@@ -312,7 +312,7 @@ const SUBJECT_ALIAS_BUCKETS: Array<{ canonicalKeywords: string[]; aliases: strin
     aliases: ['math', 'maths', 'mathematique', 'mathematiques', 'رياضيات'],
   },
   {
-    canonicalKeywords: ['phys'],
+    canonicalKeywords: ['physique chimie', 'sciences physiques', 'physique', 'phys'],
     aliases: ['phys', 'physique', 'chimie', 'sciences physiques', 'فيزياء'],
   },
   {

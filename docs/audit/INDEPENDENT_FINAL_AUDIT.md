@@ -1,3 +1,5 @@
+> **HISTORICAL RECORD — not current operational guidance.** This document records findings from the previous Express + PostgreSQL (Cloud SQL) + Vercel implementation and is preserved for audit traceability. Current architecture/deployment: [../ARCHITECTURE.md](../ARCHITECTURE.md), [../DEPLOYMENT.md](../DEPLOYMENT.md).
+
 # FAHAMNI — Independent Final Security, Reliability & Release Audit
 
 > [!NOTE]
