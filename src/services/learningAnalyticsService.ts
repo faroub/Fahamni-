@@ -378,26 +378,39 @@ export function resolveCanonicalSubject(
     }
   }
 
-  // 2. Containment match (e.g., "Mathématiques (BAC 3AS)" -> "Mathématiques")
-  for (const s of subjectList) {
-    const normSub = normalizeTextToken(s.name);
-    if (normSub.length >= 4 && (normalized.includes(normSub) || normSub.includes(normalized))) {
-      return s;
-    }
-  }
-
-  // 3. Curated bilingual Algerian alias matching (e.g., "Maths (رياضيات)" -> "Mathématiques")
+  // 2. Curated bilingual Algerian alias matching (e.g., "Maths (رياضيات)" -> "Mathématiques")
+  //    Runs before containment so a subject hint like "Physique (فيزياء)" resolves to the
+  //    curated canonical (Physique-Chimie) rather than a bare containment hit.
   for (const bucket of SUBJECT_ALIAS_BUCKETS) {
     const inputMatchesAlias = bucket.aliases.some(
       (alias) => normalized === alias || normalized.includes(alias) || rawLower.includes(alias)
     );
     if (!inputMatchesAlias) continue;
 
-    const matched = subjectList.find((s) => {
+    // Pick the best candidate: longest matching canonical keyword, then longest normalized subject name.
+    let bestMatch: SubjectRef | null = null;
+    let bestScore = -1;
+    for (const s of subjectList) {
       const normSub = normalizeTextToken(`${s.name} ${s.code} ${s.arabicName}`);
-      return bucket.canonicalKeywords.some((kw) => normSub.includes(kw));
-    });
-    if (matched) return matched;
+      const matchedKw = bucket.canonicalKeywords
+        .filter((kw) => normSub.includes(kw))
+        .sort((a, b) => b.length - a.length)[0];
+      if (!matchedKw) continue;
+      const score = matchedKw.length * 1000 + normSub.length;
+      if (score > bestScore) {
+        bestScore = score;
+        bestMatch = s;
+      }
+    }
+    if (bestMatch) return bestMatch;
+  }
+
+  // 3. Containment match (e.g., "Mathématiques (BAC 3AS)" -> "Mathématiques")
+  for (const s of subjectList) {
+    const normSub = normalizeTextToken(s.name);
+    if (normSub.length >= 4 && (normalized.includes(normSub) || normSub.includes(normalized))) {
+      return s;
+    }
   }
 
   return null;
