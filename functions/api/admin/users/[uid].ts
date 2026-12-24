@@ -1,10 +1,10 @@
-import { createD1Db, authenticateRequest, jsonResponse, errorResponse, requireAdmin } from '../../_shared.ts';
-import { profiles, auditLogs } from '../../../../src/db/schema.d1.ts';
-import { eq } from 'drizzle-orm';
+import { createD1Db, authenticateRequest, authenticateRequestWithDb, jsonResponse, errorResponse, requireAdmin } from '../../_shared.ts';
+import { profiles, studentProfiles, auditLogs } from '../../../../src/db/schema.d1.ts';
+import { eq, sql } from 'drizzle-orm';
 
 export const onRequestPatch = async (context: any) => {
   try {
-    const token = await authenticateRequest(context.request);
+    const token = await authenticateRequestWithDb(context.request, context.env);
     await requireAdmin(context, token);
 
     const targetUid = String(context.params?.uid || '').trim();
@@ -35,7 +35,9 @@ export const onRequestPatch = async (context: any) => {
       if (!['FREE', 'STUDENT_PRO', 'PREMIUM'].includes(body.planTier)) {
         return errorResponse('Invalid plan tier.', 400, 'INVALID_PLAN_TIER');
       }
-      updates.planTier = body.planTier;
+      if (!body.reason || typeof body.reason !== 'string' || body.reason.trim().length < 3) {
+        return errorResponse('Reason required for plan tier change.', 400, 'REASON_REQUIRED');
+      }
     }
 
     if (Object.keys(updates).length === 0) {
@@ -53,6 +55,17 @@ export const onRequestPatch = async (context: any) => {
     }
 
     const current = existing[0] as unknown as { uid: string; role: string; isActive: boolean };
+    // Prevent self-lockout: an administrator cannot remove their own admin
+    // access or deactivate their own account (no documented recovery path).
+    const selfChange = targetUid === token.uid;
+    const selfRemovesAdmin =
+      selfChange &&
+      ((body.role !== undefined && body.role !== 'ADMIN') ||
+        (body.isActive !== undefined && body.isActive === false));
+    if (selfRemovesAdmin) {
+      return errorResponse('Cannot remove your own administrator access.', 400, 'SELF_LOCKOUT');
+    }
+
     const removesAdminAccess =
       (body.role !== undefined && body.role !== 'ADMIN') ||
       (body.isActive !== undefined && body.isActive === false && current.role === 'ADMIN');
@@ -71,26 +84,52 @@ export const onRequestPatch = async (context: any) => {
       }
     }
 
-    await db
-      .update(profiles)
-      .set(updates)
-      .where(eq(profiles.uid, targetUid));
-
-    try {
-      await db.insert(auditLogs).values({
+    // Commit the privileged change and its audit record atomically. The
+    // conditional UPDATE encodes the last-active-admin invariant so concurrent
+    // requests cannot bypass it; if it affects 0 rows we abort. If the audit
+    // insert fails, the transaction rolls back the role/status/entitlement update
+    // so a privileged change never succeeds without a traceable record.
+    await db.transaction(async (tx: any) => {
+      if (Object.keys(updates).length > 0) {
+        const res = await tx
+          .update(profiles)
+          .set(updates)
+          .where(
+            sql`${profiles.uid} = ${targetUid} AND NOT (
+              ${profiles.role} = 'ADMIN' AND ${profiles.isActive} = 1 AND
+              ${removesAdminAccess} = 1 AND
+              (SELECT COUNT(*) FROM ${profiles} WHERE ${profiles.role} = 'ADMIN' AND ${profiles.isActive} = 1 AND ${profiles.uid} != ${targetUid}) = 0
+            )`
+          )
+          .returning();
+        const rows = res as any[];
+        if (rows.length === 0 && removesAdminAccess) {
+          const err = new Error('Cannot remove the last active administrator.') as Error & { status?: number; code?: string };
+          err.status = 400;
+          err.code = 'LAST_ADMIN';
+          throw err;
+        }
+      }
+      if (body.planTier !== undefined) {
+        await tx
+          .update(studentProfiles)
+          .set({ planTier: body.planTier, updatedAt: new Date().toISOString() })
+          .where(eq(studentProfiles.profileUid, targetUid));
+      }
+      await tx.insert(auditLogs).values({
         actorUid: token.uid,
         action: 'ADMIN_USER_UPDATED',
         entityType: 'profile',
         entityId: targetUid,
         metadata: {
-          changes: Object.keys(updates),
+          changes: Object.keys(updates).concat(body.planTier !== undefined ? ['planTier'] : []),
           role: updates.role ?? current.role,
           isActive: updates.isActive ?? current.isActive,
+          planTier: body.planTier,
+          reason: body.reason,
         },
       });
-    } catch {
-      // Audit logging should not fail the request
-    }
+    });
 
     const updated = await db
       .select()

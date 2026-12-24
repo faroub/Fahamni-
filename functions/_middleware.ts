@@ -55,6 +55,9 @@ export const onRequest = async (
       headers['access-control-allow-origin'] = origin;
       headers['access-control-allow-credentials'] = 'true';
     }
+    headers['x-content-type-options'] = 'nosniff';
+    headers['x-frame-options'] = 'DENY';
+    headers['strict-transport-security'] = 'max-age=31536000; includeSubDomains';
     return new Response(null, { status: 204, headers });
   }
 
@@ -69,6 +72,16 @@ export const onRequest = async (
   response.headers.set('vary', 'Origin');
   response.headers.set('x-content-type-options', 'nosniff');
   response.headers.set('referrer-policy', 'strict-origin-when-cross-origin');
+  response.headers.set('x-frame-options', 'DENY');
+  response.headers.set('strict-transport-security', 'max-age=31536000; includeSubDomains');
+  response.headers.set(
+    'permissions-policy',
+    'camera=(), microphone=(), geolocation=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=()'
+  );
+  response.headers.set(
+    'content-security-policy',
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+  );
 
   return response;
 };

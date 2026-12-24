@@ -1,35 +1,44 @@
-import { createD1Db, authenticateRequest, authenticateRequestWithDb, jsonResponse, errorResponse } from '../_shared.ts';
+import { z } from 'zod';
+import { createD1Db, authenticateRequestWithDb, jsonResponse, errorResponse } from '../_shared.ts';
 import { profiles, studentProfiles } from '../../../src/db/schema.d1.ts';
 import { eq } from 'drizzle-orm';
+
+const profileSchema = z.object({
+  fullName: z.string().trim().min(1).max(120).optional(),
+  arabicName: z.string().trim().max(120).optional(),
+  preferredLang: z.enum(['ar', 'fr', 'en']).optional(),
+  educationLevel: z.string().trim().max(60).optional(),
+  academicYear: z.string().trim().max(20).optional(),
+  branch: z.string().trim().max(80).optional(),
+  wilaya: z.string().trim().max(80).optional(),
+  lycee: z.string().trim().max(120).optional(),
+  examCenter: z.string().trim().max(120).optional(),
+  matricule: z.string().trim().max(40).optional(),
+  phone: z.string().trim().max(30).optional(),
+  dailyGoalMinutes: z.number().int().min(1).max(1440).optional(),
+  targetGrade: z.number().min(0).max(20).optional(),
+  preferredDialect: z.enum(['mixte', 'arabe', 'francais']).optional(),
+  pedagogicStyle: z.enum(['rigorous', 'gentle', 'concise']).optional(),
+  autoOcrBareme: z.boolean().optional(),
+  darkFormulaMode: z.boolean().optional(),
+}).strict();
 
 export const onRequestPut = async (context: any) => {
   try {
     const token = await authenticateRequestWithDb(context.request, context.env);
 
-    let body: {
-      fullName?: string;
-      arabicName?: string;
-      preferredLang?: string;
-      educationLevel?: string;
-      academicYear?: string;
-      branch?: string;
-      wilaya?: string;
-      lycee?: string;
-      examCenter?: string;
-      matricule?: string;
-      phone?: string;
-      dailyGoalMinutes?: number;
-      targetGrade?: number;
-      preferredDialect?: string;
-      pedagogicStyle?: string;
-      autoOcrBareme?: boolean;
-      darkFormulaMode?: boolean;
-    };
+    let raw: unknown;
     try {
-      body = await context.request.json();
+      raw = await context.request.json();
     } catch {
       return errorResponse('Invalid JSON body.', 400, 'INVALID_JSON');
     }
+
+    const parsed = profileSchema.safeParse(raw);
+    if (!parsed.success) {
+      return errorResponse('Invalid request body.', 400, 'INVALID_INPUT');
+    }
+    const body = parsed.data;
 
     const db = await createD1Db(context.env);
 
