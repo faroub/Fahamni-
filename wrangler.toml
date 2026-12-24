@@ -18,16 +18,16 @@ functions_directory = "functions"
 # `npx wrangler d1 info fahamni-db`
 # ---------------------------------------------------------------------------
 [[d1_databases]]
-binding = "DB"          // Available in Functions as env.DB
+binding = "DB"          
 database_name = "fahamni-db"
-database_id = ""        // <-- fill in after `npx wrangler d1 create fahamni-db`
+database_id = ""        
 
 # ---------------------------------------------------------------------------
 # R2 Object Storage binding (exam + correction PDFs)
 # Replaces local filesystem + Google Drive read path
 # ---------------------------------------------------------------------------
 [[r2_buckets]]
-binding = "DOCUMENTS"   // Available in Functions as env.DOCUMENTS
+binding = "DOCUMENTS"   
 bucket_name = "fahamni-documents"
 preview_bucket_name = "fahamni-documents-preview"
 
