@@ -1,6 +1,6 @@
 import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '../../_shared.ts';
 import { studentProgress } from '../../../../src/db/schema.d1.ts';
-import { eq } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 
 export const onRequestPost = async (context: any) => {
   try {
@@ -15,14 +15,14 @@ export const onRequestPost = async (context: any) => {
     const [existing] = await db
       .select()
       .from(studentProgress)
-      .where(eq(studentProgress.examId, examId))
+      .where(and(eq(studentProgress.profileUid, token.uid), eq(studentProgress.examId, examId)))
       .limit(1);
 
     if (existing) {
       await db
         .update(studentProgress)
-        .set({ status: 'MASTERED' })
-        .where(eq(studentProgress.examId, examId));
+        .set({ status: 'MASTERED', masteryPercent: 100, updatedAt: new Date().toISOString() })
+        .where(and(eq(studentProgress.profileUid, token.uid), eq(studentProgress.examId, examId)));
       return jsonResponse({ examId, isMastered: true });
     }
 

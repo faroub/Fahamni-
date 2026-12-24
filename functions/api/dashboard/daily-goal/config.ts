@@ -17,6 +17,27 @@ export const onRequestPut = async (context: any) => {
       return errorResponse('goalType, targetMinutes, and targetExercises are required.', 400, 'MISSING_FIELDS');
     }
 
+    const validGoalTypes = ['TIME', 'EXERCISES'];
+    if (!validGoalTypes.includes(body.goalType)) {
+      return errorResponse('Invalid goalType. Must be TIME or EXERCISES.', 400, 'INVALID_GOAL_TYPE');
+    }
+    if (
+      typeof body.targetMinutes !== 'number' ||
+      !Number.isFinite(body.targetMinutes) ||
+      body.targetMinutes < 1 ||
+      body.targetMinutes > 1440
+    ) {
+      return errorResponse('targetMinutes must be between 1 and 1440.', 400, 'INVALID_TARGET_MINUTES');
+    }
+    if (
+      typeof body.targetExercises !== 'number' ||
+      !Number.isFinite(body.targetExercises) ||
+      body.targetExercises < 1 ||
+      body.targetExercises > 500
+    ) {
+      return errorResponse('targetExercises must be between 1 and 500.', 400, 'INVALID_TARGET_EXERCISES');
+    }
+
     const db = await createD1Db(context.env);
 
     const today = new Date().toISOString().slice(0, 10);

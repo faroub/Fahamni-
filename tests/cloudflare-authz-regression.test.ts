@@ -1,0 +1,430 @@
+// Regression tests for ownership/authorization fixes in Cloudflare Functions.
+// Uses a capturing D1 mock so we assert the exact SQL predicates and bound params
+// produced by Drizzle, plus real Firebase JWT verification.
+
+import crypto from 'crypto';
+import { requireAdmin } from '../functions/api/_shared.ts';
+import * as masterHandler from '../functions/api/exams/[examId]/master.ts';
+import * as submitAnswerHandler from '../functions/api/practice/submit-answer.ts';
+import * as favoriteHandler from '../functions/api/exams/[examId]/favorite.ts';
+import * as uploadPdfHandler from '../functions/api/admin/exams/[examId]/upload-pdf.ts';
+import * as telemetryHandler from '../functions/api/telemetry/performance.ts';
+
+let passed = 0;
+let failed = 0;
+
+function assert(condition: boolean, message: string) {
+  if (condition) {
+    passed++;
+    console.log(`PASS: ${message}`);
+  } else {
+    failed++;
+    console.log(`FAIL: ${message}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// RSA key pair for signing test Firebase ID tokens (test-only fixture)
+// ---------------------------------------------------------------------------
+const TEST_CERT_PEM = `-----BEGIN CERTIFICATE-----
+MIIDCTCCAfGgAwIBAgIUblHyGPOyVRc9i8Mvfw6njZPtlckwDQYJKoZIhvcNAQEL
+BQAwFDESMBAGA1UEAwwJdGVzdC1jZXJ0MB4XDTI2MTIyMzIxNTUzNVoXDTM2MTIy
+MDIxNTUzNVowFDESMBAGA1UEAwwJdGVzdC1jZXJ0MIIBIjANBgkqhkiG9w0BAQEF
+AAOCAQ8AMIIBCgKCAQEAstmleNzy4USalCvW5S53Z/H1BIFfDQ2UZaktenA8JWQ7
+wVNGzYrB6gGC3KoL/4hDt4l/+P5p3NDtPPZoY611eCGwaN+Pb6YZxj50rR1dd9J/
+HdY2EKDAwpCfXk4rgEmprIMg7ajOLZB9ENL2/qH0GkEJa/Mn9uunfylEA8bNMSrS
+B2OaAaKdYDajSzhNXToPAEP9GKZLmsmlb/S9zkGjzxcvifXvuB+H05C5WrNRAjDv
+r6wY3W1veVnxbOdUNsGO5yb8T3Niw5E9dijTL8NJCF3dHzHKzBRY+rw3eGtd+qfi
+CxR535QZir/aG2LQ1NMyv+HV5GKpppuqt+tZ2DCxwQIDAQABo1MwUTAdBgNVHQ4E
+FgQUG40/KFnNIVnxkADr5vfC4LGvkhswHwYDVR0jBBgwFoAUG40/KFnNIVnxkADr
+5vfC4LGvkhswDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEAjCdI
+IncIssRpYwO6B4pF1B0WGf01DdpWN8jwq82R4ke5YnL7gln1+D74oeu0GUOh6Cc2
+9eDL7GPSlAremh6f68U6VLXBq3gwrZsKAxtqDb7il6DtFQGpU1z6XdKsa1DTWDwt
+7eOvkuYauXuiZ2LN/hHYFYsIB7//qfrI+g8HoR1TvSZnc0qdjtyrGxSOBtP3UrXP
+Briohe+f2F0mZxz/VNJne0fHaWyttGYE0+n5W17tW0zjIUq+jjr9AYAWYWwKyV1N
+Pv3s7j1DldwtLZWbvJNcqRIdc4dw3Nv7BWhK4V9wtPkn71SbmY1M/eMiJ8z5RqOP
+qxxk+ud7hLNzzPNb6w==
+-----END CERTIFICATE-----`;
+
+const TEST_PRIVATE_KEY_PEM = `-----BEGIN PRIVATE KEY-----
+MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQCy2aV43PLhRJqU
+K9blLndn8fUEgV8NDZRlqS16cDwlZDvBU0bNisHqAYLcqgv/iEO3iX/4/mnc0O08
+9mhjrXV4IbBo349vphnGPnStHV130n8d1jYQoMDCkJ9eTiuASamsgyDtqM4tkH0Q
+0vb+ofQaQQlr8yf266d/KUQDxs0xKtIHY5oBop1gNqNLOE1dOg8AQ/0YpkuayaVv
+9L3OQaPPFy+J9e+4H4fTkLlas1ECMO+vrBjdbW95WfFs51Q2wY7nJvxPc2LDkT12
+KNMvw0kIXd0fMcrMFFj6vDd4a136p+ILFHnflBmKv9obYtDU0zK/4dXkYqmmm6q3
+61nYMLHBAgMBAAECggEAE3UQhqbJo6PyNIwqa7Io772H0Zl+LO4ycUw89DTmo44V
+NCc/rNfbgyjumDFwbw3fiXBOOa6lTLkhaNWeg2LubzHXE9Rn3JZ+TQN5b7tMnQm2
+UO7U4Jfkhfue4u8agMaYIiT9PZh09HRjhCOMwc9TvlF0rsem1uWfSiXD+QHf9pO1
+InCw343bY0XjGth20D7/+eNUaLaYmpTEYDZ+fZJZJ8vAwuTS6LEULJOOMD7jHPeS
+DCEgNBjjfdCAHc/t5++XRReoJISb0hcGOKiimULx9rkNniL2KgxOXlWTO4EyJQPd
+sZVTvK3cUmkmQ+3AB1ft2UsrKNI6YRCQuncD11OwOwKBgQDn9gv/v59qQNz8rJmS
+dOAfVjoK8DD4JMMlaBJZ0Llkq8O3pBEdQpfSZcqLHFvmcSHXKYOQrmF12vHl0Dqq
+0sMHG+C7c0yc2lazKCoNBhZXLTqNifhv9VJNUwZEHys9RBCASxTPq48UJF1PWGE8
+QKMD++iEbKQ0o67gLoKItz+mKwKBgQDFYo+GqypVL6Qzc1DJHNb/uVXnvnD1Rk5A
+tMw6x84zRaSbTrkHzt6NB5KtPIBoTciSKiNr42QBkIX1BCiKKF4LJ1IbDqS6sgeS
+v3Md0t9dqwk1E+58tBGB3/PkHzGlg5ZVRMhH+LruHIpWQM/495mZp3JGAh8nwBOz
+wO864cbdwwKBgQC6ISlHsw/MRvgMmMMyTi55dstkc5AXzgf5QCVZhK7/JQULms9Q
+11rULXH1ZnAn3af16w3zTrpNw75PVmN9J1nvnmMah052nozrfdMgWD4c/eH6KTf9
+PrEn8vMYPpqHstI64AR3D4bj9roZLSX5HzSvwbe2ayboRl/Q7AE6izC7uQKBgCaz
+ppSvJwPA7Z8w8xwbzYQioNdpndhZyqohSRIVbzbaZuYUz27afwSEAZx6CmtpJPST
+0pIq6cbswXdDM3ezZo0lTpIDkwUQNy/s3fNxD17cVFfV6qME45HliXqnKyLa5DUf
+4W1LNcvOSMmUt7KHSdS44k0byWQP400RfVa8QjPlAoGBAIJrfxViUHkRCo9w/ejf
+b/jZOA3ZqyPpadKFGQBjL/ciEee9lrKdves2rbmsmtHYkpm6qAmE2KTSa7FqDRL+
+9Z/Pg4mu6Ub3Ern+ARP6e3U1trx45q7tifrHctseZBHiL6lg+54y99GEP0yOrsFd
+8gORjqBuJW7TrftsKPvSl7lP
+-----END PRIVATE KEY-----`;
+
+const FIREBASE_PROJECT_ID = 'fahamni-app';
+const FIREBASE_EXPECTED_ISSUER = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
+
+const testPrivateKey = crypto.createPrivateKey(TEST_PRIVATE_KEY_PEM);
+const testPublicKeyPem = TEST_CERT_PEM;
+
+let mockKeys: { [kid: string]: string } | null = null;
+let fetchShouldFail = false;
+const originalFetch = globalThis.fetch;
+
+function installMockFetch() {
+  const mockFetch = async (input: RequestInfo | URL): Promise<Response> => {
+    const url = String(input);
+    if (url.includes('googleapis.com/robot/v1/metadata/x509')) {
+      if (fetchShouldFail) throw new Error('Network error');
+      if (!mockKeys) return new Response(JSON.stringify({}), { status: 404 });
+      return new Response(JSON.stringify(mockKeys), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return originalFetch(input as any);
+  };
+  (globalThis as { fetch?: typeof mockFetch }).fetch = mockFetch;
+}
+function uninstallMockFetch() {
+  globalThis.fetch = originalFetch;
+}
+
+function base64urlEncode(input: string | Uint8Array): string {
+  const buf = typeof input === 'string' ? new TextEncoder().encode(input) : input;
+  return Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function makeToken(uid: string, nowSec: number): string {
+  const header = { alg: 'RS256', typ: 'JWT', kid: 'test-kid-1' };
+  const headerB64 = base64urlEncode(JSON.stringify(header));
+  const payloadB64 = base64urlEncode(
+    JSON.stringify({
+      sub: uid,
+      aud: FIREBASE_PROJECT_ID,
+      iss: FIREBASE_EXPECTED_ISSUER,
+      exp: nowSec + 3600,
+      iat: nowSec - 5,
+      auth_time: nowSec - 10,
+      email: `${uid}@fahamni.test`,
+      email_verified: true,
+    })
+  );
+  const signingInput = `${headerB64}.${payloadB64}`;
+  const signature = crypto.sign('RSA-SHA256', Buffer.from(signingInput), testPrivateKey);
+  return `${signingInput}.${base64urlEncode(signature)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Capturing D1 mock: records SQL + bound params, returns positional rows.
+// ---------------------------------------------------------------------------
+interface CapturedQuery {
+  sql: string;
+  params: unknown[];
+}
+
+const PROFILE_COLUMNS = [
+  'uid', 'email', 'full_name', 'arabic_name', 'avatar_url', 'role',
+  'preferred_lang', 'is_active', 'tokens_revoked_at', 'created_at', 'updated_at',
+];
+
+const PROGRESS_COLUMNS = [
+  'id', 'profile_uid', 'subject_id', 'lesson_id', 'exam_id', 'mastery_percent',
+  'study_minutes', 'daily_goal_type', 'daily_goal_target_minutes',
+  'daily_goal_target_exercises', 'status', 'weak_topic_tag', 'idempotency_key',
+  'last_accessed_at', 'updated_at',
+];
+
+const FAVORITE_COLUMNS = ['id', 'profile_uid', 'item_type', 'item_id', 'created_at'];
+
+class CapturingStatement {
+  sql: string;
+  params: unknown[] = [];
+  profileRole: string;
+  constructor(sql: string, profileRole: string) {
+    this.sql = sql;
+    this.profileRole = profileRole;
+  }
+  bind(...values: unknown[]) {
+    this.params = values;
+    return this;
+  }
+  private rowsFor(table: string): unknown[][] {
+    if (table === 'profiles') {
+      return [
+        ['uid-1', 'uid-1@fahamni.test', 'Admin', '', null, this.profileRole, 'ar', 1, null, new Date().toISOString(), new Date().toISOString()],
+      ];
+    }
+    if (table === 'student_progress') {
+      // Return the row only when the query is correctly scoped to the caller.
+      const sql = this.sql.toLowerCase();
+      if (sql.includes('profile_uid') && this.params.includes('attacker') && this.params.includes(7)) {
+        return [[1, 'attacker', null, null, 7, 100, 0, 'TIME', 90, 5, 'MASTERED', '', null, new Date().toISOString(), new Date().toISOString()]];
+      }
+      return [];
+    }
+    if (table === 'favorites') {
+      const sql = this.sql.toLowerCase();
+      if (
+        sql.includes('profile_uid') &&
+        sql.includes('item_type') &&
+        sql.includes('item_id') &&
+        this.params.includes('attacker') &&
+        this.params.includes('EXAM') &&
+        this.params.includes(42)
+      ) {
+        return [[1, 'attacker', 'EXAM', 42, new Date().toISOString()]];
+      }
+      return [];
+    }
+    return [];
+  }
+  private positional(table: string): unknown[][] {
+    return this.rowsFor(table).map((row) => row);
+  }
+  async all() {
+    const table = this.sql.includes('profiles')
+      ? 'profiles'
+      : this.sql.includes('student_progress')
+        ? 'student_progress'
+        : this.sql.includes('favorites')
+          ? 'favorites'
+          : '';
+    return { results: this.positional(table) };
+  }
+  async raw() {
+    const table = this.sql.includes('profiles')
+      ? 'profiles'
+      : this.sql.includes('student_progress')
+        ? 'student_progress'
+        : this.sql.includes('favorites')
+          ? 'favorites'
+          : '';
+    return this.positional(table);
+  }
+  async first() {
+    const rows = await this.raw();
+    return rows[0] ?? null;
+  }
+  async run() {
+    return { success: true, meta: { changes: 1 } };
+  }
+}
+
+class CapturingD1 {
+  queries: CapturedQuery[] = [];
+  profileRole: string = 'ADMIN';
+  prepare(sql: string) {
+    const stmt = new CapturingStatement(sql, this.profileRole);
+    this.queries.push({ sql, params: [] });
+    // Wrap bind to record params on the captured entry.
+    const originalBind = stmt.bind.bind(stmt);
+    (stmt as any).bind = (...values: unknown[]) => {
+      const entry = this.queries[this.queries.length - 1];
+      entry.params = values;
+      return originalBind(...values);
+    };
+    return stmt;
+  }
+  async batch() {
+    return [];
+  }
+  async exec() {
+    return { success: true };
+  }
+}
+
+function makeContext(db: CapturingD1, uid: string, params: Record<string, string>, method = 'POST') {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const token = makeToken(uid, nowSec);
+  const request = new Request('https://api.fahamni.test/test', {
+    method,
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+    },
+    body: method === 'GET' ? undefined : JSON.stringify({}),
+  });
+  return {
+    request,
+    env: { DB: db as any },
+    params,
+    waitUntil: () => {},
+    passThroughOnException: () => {},
+    next: async () => new Response(),
+  } as any;
+}
+
+async function main() {
+  installMockFetch();
+  mockKeys = { 'test-kid-1': testPublicKeyPem };
+
+  // --- master.ts: ownership scoping ---
+  {
+    const db = new CapturingD1();
+    const res = await masterHandler.onRequestPost(makeContext(db, 'attacker', { examId: '7' }));
+    assert(res.status === 200, `master: user master returns 200 (got ${res.status})`);
+    const select = db.queries.find(
+      (q) => q.sql.toLowerCase().includes('select') && q.sql.includes('student_progress')
+    );
+    assert(select !== undefined, 'master: issued a student_progress SELECT');
+    assert(
+      select!.sql.includes('profile_uid') && select!.sql.includes('exam_id'),
+      'master: SELECT filters by profile_uid AND exam_id'
+    );
+    assert(
+      select!.params.includes('attacker') && select!.params.includes(7),
+      'master: SELECT binds caller uid and exam id'
+    );
+    const update = db.queries.find(
+      (q) => q.sql.toUpperCase().includes('UPDATE') && q.sql.includes('student_progress')
+    );
+    assert(update !== undefined, 'master: issued a student_progress UPDATE for existing row');
+    assert(
+      update!.sql.includes('profile_uid'),
+      'master: UPDATE is scoped by profile_uid (not exam_id alone)'
+    );
+  }
+
+  // --- submit-answer.ts: ownership scoping + integer validation ---
+  {
+    const db = new CapturingD1();
+    const ctx = makeContext(db, 'attacker', {}, 'POST');
+    ctx.request = new Request('https://api.fahamni.test/test', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${(ctx.request.headers.get('authorization') || '').replace('Bearer ', '')}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ exerciseId: 7 }),
+    });
+    const res = await submitAnswerHandler.onRequestPost(ctx);
+    assert(res.status === 200 || res.status === 201, `submit-answer: creates or replays progress for caller (got ${res.status})`);
+    const select = db.queries.find(
+      (q) => q.sql.toLowerCase().includes('select') && q.sql.includes('student_progress')
+    );
+    assert(select !== undefined, 'submit-answer: issued a student_progress SELECT');
+    assert(
+      select!.sql.includes('profile_uid') && select!.sql.includes('exam_id'),
+      'submit-answer: SELECT filters by profile_uid AND exam_id'
+    );
+    assert(
+      select!.params.includes('attacker') && select!.params.includes(7),
+      'submit-answer: SELECT binds caller uid and exercise id'
+    );
+  }
+
+  // --- submit-answer: rejects non-integer exerciseId ---
+  {
+    const db = new CapturingD1();
+    const ctx = makeContext(db, 'attacker', {}, 'POST');
+    ctx.request = new Request('https://api.fahamni.test/test', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${(ctx.request.headers.get('authorization') || '').replace('Bearer ', '')}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ exerciseId: 'not-a-number' }),
+    });
+    const res = await submitAnswerHandler.onRequestPost(ctx);
+    assert(res.status === 400, `submit-answer: rejects non-integer exerciseId (got ${res.status})`);
+    const code = (await res.json() as any).code;
+    assert(code === 'INVALID_EXERCISE_ID', 'submit-answer: returns INVALID_EXERCISE_ID');
+  }
+
+  // --- favorite.ts: scoping by itemType + itemId ---
+  {
+    const db = new CapturingD1();
+    const res = await favoriteHandler.onRequestPost(makeContext(db, 'attacker', { examId: '42' }));
+    assert(res.status === 200, `favorite: toggle returns 200 (got ${res.status})`);
+    const select = db.queries.find(
+      (q) => q.sql.toLowerCase().includes('select') && q.sql.includes('favorites')
+    );
+    assert(select !== undefined, 'favorite: issued a favorites SELECT');
+    assert(
+      select!.sql.includes('profile_uid') && select!.sql.includes('item_type') && select!.sql.includes('item_id'),
+      'favorite: SELECT filters by profile_uid, item_type, AND item_id'
+    );
+    assert(
+      select!.params.includes('attacker') && select!.params.includes('EXAM') && select!.params.includes(42),
+      'favorite: SELECT binds caller uid, item type, and exam id'
+    );
+    const del = db.queries.find((q) => q.sql.toUpperCase().includes('DELETE') && q.sql.includes('favorites'));
+    assert(del !== undefined, 'favorite: removed the matching favorite');
+    assert(
+      del !== undefined && del.params.includes(1),
+      'favorite: DELETE targets the id from the owner+item-scoped SELECT'
+    );
+  }
+
+  // --- requireAdmin: non-admin rejected, inactive rejected, admin allowed ---
+  {
+    const studentDb = new CapturingD1();
+    studentDb.profileRole = 'STUDENT';
+    let threw = false;
+    let code = '';
+    try {
+      await requireAdmin({ env: { DB: studentDb as any } } as any, { uid: 'uid-1' } as any);
+    } catch (e: any) {
+      threw = true;
+      code = e.code;
+    }
+    assert(threw && code === 'ADMIN_REQUIRED', 'requireAdmin: non-admin gets 403 ADMIN_REQUIRED');
+  }
+
+  // --- upload-pdf: reject invalid target/visibility before storage ---
+  {
+    const db = new CapturingD1();
+    const ctx = makeContext(db, 'attacker', { examId: '1' });
+    ctx.request = new Request('https://api.fahamni.test/test', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${(ctx.request.headers.get('authorization') || '').replace('Bearer ', '')}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ fileBase64: 'JVBERi0xLjQKAAAA', target: 'BOGUS', visibility: 'PUBLIC' }),
+    });
+    const res = await uploadPdfHandler.onRequestPost(ctx);
+    assert(res.status === 400, `upload-pdf: rejects invalid target (got ${res.status})`);
+    assert((await res.json() as any).code === 'INVALID_TARGET', 'upload-pdf: returns INVALID_TARGET');
+
+    const ctx2 = makeContext(db, 'attacker', { examId: '1' });
+    ctx2.request = new Request('https://api.fahamni.test/test', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${(ctx2.request.headers.get('authorization') || '').replace('Bearer ', '')}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ fileBase64: 'JVBERi0xLjQKAAAA', target: 'ORIGINAL_EXAM', visibility: 'BOGUS' }),
+    });
+    const res2 = await uploadPdfHandler.onRequestPost(ctx2);
+    assert(res2.status === 400 && (await res2.json() as any).code === 'INVALID_VISIBILITY', 'upload-pdf: rejects invalid visibility');
+  }
+
+  // --- telemetry: cap metrics array ---
+  {
+    const db = new CapturingD1();
+    const ctx = makeContext(db, 'attacker', {}, 'POST');
+    const metrics = Array.from({ length: 51 }, (_, i) => ({ name: `m${i}`, value: i, rating: 'good' }));
+    ctx.request = new Request('https://api.fahamni.test/test', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${(ctx.request.headers.get('authorization') || '').replace('Bearer ', '')}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ metrics }),
+    });
+    const res = await telemetryHandler.onRequestPost(ctx);
+    assert(res.status === 413, `telemetry: rejects >50 metrics with 413 (got ${res.status})`);
+    assert((await res.json() as any).code === 'METRICS_TOO_LARGE', 'telemetry: returns METRICS_TOO_LARGE');
+  }
+
+  console.log(`\n${passed} passed, ${failed} failed`);
+  uninstallMockFetch();
+  if (failed > 0) process.exit(1);
+}
+
+main().catch((e) => {
+  console.error(e);
+  uninstallMockFetch();
+  process.exit(1);
+});

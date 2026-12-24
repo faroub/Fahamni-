@@ -1,12 +1,10 @@
-import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '../_shared.ts';
+import { createD1Db, authenticateRequest, jsonResponse, errorResponse, requireAdmin } from '../_shared.ts';
 import { exercises } from '../../../src/db/schema.d1.ts';
 
 export const onRequestPost = async (context: any) => {
   try {
     const token = await authenticateRequest(context.request);
-    if (token.role !== 'ADMIN') {
-      return errorResponse('Admin access required.', 403, 'ADMIN_REQUIRED');
-    }
+    await requireAdmin(context, token);
 
     let body: { subjectId?: number; branchId?: number; lessonId?: number; exerciseType?: string; difficulty?: string; promptText?: string; correctAnswer?: string; points?: number };
     try {

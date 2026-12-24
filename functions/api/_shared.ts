@@ -515,6 +515,36 @@ export async function authenticateRequestWithDb(
 }
 
 /**
+ * Authoritative admin check: loads the caller's profile from D1 and rejects
+ * non-admin or inactive accounts. Does not rely on (unverified) token claims.
+ */
+export async function requireAdmin(
+  context: { env: { DB: D1Database } },
+  token: FirebaseDecodedToken
+): Promise<void> {
+  const db = await createD1Db(context.env);
+  const [profile] = await db
+    .select()
+    .from(schema.profiles)
+    .where(eq(schema.profiles.uid, token.uid))
+    .limit(1);
+
+  if (!profile || !profile.isActive) {
+    const err = new Error('Authentication failed') as Error & { code?: string; status?: number };
+    err.code = 'AUTH_FAILED';
+    err.status = 401;
+    throw err;
+  }
+
+  if (profile.role !== 'ADMIN') {
+    const err = new Error('Admin access required.') as Error & { code?: string; status?: number };
+    err.code = 'ADMIN_REQUIRED';
+    err.status = 403;
+    throw err;
+  }
+}
+
+/**
  * Parse JSON body from request.
  */
 export async function parseJsonBody<T = Record<string, unknown>>(

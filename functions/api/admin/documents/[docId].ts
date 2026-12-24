@@ -1,13 +1,11 @@
-import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '../../_shared.ts';
+import { createD1Db, authenticateRequest, jsonResponse, errorResponse, requireAdmin } from '../../_shared.ts';
 import { documents, auditLogs } from '../../../../src/db/schema.d1.ts';
 import { eq } from 'drizzle-orm';
 
 export const onRequestDelete = async (context: any) => {
   try {
     const token = await authenticateRequest(context.request);
-    if (token.role !== 'ADMIN') {
-      return errorResponse('Admin access required.', 403, 'ADMIN_REQUIRED');
-    }
+    await requireAdmin(context, token);
 
     const docId = Number(context.params?.docId);
     if (!Number.isInteger(docId) || docId <= 0) {

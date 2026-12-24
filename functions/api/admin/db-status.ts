@@ -1,8 +1,9 @@
-import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '../_shared.ts';
+import { createD1Db, authenticateRequest, jsonResponse, errorResponse, requireAdmin } from '../_shared.ts';
 
 export const onRequestGet = async (context: any) => {
   try {
-    await authenticateRequest(context.request);
+    const token = await authenticateRequest(context.request);
+    await requireAdmin(context, token);
     const dbResult = await context.env.DB.prepare(`SELECT 1 as ok`).first();
     return jsonResponse({ ok: true, db: 'd1', result: dbResult });
   } catch (err: any) {

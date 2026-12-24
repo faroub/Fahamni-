@@ -81,6 +81,36 @@ export const onRequestPost = async (context: any) => {
       }, 200);
     }
 
+    // Duplicate prevention: check for existing PENDING WALLET_TOPUP payment
+    // for the same user, amount, and payment method (when no explicit idempotency key)
+    if (!body.idempotencyKey) {
+      const [pendingTopup] = await db
+        .select()
+        .from(payments)
+        .where(
+          and(
+            eq(payments.profileUid, token.uid),
+            eq(payments.paymentPurpose, 'WALLET_TOPUP'),
+            eq(payments.amountDzd, amountDzd),
+            eq(payments.provider, paymentMethod),
+            eq(payments.status, 'PENDING')
+          )
+        )
+        .limit(1);
+
+      if (pendingTopup) {
+        return jsonResponse({
+          idempotentReplay: true,
+          settlementRequired: true,
+          amountDzd: pendingTopup.amountDzd,
+          paymentMethod: pendingTopup.provider,
+          referenceCode: pendingTopup.referenceCode,
+          status: pendingTopup.status,
+          createdAt: pendingTopup.createdAt,
+        }, 200);
+      }
+    }
+
     // Create durable pending payment transaction
     let inserted: any;
     try {

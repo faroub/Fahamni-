@@ -1,11 +1,9 @@
-import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '../../_shared.ts';
+import { createD1Db, authenticateRequest, jsonResponse, errorResponse, requireAdmin } from '../../_shared.ts';
 
 export const onRequestPost = async (context: any) => {
   try {
     const token = await authenticateRequest(context.request);
-    if (token.role !== 'ADMIN') {
-      return errorResponse('Admin access required.', 403, 'ADMIN_REQUIRED');
-    }
+    await requireAdmin(context, token);
 
     const body = await context.request.json();
 

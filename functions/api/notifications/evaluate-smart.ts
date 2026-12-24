@@ -9,6 +9,14 @@ export const onRequestPost = async (context: any) => {
     const body = await parseJsonBody<{ tzOffsetMinutes?: number }>(context.request);
 
     const tzOffsetMinutes = body.tzOffsetMinutes ?? 60;
+    if (
+      typeof tzOffsetMinutes !== 'number' ||
+      !Number.isFinite(tzOffsetMinutes) ||
+      tzOffsetMinutes < -720 ||
+      tzOffsetMinutes > 840
+    ) {
+      return errorResponse('tzOffsetMinutes must be between -720 and 840.', 400, 'INVALID_TIMEZONE_OFFSET');
+    }
 
     const result = {
       insight: {

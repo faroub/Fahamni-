@@ -1,12 +1,18 @@
 import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '../../_shared.ts';
 import { favorites } from '../../../../src/db/schema.d1.ts';
-import { eq } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 
 const toggleItem = async (db: any, token: any, itemType: string, itemId: number) => {
   const [existing] = await db
     .select()
     .from(favorites)
-    .where(eq(favorites.profileUid, token.uid))
+    .where(
+      and(
+        eq(favorites.profileUid, token.uid),
+        eq(favorites.itemType, itemType),
+        eq(favorites.itemId, itemId)
+      )
+    )
     .limit(1);
 
   if (existing) {

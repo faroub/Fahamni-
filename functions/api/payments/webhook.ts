@@ -1,5 +1,5 @@
 import { createD1Db, jsonResponse, errorResponse } from '../_shared.ts';
-import { payments, subscriptions, walletLedgerEntries, auditLogs } from '../../../src/db/schema.d1.ts';
+import { payments, subscriptions, walletLedgerEntries, auditLogs, paymentWebhookEvents } from '../../../src/db/schema.d1.ts';
 import { eq, and } from 'drizzle-orm';
 import { verifyAndParsePaymentWebhook } from '../../../src/services/paymentGateway.ts';
 
@@ -33,6 +33,47 @@ export const onRequestPost = async (context: any) => {
     const event = verification.event;
     const db = await createD1Db(context.env);
 
+    // Replay protection at webhook event level: record this event, reject if already processed
+    const [existingEvent] = await db
+      .select()
+      .from(paymentWebhookEvents)
+      .where(eq(paymentWebhookEvents.eventId, event.eventId))
+      .limit(1);
+
+    if (existingEvent) {
+      if (existingEvent.processingStatus === 'PROCESSED') {
+        // Already fully processed — return idempotent success
+        return jsonResponse({
+          ok: true,
+          idempotentReplay: true,
+          referenceCode: event.referenceCode,
+          status: existingEvent.processingStatus === 'PROCESSED' ? 'COMPLETED' : existingEvent.processingStatus,
+        });
+      }
+      if (existingEvent.processingStatus === 'REJECTED') {
+        return errorResponse('Webhook event previously rejected.', 400, 'WEBHOOK_EVENT_REJECTED');
+      }
+      if (existingEvent.processingStatus === 'IGNORED_DUPLICATE') {
+        return jsonResponse({
+          ok: true,
+          idempotentReplay: true,
+          referenceCode: event.referenceCode,
+          status: 'COMPLETED',
+        });
+      }
+    }
+
+    // Record the webhook event as RECEIVED
+    await db.insert(paymentWebhookEvents).values({
+      provider: event.provider,
+      eventId: event.eventId,
+      eventType: event.eventType,
+      referenceCode: event.referenceCode,
+      signatureHash: event.signatureHash,
+      payloadSha256: event.payloadSha256,
+      processingStatus: 'RECEIVED',
+    });
+
     // Match payment to existing server-created pending transaction
     const [existingPayment] = await db
       .select()
@@ -41,11 +82,19 @@ export const onRequestPost = async (context: any) => {
       .limit(1);
 
     if (!existingPayment) {
+      await db
+        .update(paymentWebhookEvents)
+        .set({ processingStatus: 'REJECTED', errorMessage: 'Unknown payment reference.', processedAt: new Date().toISOString() })
+        .where(eq(paymentWebhookEvents.eventId, event.eventId));
       return errorResponse('Unknown payment reference.', 404, 'UNKNOWN_REFERENCE');
     }
 
     // Idempotency: if already settled, return success without re-processing
     if (existingPayment.status === 'COMPLETED') {
+      await db
+        .update(paymentWebhookEvents)
+        .set({ processingStatus: 'IGNORED_DUPLICATE', processedAt: new Date().toISOString() })
+        .where(eq(paymentWebhookEvents.eventId, event.eventId));
       return jsonResponse({
         ok: true,
         idempotentReplay: true,
@@ -56,6 +105,10 @@ export const onRequestPost = async (context: any) => {
 
     // Idempotency: if already failed/cancelled, don't re-process
     if (existingPayment.status === 'FAILED' || existingPayment.status === 'CANCELLED') {
+      await db
+        .update(paymentWebhookEvents)
+        .set({ processingStatus: 'IGNORED_DUPLICATE', processedAt: new Date().toISOString() })
+        .where(eq(paymentWebhookEvents.eventId, event.eventId));
       return jsonResponse({
         ok: true,
         idempotentReplay: true,
@@ -66,26 +119,46 @@ export const onRequestPost = async (context: any) => {
 
     // Validate customer identity
     if (existingPayment.profileUid !== event.customerUid) {
+      await db
+        .update(paymentWebhookEvents)
+        .set({ processingStatus: 'REJECTED', errorMessage: 'Customer identity mismatch.', processedAt: new Date().toISOString() })
+        .where(eq(paymentWebhookEvents.eventId, event.eventId));
       return errorResponse('Customer identity mismatch.', 403, 'CUSTOMER_MISMATCH');
     }
 
     // Validate amount (prevent overpayment/underpayment)
     if (existingPayment.amountDzd !== event.amountDzd) {
+      await db
+        .update(paymentWebhookEvents)
+        .set({ processingStatus: 'REJECTED', errorMessage: 'Amount mismatch.', processedAt: new Date().toISOString() })
+        .where(eq(paymentWebhookEvents.eventId, event.eventId));
       return errorResponse('Amount mismatch.', 400, 'AMOUNT_MISMATCH');
     }
 
     // Validate currency
     if (event.currency.toUpperCase() !== CURRENCY) {
+      await db
+        .update(paymentWebhookEvents)
+        .set({ processingStatus: 'REJECTED', errorMessage: 'Currency mismatch.', processedAt: new Date().toISOString() })
+        .where(eq(paymentWebhookEvents.eventId, event.eventId));
       return errorResponse('Currency mismatch.', 400, 'CURRENCY_MISMATCH');
     }
 
     // Validate intended plan tier matches (for subscriptions)
     if (existingPayment.intendedPlanTier !== (event.intendedPlanTier ?? null)) {
+      await db
+        .update(paymentWebhookEvents)
+        .set({ processingStatus: 'REJECTED', errorMessage: 'Plan tier mismatch.', processedAt: new Date().toISOString() })
+        .where(eq(paymentWebhookEvents.eventId, event.eventId));
       return errorResponse('Plan tier mismatch.', 400, 'PLAN_MISMATCH');
     }
 
     // Validate intended billing cycle matches (for subscriptions)
     if (existingPayment.intendedBillingCycle !== (event.intendedBillingCycle ?? null)) {
+      await db
+        .update(paymentWebhookEvents)
+        .set({ processingStatus: 'REJECTED', errorMessage: 'Billing cycle mismatch.', processedAt: new Date().toISOString() })
+        .where(eq(paymentWebhookEvents.eventId, event.eventId));
       return errorResponse('Billing cycle mismatch.', 400, 'BILLING_CYCLE_MISMATCH');
     }
 
@@ -96,7 +169,6 @@ export const onRequestPost = async (context: any) => {
       try {
         await db.transaction(async (tx) => {
           // Conditional payment state transition: only update if currently PENDING
-          // This prevents concurrent webhooks from both succeeding
           const updateResult = await tx
             .update(payments)
             .set({
@@ -116,7 +188,6 @@ export const onRequestPost = async (context: any) => {
 
           // If no rows updated, payment was already settled by another request
           if (updateResult.length === 0) {
-            // Re-check status
             const [current] = await tx
               .select()
               .from(payments)
@@ -124,7 +195,10 @@ export const onRequestPost = async (context: any) => {
               .limit(1);
 
             if (current?.status === 'COMPLETED') {
-              // Already settled by concurrent request — idempotent success
+              await tx
+                .update(paymentWebhookEvents)
+                .set({ processingStatus: 'IGNORED_DUPLICATE', processedAt: now })
+                .where(eq(paymentWebhookEvents.eventId, event.eventId));
               return;
             }
             throw new Error('Payment state transition failed — payment not in PENDING state.');
@@ -132,7 +206,6 @@ export const onRequestPost = async (context: any) => {
 
           // Activate entitlement based on payment purpose
           if (existingPayment.paymentPurpose === 'SUBSCRIPTION') {
-            // Create or update subscription
             const [existingSub] = await tx
               .select()
               .from(subscriptions)
@@ -161,7 +234,6 @@ export const onRequestPost = async (context: any) => {
               });
             }
           } else if (existingPayment.paymentPurpose === 'WALLET_TOPUP') {
-            // Credit wallet — compute current balance
             const existingEntries = await tx
               .select()
               .from(walletLedgerEntries)
@@ -173,7 +245,6 @@ export const onRequestPost = async (context: any) => {
             );
             const balanceAfter = balanceBefore + existingPayment.amountDzd;
 
-            // Use unique idempotency key for payment-to-ledger (database-enforced)
             const ledgerIdempotencyKey = `wallet-topup:${event.referenceCode}`;
 
             await tx.insert(walletLedgerEntries).values({
@@ -193,6 +264,12 @@ export const onRequestPost = async (context: any) => {
             });
           }
 
+          // Record webhook event as PROCESSED within transaction
+          await tx
+            .update(paymentWebhookEvents)
+            .set({ processingStatus: 'PROCESSED', processedAt: now })
+            .where(eq(paymentWebhookEvents.eventId, event.eventId));
+
           // Audit log within transaction
           await tx.insert(auditLogs).values({
             actorUid: event.customerUid,
@@ -210,8 +287,11 @@ export const onRequestPost = async (context: any) => {
           });
         });
       } catch (txErr: any) {
-        // Transaction failed — payment NOT marked as completed
-        // Return error so caller can retry
+        await db
+          .update(paymentWebhookEvents)
+          .set({ processingStatus: 'REJECTED', errorMessage: txErr.message, processedAt: new Date().toISOString() })
+          .where(eq(paymentWebhookEvents.eventId, event.eventId))
+          .catch(() => {});
         return errorResponse(
           'Settlement failed. Payment remains pending. Retry is safe.',
           500,
@@ -219,67 +299,133 @@ export const onRequestPost = async (context: any) => {
         );
       }
     } else if (event.verifiedStatus === 'FAILED') {
-      // Failed payment: update status only if currently PENDING
-      await db
-        .update(payments)
-        .set({
-          status: 'FAILED',
-          failureReason: event.failureReason,
-          updatedAt: now,
-        })
-        .where(
-          and(
-            eq(payments.id, existingPayment.id),
-            eq(payments.status, 'PENDING')
-          )
-        );
-
       try {
-        await db.insert(auditLogs).values({
-          actorUid: event.customerUid,
-          action: 'PAYMENT_FAILED',
-          entityType: 'payment',
-          entityId: String(existingPayment.id),
-          metadata: {
-            referenceCode: event.referenceCode,
-            failureReason: event.failureReason,
-            provider: event.provider,
-            eventId: event.eventId,
-          },
+        await db.transaction(async (tx) => {
+          const updateResult = await tx
+            .update(payments)
+            .set({
+              status: 'FAILED',
+              failureReason: event.failureReason,
+              updatedAt: now,
+            })
+            .where(
+              and(
+                eq(payments.id, existingPayment.id),
+                eq(payments.status, 'PENDING')
+              )
+            )
+            .returning();
+
+          if (updateResult.length === 0) {
+            const [current] = await tx
+              .select()
+              .from(payments)
+              .where(eq(payments.id, existingPayment.id))
+              .limit(1);
+
+            if (current?.status === 'FAILED' || current?.status === 'CANCELLED' || current?.status === 'COMPLETED') {
+              await tx
+                .update(paymentWebhookEvents)
+                .set({ processingStatus: 'IGNORED_DUPLICATE', processedAt: now })
+                .where(eq(paymentWebhookEvents.eventId, event.eventId));
+              return;
+            }
+            throw new Error('Payment state transition failed — payment not in PENDING state.');
+          }
+
+          await tx
+            .update(paymentWebhookEvents)
+            .set({ processingStatus: 'PROCESSED', processedAt: now })
+            .where(eq(paymentWebhookEvents.eventId, event.eventId));
+
+          await tx.insert(auditLogs).values({
+            actorUid: event.customerUid,
+            action: 'PAYMENT_FAILED',
+            entityType: 'payment',
+            entityId: String(existingPayment.id),
+            metadata: {
+              referenceCode: event.referenceCode,
+              failureReason: event.failureReason,
+              provider: event.provider,
+              eventId: event.eventId,
+            },
+          });
         });
-      } catch {
-        // Audit logging should not fail the request
+      } catch (txErr: any) {
+        await db
+          .update(paymentWebhookEvents)
+          .set({ processingStatus: 'REJECTED', errorMessage: txErr.message, processedAt: new Date().toISOString() })
+          .where(eq(paymentWebhookEvents.eventId, event.eventId))
+          .catch(() => {});
+        return errorResponse(
+          'Payment status update failed. Retry is safe.',
+          500,
+          'SETTLEMENT_FAILED'
+        );
       }
     } else if (event.verifiedStatus === 'CANCELLED') {
-      // Cancelled payment: update status only if currently PENDING
-      await db
-        .update(payments)
-        .set({
-          status: 'CANCELLED',
-          failureReason: event.failureReason,
-          updatedAt: now,
-        })
-        .where(
-          and(
-            eq(payments.id, existingPayment.id),
-            eq(payments.status, 'PENDING')
-          )
-        );
-
       try {
-        await db.insert(auditLogs).values({
-          actorUid: event.customerUid,
-          action: 'PAYMENT_CANCELLED',
-          entityType: 'payment',
-          entityId: String(existingPayment.id),
-          metadata: {
-            referenceCode: event.referenceCode,
-            provider: event.provider,
-            eventId: event.eventId,
-          },
+        await db.transaction(async (tx) => {
+          const updateResult = await tx
+            .update(payments)
+            .set({
+              status: 'CANCELLED',
+              failureReason: event.failureReason,
+              updatedAt: now,
+            })
+            .where(
+              and(
+                eq(payments.id, existingPayment.id),
+                eq(payments.status, 'PENDING')
+              )
+            )
+            .returning();
+
+          if (updateResult.length === 0) {
+            const [current] = await tx
+              .select()
+              .from(payments)
+              .where(eq(payments.id, existingPayment.id))
+              .limit(1);
+
+            if (current?.status === 'FAILED' || current?.status === 'CANCELLED' || current?.status === 'COMPLETED') {
+              await tx
+                .update(paymentWebhookEvents)
+                .set({ processingStatus: 'IGNORED_DUPLICATE', processedAt: now })
+                .where(eq(paymentWebhookEvents.eventId, event.eventId));
+              return;
+            }
+            throw new Error('Payment state transition failed — payment not in PENDING state.');
+          }
+
+          await tx
+            .update(paymentWebhookEvents)
+            .set({ processingStatus: 'PROCESSED', processedAt: now })
+            .where(eq(paymentWebhookEvents.eventId, event.eventId));
+
+          await tx.insert(auditLogs).values({
+            actorUid: event.customerUid,
+            action: 'PAYMENT_CANCELLED',
+            entityType: 'payment',
+            entityId: String(existingPayment.id),
+            metadata: {
+              referenceCode: event.referenceCode,
+              provider: event.provider,
+              eventId: event.eventId,
+            },
+          });
         });
-      } catch {
-        // Audit logging should not fail the request
+      } catch (txErr: any) {
+        await db
+          .update(paymentWebhookEvents)
+          .set({ processingStatus: 'REJECTED', errorMessage: txErr.message, processedAt: new Date().toISOString() })
+          .where(eq(paymentWebhookEvents.eventId, event.eventId))
+          .catch(() => {});
+        return errorResponse(
+          'Payment status update failed. Retry is safe.',
+          500,
+          'SETTLEMENT_FAILED'
+        );
       }
     }
 

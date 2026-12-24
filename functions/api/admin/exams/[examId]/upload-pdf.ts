@@ -1,10 +1,13 @@
-import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '../../../_shared.ts';
+import { createD1Db, authenticateRequest, jsonResponse, errorResponse, requireAdmin } from '../../../_shared.ts';
 import { documents, exams, examSolutions, auditLogs } from '../../../../../src/db/schema.d1.ts';
 import { eq, and } from 'drizzle-orm';
 import crypto from 'crypto';
 
 const MAX_PDF_BYTES = 64 * 1024 * 1024; // 64 MB
+const MAX_PDF_BASE64_CHARS = 16 * 1024 * 1024; // ~12 MB decoded
 const PDF_HEADER_RE = /^%PDF-[12]\.\d/;
+const VALID_TARGETS = new Set(['ORIGINAL_EXAM', 'OFFICIAL_SOLUTION']);
+const VALID_VISIBILITY = new Set(['PUBLIC', 'AUTHENTICATED', 'PRIVATE']);
 
 function sanitizeFilename(name: string): string {
   return name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 255) || 'document.pdf';
@@ -37,9 +40,7 @@ function decodeBase64Safe(b64: string): Buffer {
 export const onRequestPost = async (context: any) => {
   try {
     const token = await authenticateRequest(context.request);
-    if (token.role !== 'ADMIN') {
-      return errorResponse('Admin access required.', 403, 'ADMIN_REQUIRED');
-    }
+    await requireAdmin(context, token);
 
     const examId = Number(context.params?.examId);
     if (!Number.isInteger(examId) || examId <= 0) {
@@ -55,6 +56,15 @@ export const onRequestPost = async (context: any) => {
 
     if (!fileBase64 || typeof fileBase64 !== 'string') {
       return errorResponse('fileBase64 is required.', 400, 'MISSING_FILE');
+    }
+    if (fileBase64.length > MAX_PDF_BASE64_CHARS) {
+      return errorResponse('PDF file exceeds the maximum allowed size.', 413, 'PAYLOAD_TOO_LARGE');
+    }
+    if (!VALID_TARGETS.has(target)) {
+      return errorResponse('Invalid target. Must be ORIGINAL_EXAM or OFFICIAL_SOLUTION.', 400, 'INVALID_TARGET');
+    }
+    if (!VALID_VISIBILITY.has(visibility)) {
+      return errorResponse('Invalid visibility.', 400, 'INVALID_VISIBILITY');
     }
 
     // Decode and validate

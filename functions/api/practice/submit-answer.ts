@@ -1,6 +1,6 @@
 import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '../_shared.ts';
 import { studentProgress } from '../../../src/db/schema.d1.ts';
-import { eq } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 
 export const onRequestPost = async (context: any) => {
   try {
@@ -8,15 +8,15 @@ export const onRequestPost = async (context: any) => {
     const db = await createD1Db(context.env);
     const body = await context.request.json();
 
-    const exerciseId = body.exerciseId;
-    if (!exerciseId) {
-      return errorResponse('Exercise ID required.', 400, 'MISSING_EXERCISE_ID');
+    const exerciseId = Number(body.exerciseId);
+    if (!Number.isInteger(exerciseId) || exerciseId <= 0) {
+      return errorResponse('Invalid exercise ID.', 400, 'INVALID_EXERCISE_ID');
     }
 
     const [existing] = await db
       .select()
       .from(studentProgress)
-      .where(eq(studentProgress.examId, exerciseId))
+      .where(and(eq(studentProgress.profileUid, token.uid), eq(studentProgress.examId, exerciseId)))
       .limit(1);
 
     if (existing) {

@@ -16,6 +16,20 @@ export const onRequestPost = async (context: any) => {
       return errorResponse('activityType, durationMinutes, and label are required.', 400, 'MISSING_FIELDS');
     }
 
+    const validActivityTypes = ['STUDY_SESSION', 'LESSON_PROGRESS', 'EXERCISE_COMPLETED', 'EXAM_REVIEW'];
+    if (!validActivityTypes.includes(body.activityType)) {
+      return errorResponse('Invalid activityType.', 400, 'INVALID_ACTIVITY_TYPE');
+    }
+    if (
+      typeof body.durationMinutes !== 'number' ||
+      !Number.isFinite(body.durationMinutes) ||
+      body.durationMinutes < 1 ||
+      body.durationMinutes > 1440 ||
+      !Number.isInteger(body.durationMinutes)
+    ) {
+      return errorResponse('durationMinutes must be an integer between 1 and 1440.', 400, 'INVALID_DURATION');
+    }
+
     const db = await createD1Db(context.env);
     const now = new Date().toISOString();
     const today = now.slice(0, 10);

@@ -12,7 +12,21 @@ export const onRequestGet = async (context: any) => {
     const subjectId = rawSub ? Number(rawSub) : undefined;
 
     const [exercisesList] = await db
-      .select()
+      .select({
+        id: exercises.id,
+        subjectId: exercises.subjectId,
+        branchId: exercises.branchId,
+        lessonId: exercises.lessonId,
+        exerciseType: exercises.exerciseType,
+        difficulty: exercises.difficulty,
+        sourceTag: exercises.sourceTag,
+        promptText: exercises.promptText,
+        formulaLatex: exercises.formulaLatex,
+        optionsJson: exercises.optionsJson,
+        points: exercises.points,
+        isPublished: exercises.isPublished,
+        createdAt: exercises.createdAt,
+      })
       .from(exercises)
       .where(subjectId ? eq(exercises.subjectId, subjectId) : eq(exercises.isPublished, true));
 

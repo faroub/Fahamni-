@@ -1,13 +1,11 @@
-import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '../../_shared.ts';
-import { profiles } from '../../../../src/db/schema.d1.ts';
+import { createD1Db, authenticateRequest, jsonResponse, errorResponse, requireAdmin } from '../../_shared.ts';
+import { profiles, auditLogs } from '../../../../src/db/schema.d1.ts';
 import { eq } from 'drizzle-orm';
 
 export const onRequestPatch = async (context: any) => {
   try {
     const token = await authenticateRequest(context.request);
-    if (token.role !== 'ADMIN') {
-      return errorResponse('Admin access required.', 403, 'ADMIN_REQUIRED');
-    }
+    await requireAdmin(context, token);
 
     const targetUid = String(context.params?.uid || '').trim();
     if (!targetUid || targetUid.length > 128) {
@@ -54,10 +52,45 @@ export const onRequestPatch = async (context: any) => {
       return errorResponse('User not found.', 404, 'USER_NOT_FOUND');
     }
 
+    const current = existing[0] as unknown as { uid: string; role: string; isActive: boolean };
+    const removesAdminAccess =
+      (body.role !== undefined && body.role !== 'ADMIN') ||
+      (body.isActive !== undefined && body.isActive === false && current.role === 'ADMIN');
+
+    if (removesAdminAccess && current.role === 'ADMIN' && current.isActive) {
+      const otherAdmins = await db
+        .select({ uid: profiles.uid, isActive: profiles.isActive })
+        .from(profiles)
+        .where(eq(profiles.role, 'ADMIN'))
+        .limit(1000);
+      const stillActive = otherAdmins.filter(
+        (r: any) => r.uid !== current.uid && r.isActive === 1
+      );
+      if (stillActive.length === 0) {
+        return errorResponse('Cannot remove the last active administrator.', 400, 'LAST_ADMIN');
+      }
+    }
+
     await db
       .update(profiles)
       .set(updates)
       .where(eq(profiles.uid, targetUid));
+
+    try {
+      await db.insert(auditLogs).values({
+        actorUid: token.uid,
+        action: 'ADMIN_USER_UPDATED',
+        entityType: 'profile',
+        entityId: targetUid,
+        metadata: {
+          changes: Object.keys(updates),
+          role: updates.role ?? current.role,
+          isActive: updates.isActive ?? current.isActive,
+        },
+      });
+    } catch {
+      // Audit logging should not fail the request
+    }
 
     const updated = await db
       .select()

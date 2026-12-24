@@ -1,13 +1,11 @@
-import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '../../../_shared.ts';
+import { createD1Db, authenticateRequest, jsonResponse, errorResponse, requireAdmin } from '../../../_shared.ts';
 import { profiles, aiQuotaOverrides, auditLogs } from '../../../../../src/db/schema.d1.ts';
 import { eq } from 'drizzle-orm';
 
 export const onRequestGet = async (context: any) => {
   try {
     const token = await authenticateRequest(context.request);
-    if (token.role !== 'ADMIN') {
-      return errorResponse('Admin access required.', 403, 'ADMIN_REQUIRED');
-    }
+    await requireAdmin(context, token);
 
     const targetUid = String(context.params?.uid || '').trim();
     if (!targetUid || targetUid.length > 128) {
@@ -34,9 +32,7 @@ export const onRequestGet = async (context: any) => {
 export const onRequestPut = async (context: any) => {
   try {
     const token = await authenticateRequest(context.request);
-    if (token.role !== 'ADMIN') {
-      return errorResponse('Admin access required.', 403, 'ADMIN_REQUIRED');
-    }
+    await requireAdmin(context, token);
 
     const targetUid = String(context.params?.uid || '').trim();
     if (!targetUid || targetUid.length > 128) {

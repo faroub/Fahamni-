@@ -1,6 +1,7 @@
 import { createD1Db, authenticateRequest, jsonResponse, errorResponse, parseJsonBody } from '../_shared.ts';
-import { subscriptions, auditLogs } from '../../../src/db/schema.d1.ts';
+import { subscriptions, payments, auditLogs } from '../../../src/db/schema.d1.ts';
 import { eq, and } from 'drizzle-orm';
+import crypto from 'crypto';
 
 const VALID_PLAN_TIERS = ['STUDENT_PRO', 'PREMIUM'] as const;
 const VALID_BILLING_CYCLES = ['MONTHLY', 'YEARLY'] as const;
@@ -35,7 +36,8 @@ export const onRequestPost = async (context: any) => {
     // Authoritative price resolution (server-side, not from client)
     const priceDzd = PLAN_PRICES[planTier][billingCycle];
 
-    const existing = await db
+    // Reject if user already has any active subscription
+    const [activeSub] = await db
       .select()
       .from(subscriptions)
       .where(
@@ -46,10 +48,52 @@ export const onRequestPost = async (context: any) => {
       )
       .limit(1);
 
-    if (existing.length > 0) {
+    if (activeSub) {
       return errorResponse('You already have an active subscription.', 409, 'ACTIVE_SUBSCRIPTION_EXISTS');
     }
 
+    const [pendingSub] = await db
+      .select()
+      .from(subscriptions)
+      .where(
+        and(
+          eq(subscriptions.profileUid, token.uid),
+          eq(subscriptions.status, 'PENDING_PAYMENT')
+        )
+      )
+      .limit(1);
+
+    if (pendingSub) {
+      return errorResponse('You already have a pending subscription payment. Complete or cancel it first.', 409, 'PENDING_SUBSCRIPTION_EXISTS');
+    }
+
+    const now = new Date().toISOString();
+    const referenceCode = `SUB-${crypto.randomUUID().replace(/-/g, '').slice(0, 16).toUpperCase()}`;
+    const idempotencyKey = `sub-change:${token.uid}:${planTier}:${billingCycle}:${priceDzd}`;
+
+    // Idempotency: check if a payment already exists for this user + key
+    const [existingPayment] = await db
+      .select()
+      .from(payments)
+      .where(
+        and(
+          eq(payments.profileUid, token.uid),
+          eq(payments.idempotencyKey, idempotencyKey)
+        )
+      )
+      .limit(1);
+
+    if (existingPayment) {
+      return jsonResponse({
+        idempotentReplay: true,
+        subscription: pendingSub || activeSub,
+        settlementRequired: true,
+        referenceCode: existingPayment.referenceCode,
+        status: existingPayment.status,
+      }, 200);
+    }
+
+    // Create durable pending payment transaction linked to subscription
     const [newSubscription] = await db
       .insert(subscriptions)
       .values({
@@ -62,6 +106,26 @@ export const onRequestPost = async (context: any) => {
       })
       .returning();
 
+    const [payment] = await db
+      .insert(payments)
+      .values({
+        profileUid: token.uid,
+        subscriptionId: newSubscription.id,
+        paymentPurpose: 'SUBSCRIPTION',
+        intendedPlanTier: planTier,
+        intendedBillingCycle: billingCycle,
+        amountDzd: priceDzd,
+        currency: 'DZD',
+        provider: 'EDAHABIA',
+        externalProvider: 'UNCONFIGURED_GATEWAY',
+        referenceCode,
+        idempotencyKey,
+        status: 'PENDING',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning();
+
     // Audit log
     try {
       await db.insert(auditLogs).values({
@@ -69,13 +133,13 @@ export const onRequestPost = async (context: any) => {
         action: 'SUBSCRIPTION_PLAN_CHANGED',
         entityType: 'subscription',
         entityId: String(newSubscription.id),
-        metadata: { planTier, billingCycle, priceDzd },
+        metadata: { planTier, billingCycle, priceDzd, referenceCode, paymentId: payment.id },
       });
     } catch {
       // Audit logging should not fail the request
     }
 
-    return jsonResponse({ subscription: newSubscription, settlementRequired: true }, 202);
+    return jsonResponse({ subscription: newSubscription, payment, settlementRequired: true }, 202);
   } catch (err: any) {
     if (err.status) {
       return errorResponse(err.message, err.status, err.code || 'ERROR');
