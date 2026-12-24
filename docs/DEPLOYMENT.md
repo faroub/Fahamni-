@@ -152,7 +152,11 @@ Release requirements / gates:
 1. Fill all `wrangler.toml` placeholders (`database_id`, `APP_URL`, intended Firebase/CORS values) and create/confirm secrets.
 2. Apply D1 migrations in order (§7) to a backup-safe target; verify schema.
 3. Run the local gates: `npm run ci` (lint, build, PostgreSQL migration verification, secret scan, bundle budget, dependency audit, QA suite with coverage, browser E2E). Note that `verify:migrations` is PostgreSQL-only.
-4. Deploy (external platform command), e.g. `npx wrangler pages deploy dist` (or the Cloudflare Pages Git integration). Confirm the build command/output and functions directory match `wrangler.toml` (`npm run build`, `dist`, `functions`).
+4. Deploy as a **Cloudflare Pages** project, not a Workers script:
+   - For a Git-connected Pages project, set the build command to `npm run build` and the output directory to `dist`. Pages discovers the root `functions/` directory automatically.
+   - For a manual deploy, run `npm run build` followed by `npx wrangler pages deploy dist --project-name fahamni` from the repository root.
+
+   Do not use `npx wrangler deploy`; that command deploys a Workers script and expects a Worker entry point or Workers static-assets configuration.
 5. Smoke-test: `GET /api/health` returns 200; exercise authentication, a read-only authenticated route, and (if enabled) a payment webhook in a safe mode.
 6. Confirm R2 writes/reads and reconciliation behave as expected; confirm logs are observable.
 
