@@ -1,6 +1,25 @@
 import { createD1Db, authenticateRequestWithDb, jsonResponse, errorResponse, parseJsonBody } from '../_shared.ts';
-import { aiConversations, aiMessages } from '../../../src/db/schema.d1.ts';
-import { eq } from 'drizzle-orm';
+import { aiConversations, aiMessages, aiDailyQuotaBuckets } from '../../../src/db/schema.d1.ts';
+import { eq, and } from 'drizzle-orm';
+import { z } from 'zod';
+
+const DAILY_LIMIT = 12;
+const MAX_RESPONSE_BYTES = 20000;
+const REQUEST_TIMEOUT_MS = 30000;
+
+const structuredSchema = z.object({
+  intro: z.string(),
+  expressionLatex: z.string().optional().default(''),
+  steps: z.array(z.object({
+    title: z.string(),
+    badge: z.string().optional().default(''),
+    explanation: z.string(),
+    formulaLatex: z.string().optional().default(''),
+  })).default([]),
+  geometricNote: z.string().optional().default(''),
+  trapWarning: z.string().optional().default(''),
+  followUpPrompt: z.string().optional().default(''),
+});
 
 export const onRequestPost = async (context: any) => {
   try {
@@ -41,7 +60,27 @@ export const onRequestPost = async (context: any) => {
       return errorResponse('Gemini API key is not configured.', 503, 'AI_NOT_CONFIGURED');
     }
 
+    // Quota check
+    const today = new Date().toISOString().slice(0, 10);
+    const [bucket] = await db
+      .select()
+      .from(aiDailyQuotaBuckets)
+      .where(and(eq(aiDailyQuotaBuckets.profileUid, token.uid), eq(aiDailyQuotaBuckets.quotaDateUtc, today)))
+      .limit(1);
+
+    const consumed = bucket?.consumedUnits ?? 0;
+    const reserved = bucket?.reservedUnits ?? 0;
+    const limit = bucket?.effectiveLimit ?? DAILY_LIMIT;
+    if (consumed + reserved >= limit) {
+      return errorResponse('Daily AI quota exhausted.', 429, 'AI_QUOTA_EXHAUSTED');
+    }
+
     const model = String(context.env.GEMINI_MODEL || 'gemini-4-hydrogen').trim();
+    const supported = new Set(['gemini-4-hydrogen']);
+    if (!supported.has(model)) {
+      return errorResponse('Unsupported model.', 400, 'AI_MODEL_UNSUPPORTED');
+    }
+
     const dialect =
       body.dialect === 'fr'
         ? 'Respond in clear academic French.'
@@ -56,75 +95,37 @@ Return only valid JSON with this shape:
 {"intro":"...","expressionLatex":"","steps":[{"title":"...","badge":"...","explanation":"...","formulaLatex":""}],"geometricNote":"...","trapWarning":"...","followUpPrompt":"..."}
 Student question: ${message.slice(0, 12000)}`;
 
-    const upstream = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'x-goog-api-key': apiKey,
-        },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: prompt }]}],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.4,
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+    let upstream: Response;
+    try {
+      upstream = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-goog-api-key': apiKey,
           },
-        }),
-      }
-    );
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: prompt }]}],
+            generationConfig: {
+              responseMimeType: 'application/json',
+              temperature: 0.4,
+            },
+          }),
+          signal: controller.signal,
+        }
+      );
+    } catch (e: any) {
+      clearTimeout(timer);
+      return errorResponse('AI request timed out or failed.', 504, 'AI_TIMEOUT');
+    }
+    clearTimeout(timer);
 
     if (!upstream.ok) {
-      let providerMessage = '';
-      let providerStatus = '';
-      try {
-        const errorPayload = await upstream.json() as {
-          error?: { message?: string; status?: string };
-        };
-        providerStatus = errorPayload.error?.status || '';
-        providerMessage = `${errorPayload.error?.status || ''} ${errorPayload.error?.message || ''}`.toLowerCase();
-      } catch {
-        providerMessage = '';
-      }
-
-      if (
-        upstream.status === 401 ||
-        providerMessage.includes('api key not valid') ||
-        providerMessage.includes('api_key_invalid') ||
-        providerMessage.includes('api key is invalid')
-      ) {
-        return errorResponse(
-          'Gemini rejected the configured API key. Set GEMINI_API_KEY to a Google AI Studio Gemini API key in the Cloudflare Pages production environment.',
-          502,
-          'AI_API_KEY_INVALID'
-        );
-      }
-
-      if (
-        providerMessage.includes('model not found') ||
-        providerMessage.includes('is not supported') ||
-        providerMessage.includes('not supported for generatecontent')
-      ) {
-        return errorResponse(
-          `Gemini model "${model}" is unavailable for this API key. Check GEMINI_MODEL in the Cloudflare Pages production environment.`,
-          502,
-          'AI_MODEL_UNAVAILABLE'
-        );
-      }
-
-      return errorResponse(
-        upstream.status === 429
-          ? 'Gemini quota or rate limit reached. Check the Google AI Studio project quota and billing, then retry.'
-          : upstream.status === 403
-            ? 'Gemini denied this API key. Check the key restrictions and Google AI Studio project access.'
-            : `Gemini rejected the request (HTTP ${upstream.status}${providerStatus ? `, ${providerStatus}` : ''}). Check the model and API key permissions.`,
-        upstream.status === 429 ? 429 : 502,
-        upstream.status === 429
-          ? 'AI_RATE_LIMIT'
-          : upstream.status === 403
-            ? 'AI_PERMISSION_DENIED'
-            : 'AI_PROVIDER_ERROR'
-      );
+      return errorResponse('AI provider error.', upstream.status === 429 ? 429 : 502, 'AI_PROVIDER_ERROR');
     }
 
     const payload = await upstream.json() as {
@@ -137,19 +138,20 @@ Student question: ${message.slice(0, 12000)}`;
     if (!rawText) {
       return errorResponse('The AI provider returned an empty response.', 502, 'AI_PROVIDER_ERROR');
     }
-
-    let structuredJson: Record<string, unknown> | null = null;
-    try {
-      const parsed = JSON.parse(rawText) as Record<string, unknown>;
-      if (typeof parsed === 'object' && parsed !== null) structuredJson = parsed;
-    } catch {
-      structuredJson = null;
+    if (rawText.length > MAX_RESPONSE_BYTES) {
+      return errorResponse('AI response too large.', 502, 'AI_RESPONSE_TOO_LARGE');
     }
 
-    const intro =
-      structuredJson && typeof structuredJson.intro === 'string'
-        ? structuredJson.intro
-        : rawText;
+    let structuredJson: Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(rawText);
+      const validated = structuredSchema.parse(parsed);
+      structuredJson = validated as unknown as Record<string, unknown>;
+    } catch {
+      return errorResponse('Invalid AI response format.', 502, 'AI_INVALID_RESPONSE');
+    }
+
+    const intro = String(structuredJson.intro);
 
     const [userMessage] = await db
       .insert(aiMessages)
@@ -183,13 +185,30 @@ Student question: ${message.slice(0, 12000)}`;
       })
       .where(eq(aiConversations.id, conversationId));
 
+    // Update quota consumed
+    if (bucket) {
+      await db
+        .update(aiDailyQuotaBuckets)
+        .set({ consumedUnits: consumed + 1, reservedUnits: Math.max(0, reserved - 1) })
+        .where(eq(aiDailyQuotaBuckets.id, bucket.id));
+    } else {
+      await db.insert(aiDailyQuotaBuckets).values({
+        profileUid: token.uid,
+        quotaDateUtc: today,
+        consumedUnits: 1,
+        reservedUnits: 0,
+        effectiveLimit: DAILY_LIMIT,
+      });
+    }
+
+    const usedToday = consumed + 1;
     return jsonResponse({
       userMessage,
       assistantMessage,
       usage: {
-        usedToday: 0,
-        dailyLimit: 12,
-        remaining: 12,
+        usedToday,
+        dailyLimit: limit,
+        remaining: Math.max(0, limit - usedToday),
         isUnlimited: false,
       },
     });

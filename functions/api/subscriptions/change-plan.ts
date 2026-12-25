@@ -1,7 +1,8 @@
-import { createD1Db, authenticateRequest, authenticateRequestWithDb, jsonResponse, errorResponse, parseJsonBody } from '../_shared.ts';
+import { createD1Db, authenticateRequestWithDb, jsonResponse, errorResponse, parseJsonBody } from '../_shared.ts';
 import { subscriptions, payments, auditLogs } from '../../../src/db/schema.d1.ts';
 import { eq, and } from 'drizzle-orm';
 import crypto from 'crypto';
+import { createExternalCheckoutSession } from '../../../src/services/paymentGateway.ts';
 
 const VALID_PLAN_TIERS = ['STUDENT_PRO', 'PREMIUM'] as const;
 const VALID_BILLING_CYCLES = ['MONTHLY', 'YEARLY'] as const;
@@ -22,7 +23,6 @@ export const onRequestPost = async (context: any) => {
     const db = await createD1Db(context.env);
     const body = await parseJsonBody<{ planTier?: string; billingCycle?: string }>(context.request);
 
-    // Strict validation
     const planTier = body.planTier;
     if (!planTier || !VALID_PLAN_TIERS.includes(planTier as any)) {
       return errorResponse('Invalid plan tier. Must be STUDENT_PRO or PREMIUM.', 400, 'INVALID_PLAN_TIER');
@@ -33,19 +33,44 @@ export const onRequestPost = async (context: any) => {
       return errorResponse('Invalid billing cycle. Must be MONTHLY or YEARLY.', 400, 'INVALID_BILLING_CYCLE');
     }
 
-    // Authoritative price resolution (server-side, not from client)
     const priceDzd = PLAN_PRICES[planTier][billingCycle];
+    const idempotencyKey = `sub-change:${token.uid}:${planTier}:${billingCycle}:${priceDzd}`;
+
+    // Idempotency first
+    const [existingPayment] = await db
+      .select()
+      .from(payments)
+      .where(and(eq(payments.profileUid, token.uid), eq(payments.idempotencyKey, idempotencyKey)))
+      .limit(1);
+
+    if (existingPayment) {
+      if (
+        existingPayment.intendedPlanTier !== planTier ||
+        existingPayment.intendedBillingCycle !== billingCycle ||
+        existingPayment.amountDzd !== priceDzd
+      ) {
+        return errorResponse('Idempotency key reused with different parameters.', 409, 'IDEMPOTENCY_MISMATCH');
+      }
+      const [existingSub] = await db
+        .select()
+        .from(subscriptions)
+        .where(eq(subscriptions.id, existingPayment.subscriptionId as number))
+        .limit(1);
+      return jsonResponse({
+        idempotentReplay: true,
+        subscription: existingSub,
+        settlementRequired: true,
+        referenceCode: existingPayment.referenceCode,
+        status: existingPayment.status,
+        checkoutUrl: existingPayment.checkoutUrl,
+      }, 200);
+    }
 
     // Reject if user already has any active subscription
     const [activeSub] = await db
       .select()
       .from(subscriptions)
-      .where(
-        and(
-          eq(subscriptions.profileUid, token.uid),
-          eq(subscriptions.status, 'ACTIVE')
-        )
-      )
+      .where(and(eq(subscriptions.profileUid, token.uid), eq(subscriptions.status, 'ACTIVE')))
       .limit(1);
 
     if (activeSub) {
@@ -55,12 +80,7 @@ export const onRequestPost = async (context: any) => {
     const [pendingSub] = await db
       .select()
       .from(subscriptions)
-      .where(
-        and(
-          eq(subscriptions.profileUid, token.uid),
-          eq(subscriptions.status, 'PENDING_PAYMENT')
-        )
-      )
+      .where(and(eq(subscriptions.profileUid, token.uid), eq(subscriptions.status, 'PENDING_PAYMENT')))
       .limit(1);
 
     if (pendingSub) {
@@ -69,77 +89,84 @@ export const onRequestPost = async (context: any) => {
 
     const now = new Date().toISOString();
     const referenceCode = `SUB-${crypto.randomUUID().replace(/-/g, '').slice(0, 16).toUpperCase()}`;
-    const idempotencyKey = `sub-change:${token.uid}:${planTier}:${billingCycle}:${priceDzd}`;
 
-    // Idempotency: check if a payment already exists for this user + key
-    const [existingPayment] = await db
-      .select()
-      .from(payments)
-      .where(
-        and(
-          eq(payments.profileUid, token.uid),
-          eq(payments.idempotencyKey, idempotencyKey)
-        )
-      )
-      .limit(1);
+    // Atomic creation
+    const result = await db.transaction(async (tx) => {
+      const [newSubscription] = await tx
+        .insert(subscriptions)
+        .values({
+          profileUid: token.uid,
+          planTier,
+          billingCycle,
+          priceDzd,
+          status: 'PENDING_PAYMENT',
+          aiDailyLimit: PLAN_AI_LIMITS[planTier],
+        })
+        .returning();
 
-    if (existingPayment) {
-      return jsonResponse({
-        idempotentReplay: true,
-        subscription: pendingSub || activeSub,
-        settlementRequired: true,
-        referenceCode: existingPayment.referenceCode,
-        status: existingPayment.status,
-      }, 200);
+      const [payment] = await tx
+        .insert(payments)
+        .values({
+          profileUid: token.uid,
+          subscriptionId: newSubscription.id,
+          paymentPurpose: 'SUBSCRIPTION',
+          intendedPlanTier: planTier as 'STUDENT_PRO' | 'PREMIUM',
+          intendedBillingCycle: billingCycle as 'MONTHLY' | 'YEARLY',
+          amountDzd: priceDzd,
+          currency: 'DZD',
+          provider: 'EDAHABIA',
+          externalProvider: 'CHARGILY_PAY',
+          referenceCode,
+          idempotencyKey,
+          status: 'PENDING',
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning();
+
+      return { newSubscription, payment };
+    });
+
+    // External checkout
+    const checkout = await createExternalCheckoutSession(
+      {
+        referenceCode,
+        profileUid: token.uid,
+        paymentPurpose: 'SUBSCRIPTION',
+        amountDzd: priceDzd,
+        paymentMethod: 'EDAHABIA',
+        intendedPlanTier: planTier as 'STUDENT_PRO' | 'PREMIUM',
+        intendedBillingCycle: billingCycle as 'MONTHLY' | 'YEARLY',
+        description: `Subscription ${planTier} ${billingCycle}`,
+      },
+      { env: context.env as any }
+    );
+
+    if (checkout.checkoutUrl) {
+      await db
+        .update(payments)
+        .set({ checkoutUrl: checkout.checkoutUrl, updatedAt: new Date().toISOString() })
+        .where(eq(payments.id, result.payment.id));
     }
 
-    // Create durable pending payment transaction linked to subscription
-    const [newSubscription] = await db
-      .insert(subscriptions)
-      .values({
-        profileUid: token.uid,
-        planTier,
-        billingCycle,
-        priceDzd,
-        status: 'PENDING_PAYMENT',
-        aiDailyLimit: PLAN_AI_LIMITS[planTier],
-      })
-      .returning();
-
-    const [payment] = await db
-      .insert(payments)
-      .values({
-        profileUid: token.uid,
-        subscriptionId: newSubscription.id,
-        paymentPurpose: 'SUBSCRIPTION',
-        intendedPlanTier: planTier,
-        intendedBillingCycle: billingCycle,
-        amountDzd: priceDzd,
-        currency: 'DZD',
-        provider: 'EDAHABIA',
-        externalProvider: 'UNCONFIGURED_GATEWAY',
-        referenceCode,
-        idempotencyKey,
-        status: 'PENDING',
-        createdAt: now,
-        updatedAt: now,
-      })
-      .returning();
-
-    // Audit log
     try {
       await db.insert(auditLogs).values({
         actorUid: token.uid,
         action: 'SUBSCRIPTION_PLAN_CHANGED',
         entityType: 'subscription',
-        entityId: String(newSubscription.id),
-        metadata: { planTier, billingCycle, priceDzd, referenceCode, paymentId: payment.id },
+        entityId: String(result.newSubscription.id),
+        metadata: { planTier, billingCycle, priceDzd, referenceCode, paymentId: result.payment.id },
       });
     } catch {
-      // Audit logging should not fail the request
+      // ignore
     }
 
-    return jsonResponse({ subscription: newSubscription, payment, settlementRequired: true }, 202);
+    return jsonResponse({
+      subscription: result.newSubscription,
+      payment: result.payment,
+      settlementRequired: true,
+      checkoutUrl: checkout.checkoutUrl,
+    }, 202);
   } catch (err: any) {
     if (err.status) {
       return errorResponse(err.message, err.status, err.code || 'ERROR');

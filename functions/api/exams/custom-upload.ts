@@ -40,6 +40,11 @@ export const onRequestPost = async (context: any) => {
       return errorResponse('PDF file exceeds the maximum allowed size.', 413, 'PAYLOAD_TOO_LARGE');
     }
 
+    const bucket = context.env.DOCUMENTS as any;
+    if (!bucket) {
+      return errorResponse('R2 storage not configured.', 503, 'STORAGE_UNAVAILABLE');
+    }
+
     const [existingSub] = await db
       .select({ id: subjects.id })
       .from(subjects)
@@ -111,11 +116,6 @@ export const onRequestPost = async (context: any) => {
         publicationStatus: pubStatus,
       })
       .returning();
-
-    const bucket = context.env.DOCUMENTS as any;
-    if (!bucket) {
-      return errorResponse('R2 storage not configured.', 503, 'STORAGE_UNAVAILABLE');
-    }
 
     const uploadPdf = async (
       b64: string,

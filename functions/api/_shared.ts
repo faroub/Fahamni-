@@ -584,6 +584,18 @@ export async function requireAdmin(
     err.status = 403;
     throw err;
   }
+
+  const tokensRevokedAt = profile.tokensRevokedAt;
+  if (tokensRevokedAt) {
+    const revokedMs = typeof tokensRevokedAt === 'string' ? Date.parse(tokensRevokedAt) : 0;
+    const tokenIatMs = (typeof token.iat === 'number' ? token.iat : 0) * 1000;
+    if (Number.isFinite(revokedMs) && tokenIatMs < revokedMs) {
+      const err = new Error('Authentication failed') as Error & { code?: string; status?: number };
+      err.code = 'SESSION_REVOKED';
+      err.status = 401;
+      throw err;
+    }
+  }
 }
 
 /**

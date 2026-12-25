@@ -1,17 +1,38 @@
-import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '../_shared.ts';
+import { createD1Db, authenticateRequestWithDb, jsonResponse, errorResponse } from '../_shared.ts';
 import { exercises } from '../../../src/db/schema.d1.ts';
-import { eq } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
+
+const VALID_TYPES = new Set(['ALL', 'MCQ', 'TRUE_FALSE', 'PROBLEM_SOLVING']);
 
 export const onRequestGet = async (context: any) => {
   try {
-    const token = await authenticateRequest(context.request);
+    await authenticateRequestWithDb(context.request, context.env);
     const db = await createD1Db(context.env);
 
-    const type = typeof context.request.url === 'string' ? new URL(context.request.url).searchParams.get('type') : 'ALL';
-    const rawSub = new URL(context.request.url).searchParams.get('subjectId');
-    const subjectId = rawSub ? Number(rawSub) : undefined;
+    const url = new URL(context.request.url);
+    const type = url.searchParams.get('type') ?? 'ALL';
+    if (!VALID_TYPES.has(type)) {
+      return errorResponse('Invalid exercise type.', 400, 'INVALID_EXERCISE_TYPE');
+    }
 
-    const [exercisesList] = await db
+    const rawSub = url.searchParams.get('subjectId');
+    let subjectId: number | undefined;
+    if (rawSub !== null) {
+      subjectId = Number(rawSub);
+      if (!Number.isInteger(subjectId) || subjectId <= 0) {
+        return errorResponse('Invalid subject ID.', 400, 'INVALID_SUBJECT_ID');
+      }
+    }
+
+    const conditions = [eq(exercises.isPublished, true)];
+    if (subjectId !== undefined) {
+      conditions.push(eq(exercises.subjectId, subjectId));
+    }
+    if (type !== 'ALL') {
+      conditions.push(eq(exercises.exerciseType, type));
+    }
+
+    const exercisesList = await db
       .select({
         id: exercises.id,
         subjectId: exercises.subjectId,
@@ -24,11 +45,10 @@ export const onRequestGet = async (context: any) => {
         formulaLatex: exercises.formulaLatex,
         optionsJson: exercises.optionsJson,
         points: exercises.points,
-        isPublished: exercises.isPublished,
         createdAt: exercises.createdAt,
       })
       .from(exercises)
-      .where(subjectId ? eq(exercises.subjectId, subjectId) : eq(exercises.isPublished, true));
+      .where(and(...conditions));
 
     return jsonResponse({
       exercises: exercisesList,
