@@ -41,7 +41,7 @@ APP_URL = "https://fahamni-1us.pages.dev/"
 FIREBASE_PROJECT_ID = "fahamni-15909"
 FIREBASE_API_KEY = "AIzaSyBL5VNiiYsgDyextde5Bj1l9DbH1Mc-HxA"
 # AI
-GEMINI_MODEL = "gemini-4-hydrogen"
+GEMINI_MODEL = "gemini-2.5-flash"
 # Payments (Chargily Pay V2)
 CHARGILY_MODE = "test"
 # Document storage mode for R2
