@@ -76,16 +76,19 @@ Student question: ${message.slice(0, 12000)}`;
 
     if (!upstream.ok) {
       let providerMessage = '';
+      let providerStatus = '';
       try {
         const errorPayload = await upstream.json() as {
           error?: { message?: string; status?: string };
         };
+        providerStatus = errorPayload.error?.status || '';
         providerMessage = `${errorPayload.error?.status || ''} ${errorPayload.error?.message || ''}`.toLowerCase();
       } catch {
         providerMessage = '';
       }
 
       if (
+        upstream.status === 401 ||
         providerMessage.includes('api key not valid') ||
         providerMessage.includes('api_key_invalid') ||
         providerMessage.includes('api key is invalid')
@@ -114,7 +117,7 @@ Student question: ${message.slice(0, 12000)}`;
           ? 'Gemini quota or rate limit reached. Check the Google AI Studio project quota and billing, then retry.'
           : upstream.status === 403
             ? 'Gemini denied this API key. Check the key restrictions and Google AI Studio project access.'
-            : 'Gemini rejected the request. Check the configured model and API key permissions.',
+            : `Gemini rejected the request (HTTP ${upstream.status}${providerStatus ? `, ${providerStatus}` : ''}). Check the model and API key permissions.`,
         upstream.status === 429 ? 429 : 502,
         upstream.status === 429
           ? 'AI_RATE_LIMIT'
