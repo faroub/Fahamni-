@@ -331,7 +331,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     recentSessionsToday: [],
     updatedAt: new Date().toISOString(),
   };
-  const nextMilestone = data?.upcomingExams[0] ?? null;
+  const nextMilestone = data?.upcomingExams?.[0] ?? null;
 
   const streakMilestoneSchema = z.number().int().min(0);
 
@@ -1046,7 +1046,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </button>
             </div>
 
-            {!data?.savedForLaterExams || data.savedForLaterExams.length === 0 ? (
+            {!data?.savedForLaterExams?.length ? (
               <div className="p-4 rounded-xl bg-surface-container-low flex flex-col gap-3">
                 <p className="text-xs text-on-surface-variant leading-relaxed">
                   Pin exams using the Quick Bookmark icon in the archive to keep priority papers ready for your next revision block.

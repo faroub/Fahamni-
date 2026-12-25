@@ -33,15 +33,25 @@ export const onRequestGet = async (context: any) => {
       .from(aiConversations)
       .where(eq(aiConversations.profileUid, token.uid));
 
+    const student = studentProfile[0];
     return jsonResponse({
-      profile: profile[0],
-      studentProfile: studentProfile[0] || null,
       stats: {
-        totalExams: examCount[0]?.count || 0,
-        totalConversations: conversationCount[0]?.count || 0,
-        creditsDzd: studentProfile[0]?.creditsDzd || 0,
-        planTier: studentProfile[0]?.planTier || 'FREE',
+        studyStreakDays: student?.studyStreakDays || 0,
+        dailyGoalMinutes: student?.dailyGoalMinutes || 90,
+        studyMinutesLogged: 0,
+        examsPublishedTotal: examCount[0]?.count || 0,
+        examsViewedCount: 0,
+        examsMasteredCount: 0,
+        favoritesCount: 0,
+        aiConversationsCount: conversationCount[0]?.count || 0,
+        quizAttemptsCount: 0,
+        avgAccuracyPercent: 0,
       },
+      recommendedLessons: [],
+      recentlyViewedExams: [],
+      savedForLaterExams: [],
+      subjectMastery: [],
+      upcomingExams: [],
       aiConfigured: true,
     });
   } catch (err: any) {
