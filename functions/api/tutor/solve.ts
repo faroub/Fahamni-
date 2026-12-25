@@ -41,7 +41,7 @@ export const onRequestPost = async (context: any) => {
       return errorResponse('Gemini API key is not configured.', 503, 'AI_NOT_CONFIGURED');
     }
 
-    const model = String(context.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
+    const model = String(context.env.GEMINI_MODEL || 'gemini-4-hydrogen').trim();
     const dialect =
       body.dialect === 'fr'
         ? 'Respond in clear academic French.'
