@@ -37,10 +37,22 @@ const ALLOWED_HEADERS = [
 
 export const onRequest = async (
   context: PagesFunctionContext,
-  next: () => Promise<Response>
+  nextArg?: () => Promise<Response>
 ): Promise<Response> => {
   const request = context.request;
   const origin = request.headers.get('origin') || '';
+
+  // Pages Functions passes `next` as the second argument; fall back to
+  // context.next for runtimes that bind it on the context object.
+  const next = (typeof nextArg === 'function')
+    ? nextArg
+    : (typeof (context as any).next === 'function'
+        ? (context as any).next.bind(context)
+        : undefined);
+
+  if (!next) {
+    return new Response('Internal error: no continuation handler.', { status: 500 });
+  }
 
   // Handle CORS preflight
   if (request.method === 'OPTIONS') {

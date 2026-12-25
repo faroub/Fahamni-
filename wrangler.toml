@@ -6,13 +6,6 @@ name = "fahamni"
 compatibility_date = "2026-12-23"
 compatibility_flags = ["nodejs_compat"]
 
-# Pages build
-build_command = "npm run build"
-build_output = "dist"
-
-# Pages Functions directory (API routes live here)
-functions_directory = "functions"
-
 # Pages build output directory (used by wrangler pages deploy)
 pages_build_output_dir = "./dist"
 
@@ -22,7 +15,7 @@ pages_build_output_dir = "./dist"
 # `npx wrangler d1 info fahamni-db`
 # ---------------------------------------------------------------------------
 [[d1_databases]]
-binding = "fahamni_db"          
+binding = "DB"          
 database_name = "fahamni-db"
 database_id = "c52f7a62-1570-4300-abd8-9d665d2a8953"        
 migrations_dir = "migrations/d1"
@@ -31,7 +24,7 @@ migrations_dir = "migrations/d1"
 # Replaces local filesystem + Google Drive read path
 # ---------------------------------------------------------------------------
 [[r2_buckets]]
-binding = "fahamni-docs"   
+binding = "DOCUMENTS"   
 bucket_name = "fahamni-docs"
 preview_bucket_name = "fahamni-documents-preview"
 
@@ -43,7 +36,7 @@ preview_bucket_name = "fahamni-documents-preview"
 NODE_ENV = "production"
 LOG_LEVEL = "info"
 #CORS_ALLOWED_ORIGINS = ""
-APP_URL = "https://fahamni.f-oubbati.workers.dev/"
+APP_URL = "https://fahamni-1us.pages.dev/"
 # Firebase Auth (client-side config, no admin SDK needed on Workers)
 FIREBASE_PROJECT_ID = "fahamni-15909"
 FIREBASE_API_KEY = "AIzaSyBL5VNiiYsgDyextde5Bj1l9DbH1Mc-HxA"
