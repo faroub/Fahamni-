@@ -14,6 +14,7 @@ export interface MiddlewareHandler {
 // CORS configuration - must match the app's allowed origins
 const ALLOWED_ORIGINS = new Set<string>([
   'https://fahamni.pages.dev',
+  'https://fahamni-1us.pages.dev',
   'https://www.fahamni.dz',
   'https://fahamni.dz',
 ]);
@@ -85,6 +86,7 @@ export const onRequest = async (
   response.headers.set('x-content-type-options', 'nosniff');
   response.headers.set('referrer-policy', 'strict-origin-when-cross-origin');
   response.headers.set('x-frame-options', 'DENY');
+  response.headers.set('cross-origin-opener-policy', 'same-origin-allow-popups');
   response.headers.set('strict-transport-security', 'max-age=31536000; includeSubDomains');
   response.headers.set(
     'permissions-policy',
@@ -92,7 +94,7 @@ export const onRequest = async (
   );
   response.headers.set(
     'content-security-policy',
-    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    "default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' https://apis.google.com https://www.gstatic.com https://*.google.com https://*.firebaseapp.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://securetoken.googleapis.com https://identitytoolkit.googleapis.com https://*.google.com https://*.gstatic.com https://cdn.jsdelivr.net; worker-src 'self' blob:; frame-src 'self' blob: data: https://*.firebaseapp.com https://accounts.google.com https://*.google.com; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests"
   );
 
   return response;
