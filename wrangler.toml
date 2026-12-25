@@ -42,8 +42,8 @@ preview_bucket_name = "fahamni-documents-preview"
 [vars]
 NODE_ENV = "production"
 LOG_LEVEL = "info"
-CORS_ALLOWED_ORIGINS = ""
-APP_URL = ""
+#CORS_ALLOWED_ORIGINS = ""
+APP_URL = "https://fahamni.f-oubbati.workers.dev/"
 # Firebase Auth (client-side config, no admin SDK needed on Workers)
 FIREBASE_PROJECT_ID = "fahamni-15909"
 FIREBASE_API_KEY = "AIzaSyBL5VNiiYsgDyextde5Bj1l9DbH1Mc-HxA"
