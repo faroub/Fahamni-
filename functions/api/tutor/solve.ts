@@ -75,13 +75,52 @@ Student question: ${message.slice(0, 12000)}`;
     );
 
     if (!upstream.ok) {
-      const status = upstream.status === 429 ? 429 : upstream.status >= 500 ? 502 : 401;
+      let providerMessage = '';
+      try {
+        const errorPayload = await upstream.json() as {
+          error?: { message?: string; status?: string };
+        };
+        providerMessage = `${errorPayload.error?.status || ''} ${errorPayload.error?.message || ''}`.toLowerCase();
+      } catch {
+        providerMessage = '';
+      }
+
+      if (
+        providerMessage.includes('api key not valid') ||
+        providerMessage.includes('api_key_invalid') ||
+        providerMessage.includes('api key is invalid')
+      ) {
+        return errorResponse(
+          'Gemini rejected the configured API key. Set GEMINI_API_KEY to a Google AI Studio Gemini API key in the Cloudflare Pages production environment.',
+          502,
+          'AI_API_KEY_INVALID'
+        );
+      }
+
+      if (
+        providerMessage.includes('model not found') ||
+        providerMessage.includes('is not supported') ||
+        providerMessage.includes('not supported for generatecontent')
+      ) {
+        return errorResponse(
+          `Gemini model "${model}" is unavailable for this API key. Check GEMINI_MODEL in the Cloudflare Pages production environment.`,
+          502,
+          'AI_MODEL_UNAVAILABLE'
+        );
+      }
+
       return errorResponse(
         upstream.status === 429
-          ? 'AI provider rate limit reached. Please retry shortly.'
-          : 'AI provider rejected the request.',
-        status,
-        upstream.status === 429 ? 'AI_RATE_LIMIT' : 'AI_PROVIDER_ERROR'
+          ? 'Gemini quota or rate limit reached. Check the Google AI Studio project quota and billing, then retry.'
+          : upstream.status === 403
+            ? 'Gemini denied this API key. Check the key restrictions and Google AI Studio project access.'
+            : 'Gemini rejected the request. Check the configured model and API key permissions.',
+        upstream.status === 429 ? 429 : 502,
+        upstream.status === 429
+          ? 'AI_RATE_LIMIT'
+          : upstream.status === 403
+            ? 'AI_PERMISSION_DENIED'
+            : 'AI_PROVIDER_ERROR'
       );
     }
 
