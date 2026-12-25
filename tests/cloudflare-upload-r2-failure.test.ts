@@ -52,7 +52,7 @@ b/jZOA3ZqyPpadKFGQBjL/ciEee9lrKdves2rbmsmtHYkpm6qAmE2KTSa7FqDRL+
 8gORjqBuJW7TrftsKPvSl7lP
 -----END PRIVATE KEY-----`;
 
-const FIREBASE_PROJECT_ID = 'fahamni-app';
+const FIREBASE_PROJECT_ID = 'fahamni-15909';
 const FIREBASE_EXPECTED_ISSUER = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
 
 const privateKey = crypto.createPrivateKey(TEST_PRIVATE_KEY_PEM);

@@ -7,7 +7,7 @@ import {
   clearFirebasePublicKeysCache,
 } from '../functions/api/_shared.ts';
 
-const FIREBASE_PROJECT_ID = 'fahamni-app';
+const FIREBASE_PROJECT_ID = 'fahamni-15909';
 const FIREBASE_EXPECTED_ISSUER = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
 
 interface TestResult {

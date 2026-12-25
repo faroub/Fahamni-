@@ -65,7 +65,7 @@ The root `.env` / `.env.example` is the **local Express/PostgreSQL** template (u
 | `CHARGILY_MODE` | var | yes (if payments enabled) | `test` or `live`; key prefix must match mode. |
 | `PAYMENT_WEBHOOK_SECRET` | secret | no | Generic webhook-only secret; never enables external checkout. |
 | `ADMIN_BOOTSTRAP_EMAIL` / `ADMIN_BOOTSTRAP_TOKEN` | var / secret | one-time | First-admin bootstrap; high-entropy token (≥24 chars). Unset after bootstrap. |
-| `FIREBASE_PROJECT_ID`, `FIREBASE_API_KEY` | var | no (Cloudflare) | Placeholders; the Cloudflare verifier uses the hardcoded project `fahamni-app`. See §5. |
+| `FIREBASE_PROJECT_ID`, `FIREBASE_API_KEY` | var | no (Cloudflare) | The Cloudflare verifier uses the configured project `fahamni-15909`. See §5. |
 
 Secrets are set with `wrangler secret put <NAME>` (or via Cloudflare secrets management). Do not store secrets in `wrangler.toml`, the repository, or `.env` used by the Cloudflare runtime.
 
@@ -73,8 +73,8 @@ Secrets are set with `wrangler secret put <NAME>` (or via Cloudflare secrets man
 
 ## 5. Firebase authentication configuration
 
-- The Cloudflare verifier (`functions/api/_shared.ts`) verifies Firebase ID tokens with **RS256** against Google's public certificates, before trusting claims, and validates `aud`/`iss`/`exp`/`iat`/`auth_time`/`email_verified`. It uses the Firebase project **`fahamni-app`** (hardcoded), and reads the caller's D1 profile for admin/account-state checks where `authenticateRequestWithDb`/`requireAdmin` are used.
-- Consequently, the Firebase project that issues tokens must be `fahamni-app` (or the code must be changed to read the project from configuration). The `FIREBASE_PROJECT_ID`/`FIREBASE_API_KEY` entries in `wrangler.toml` are placeholders and are not consumed by the Cloudflare RS256 verifier. `FIREBASE_API_KEY` is not used for RS256 verification.
+- The Cloudflare verifier (`functions/api/_shared.ts`) verifies Firebase ID tokens with **RS256** against Google's public certificates, before trusting claims, and validates `aud`/`iss`/`exp`/`iat`/`auth_time`/`email_verified`. It uses the Firebase project **`fahamni-15909`** (hardcoded), and reads the caller's D1 profile for admin/account-state checks where `authenticateRequestWithDb`/`requireAdmin` are used.
+- Consequently, the Firebase project that issues tokens must be `fahamni-15909`. The `FIREBASE_PROJECT_ID`/`FIREBASE_API_KEY` entries in `wrangler.toml` remain available for runtime configuration, but the Cloudflare RS256 verifier intentionally validates the hardcoded project. `FIREBASE_API_KEY` is not used for RS256 verification.
 - The **previous Express** path uses `firebase-admin` with environment-based project/credential configuration and `verifyIdToken(token, true)`. That path is legacy/alternate.
 - Client Firebase config lives in `firebase-applet-config.json` (public Web config). The Firebase Web API key is public client configuration; it is not a server secret.
 

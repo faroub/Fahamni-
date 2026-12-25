@@ -108,7 +108,7 @@ Current CF route areas (non-exhaustive): `me`, `catalog/taxonomy`, `exams` (incl
 ## 6. Authentication and authorization (active)
 
 - Firebase ID tokens are verified with **RS256** before claims are trusted; `payload.uid` (and `sub`) is used, with `aud`, `iss`, `exp`, `iat`, `auth_time`, and `email_verified` validated. Public keys are cached with a stale-cache fallback during key outages.
-- The Cloudflare verifier uses the Firebase project **`fahamni-app`** (baked into `functions/api/_shared.ts`). `FIREBASE_PROJECT_ID` / `FIREBASE_API_KEY` in `wrangler.toml` are placeholders and are not read by the Cloudflare RS256 verifier (the legacy Express path uses Firebase Admin SDK with environment configuration).
+- The Cloudflare verifier uses the Firebase project **`fahamni-15909`** (baked into `functions/api/_shared.ts`). `FIREBASE_PROJECT_ID` / `FIREBASE_API_KEY` in `wrangler.toml` are aligned with that project but are not read by the Cloudflare RS256 verifier (the legacy Express path uses Firebase Admin SDK with environment configuration).
 - `authenticateRequestWithDb()` additionally enforces account `isActive` and `tokensRevokedAt` versus token `iat` where used. Many routes still use `authenticateRequest()` (JWT only) — a documented residual risk (see the endpoint matrix).
 - Authorization is enforced server-side. Admin routes use `requireAdmin()` (D1-verified), not unverified token claims.
 - The legacy Express path uses `firebase-admin` with `verifyIdToken(token, true)` and PostgreSQL account sync.

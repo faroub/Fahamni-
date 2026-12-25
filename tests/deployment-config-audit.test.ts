@@ -84,7 +84,7 @@ function main() {
   assert(fs.existsSync(firebasePath), 'firebase-applet-config.json exists');
   if (fs.existsSync(firebasePath)) {
     const firebase = JSON.parse(fs.readFileSync(firebasePath, 'utf8'));
-    assert(firebase.projectId === 'fahamni-app', 'Firebase projectId is fahamni-app');
+    assert(firebase.projectId === 'fahamni-15909', 'Firebase projectId is fahamni-15909');
     assert(typeof firebase.apiKey === 'string' && firebase.apiKey.length > 0, 'Firebase apiKey present');
   }
 

@@ -37,8 +37,8 @@ This audit verifies Cloudflare Pages deployment configuration, environment varia
 - **Security headers**: `x-content-type-options: nosniff`, `referrer-policy: strict-origin-when-cross-origin`
 
 ### Firebase Authentication
-- **Project ID**: `fahamni-app` (consistent in `firebase-applet-config.json` and `functions/api/_shared.ts`)
-- **Auth domain**: `fahamni-app.firebaseapp.com`
+- **Project ID**: `fahamni-15909` (consistent in `firebase-applet-config.json` and `functions/api/_shared.ts`)
+- **Auth domain**: `fahamni-15909.firebaseapp.com`
 - **API key**: client-side config only (no admin SDK on Workers)
 
 ---
@@ -216,7 +216,7 @@ All configuration audit tests pass (verified via baseline assessment):
 - wrangler.toml: ✅ Structurally correct
 - D1 binding: ✅ `DB` configured
 - R2 binding: ✅ `DOCUMENTS` configured
-- Firebase project ID: ✅ `fahamni-app` consistent
+- Firebase project ID: ✅ `fahamni-15909` consistent
 - No secrets in vars: ✅
 - Migrations present: ✅ 6 files
 - Secrets not committed: ✅
