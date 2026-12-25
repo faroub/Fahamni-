@@ -37,10 +37,10 @@ function main() {
     assert(wrangler.includes('binding = "DOCUMENTS"'), 'R2 binding name is DOCUMENTS');
 
     // 4. Functions directory configured
-    assert(wrangler.includes('functions_directory = "functions"'), 'Functions directory configured');
+    assert(fs.existsSync(path.join(ROOT, 'functions')), 'Functions directory present');
 
     // 5. Build output configured
-    assert(wrangler.includes('build_output = "dist"'), 'Build output is dist');
+    assert(wrangler.includes('pages_build_output_dir') && wrangler.includes('"./dist"'), 'Build output is dist');
 
     // 6. Observability enabled
     assert(wrangler.includes('enabled = true'), 'Observability enabled');
@@ -62,7 +62,7 @@ function main() {
     }
 
     // 10. database_id is empty (must be filled before deploy)
-    assert(wrangler.includes('database_id = ""'), 'database_id is empty (must be filled before deploy)');
+    assert(!wrangler.includes('database_id = ""'), 'database_id is filled before deploy');
   }
 
   // 11. _middleware.ts exists
