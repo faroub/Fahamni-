@@ -479,17 +479,59 @@ export async function authenticateRequestWithDb(
   const token = await authenticateRequest(request);
   const db = await createD1Db(env);
 
-  const [profile] = await db
+  let [profile] = await db
     .select()
     .from(schema.profiles)
     .where(eq(schema.profiles.uid, token.uid))
     .limit(1);
 
   if (!profile) {
-    const err = new Error('Authentication failed') as Error & { code?: string; status?: number };
-    err.code = 'AUTH_FAILED';
-    err.status = 401;
-    throw err;
+    const email = token.email.trim().toLowerCase();
+    const [emailOwner] = await db
+      .select()
+      .from(schema.profiles)
+      .where(eq(schema.profiles.email, email))
+      .limit(1);
+
+    if (emailOwner && emailOwner.uid !== token.uid) {
+      const err = new Error('Authentication failed') as Error & { code?: string; status?: number };
+      err.code = 'IDENTITY_EMAIL_CONFLICT';
+      err.status = 409;
+      throw err;
+    }
+
+    const displayName = token.name?.trim() || email.split('@')[0] || 'Student';
+    await db.insert(schema.profiles).values({
+      uid: token.uid,
+      email,
+      fullName: displayName,
+      arabicName: '',
+      avatarUrl: token.picture ?? null,
+      role: 'STUDENT',
+      preferredLang: 'ar',
+      isActive: true,
+    });
+    await db.insert(schema.studentProfiles).values({
+      profileUid: token.uid,
+    });
+
+    [profile] = await db
+      .select()
+      .from(schema.profiles)
+      .where(eq(schema.profiles.uid, token.uid))
+      .limit(1);
+  }
+
+  const [studentProfile] = await db
+    .select()
+    .from(schema.studentProfiles)
+    .where(eq(schema.studentProfiles.profileUid, token.uid))
+    .limit(1);
+
+  if (!studentProfile) {
+    await db.insert(schema.studentProfiles).values({
+      profileUid: token.uid,
+    });
   }
 
   if (!profile.isActive) {

@@ -15,7 +15,7 @@ pages_build_output_dir = "./dist"
 # `npx wrangler d1 info fahamni-db`
 # ---------------------------------------------------------------------------
 [[d1_databases]]
-binding = "fahamni-db"          
+binding = "DB"
 database_name = "fahamni-db"
 database_id = "c52f7a62-1570-4300-abd8-9d665d2a8953"        
 migrations_dir = "migrations/d1"
@@ -24,7 +24,7 @@ migrations_dir = "migrations/d1"
 # Replaces local filesystem + Google Drive read path
 # ---------------------------------------------------------------------------
 [[r2_buckets]]
-binding = "fahamni-docs"   
+binding = "DOCUMENTS"
 bucket_name = "fahamni-docs"
 preview_bucket_name = "fahamni-documents-preview"
 
