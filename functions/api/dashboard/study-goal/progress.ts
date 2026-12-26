@@ -1,5 +1,6 @@
 import { createD1Db, authenticateRequest, authenticateRequestWithDb, jsonResponse, errorResponse } from '../../_shared.ts';
 import { learningActivityEvents } from '../../../../src/db/schema.d1.ts';
+import { insertIdempotentActivity, normalizeIdempotencyKey, payloadHash } from './idempotency.ts';
 
 export const onRequestPost = async (context: any) => {
   try {
@@ -33,25 +34,48 @@ export const onRequestPost = async (context: any) => {
     const db = await createD1Db(context.env);
     const now = new Date().toISOString();
     const today = now.slice(0, 10);
-    const idempotencyKey = `${token.uid}:${body.activityType}:${body.label}:${now}`;
 
-    await db.insert(learningActivityEvents).values({
-      profileUid: token.uid,
+    const headerKey = context.request.headers.get('idempotency-key');
+    const idempotencyKey = normalizeIdempotencyKey(
+      headerKey || (body as any).idempotencyKey,
+      crypto.randomUUID()
+    );
+    const requestHash = payloadHash({
       activityType: body.activityType,
-      sourceTable: 'daily_study_tasks',
-      sourceId: idempotencyKey,
-      subjectId: null,
-      examId: null,
-      lessonId: null,
       durationMinutes: body.durationMinutes,
-      exerciseCountDelta: 0,
       label: body.label,
-      idempotencyKey,
-      occurredAt: now,
-      activityDateUtc: today,
+      subjectName: (body as any).subjectName ?? null,
     });
 
-    return jsonResponse({ ok: true }, 201);
+    const result = await insertIdempotentActivity(
+      db,
+      learningActivityEvents,
+      {
+        profileUid: learningActivityEvents.profileUid,
+        idempotencyKey: learningActivityEvents.idempotencyKey,
+        requestHash: learningActivityEvents.requestHash,
+      },
+      {
+        profileUid: token.uid,
+        key: idempotencyKey,
+        requestHash,
+        values: {
+          activityType: body.activityType,
+          sourceTable: 'daily_study_tasks',
+          sourceId: idempotencyKey,
+          subjectId: null,
+          examId: null,
+          lessonId: null,
+          durationMinutes: body.durationMinutes,
+          exerciseCountDelta: 0,
+          label: body.label,
+          occurredAt: now,
+          activityDateUtc: today,
+        },
+      }
+    );
+
+    return jsonResponse({ ok: true, idempotentReplay: !result.created }, result.created ? 201 : 200);
   } catch (err: any) {
     if (err.status) {
       return errorResponse(err.message, err.status, err.code || 'ERROR');

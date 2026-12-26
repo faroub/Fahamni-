@@ -663,6 +663,7 @@ export const learningActivityEvents = sqliteTable(
     exerciseCountDelta: integer('exercise_count_delta').notNull().default(0),
     label: text('label').notNull().default(''),
     idempotencyKey: text('idempotency_key').notNull(),
+    requestHash: text('request_hash'),
     occurredAt: text('occurred_at').notNull().default("(datetime('now'))"),
     activityDateUtc: text('activity_date_utc').notNull(), // UTC YYYY-MM-DD
   },

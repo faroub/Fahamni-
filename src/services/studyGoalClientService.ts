@@ -32,8 +32,11 @@ export async function persistDashboardStudyProgress(
   const safeMinutes = Math.max(1, Math.min(240, Math.round(params.durationMinutes)));
   const safeLabel = params.label.trim().slice(0, 120) || 'Focused Study Session';
 
+  const idempotencyKey = (params as { idempotencyKey?: string }).idempotencyKey ?? crypto.randomUUID();
+
   const res = await apiFetch('/api/dashboard/study-goal/progress', {
     method: 'POST',
+    headers: { 'Idempotency-Key': idempotencyKey },
     body: JSON.stringify({
       activityType: params.activityType,
       durationMinutes: safeMinutes,
