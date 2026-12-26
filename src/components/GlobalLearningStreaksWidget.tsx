@@ -15,7 +15,7 @@ interface GlobalLearningStreaksWidgetProps {
   uiLang?: UiLang;
 }
 
-function renderStreakRankBadge(rank: number) {
+function renderStreakRankBadge(rank: number, uiLang: UiLang) {
   if (rank === 1) {
     return (
       <span
@@ -105,7 +105,7 @@ export const GlobalLearningStreaksWidget: React.FC<GlobalLearningStreaksWidgetPr
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            {renderStreakRankBadge(entry.rank)}
+            {renderStreakRankBadge(entry.rank, uiLang)}
             <div
               aria-hidden="true"
               className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 ${
