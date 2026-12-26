@@ -7,7 +7,7 @@ import {
   resetTerminalSessionErrorFlag,
   setGlobalSessionErrorListener,
 } from '../lib/api';
-import { computeAiQuotaPercent, localizePlanMeta } from '../lib/i18n';
+import { computeAiQuotaPercent, localizePlanMeta, t as translate } from '../lib/i18n';
 import { subscribeStudyProgressUpdated } from '../lib/studyProgressEvents';
 import { getParsedStorageItem, setParsedStorageItem } from '../lib/browserStorage';
 import { z } from 'zod';
@@ -339,11 +339,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       code?: string;
     }>(
       res,
-      uiLang === 'ar'
-        ? 'تعذر مزامنة ملف المستخدم.'
-        : uiLang === 'fr'
-          ? 'Impossible de synchroniser le profil utilisateur.'
-          : 'Unable to synchronize user profile.'
+      translate(uiLang, 'context.authcontext.text.unableToSynchronizeUserProfile')
     );
     if (errorMessage || !data?.account) {
       const err = new Error(errorMessage || 'Unable to synchronize user profile.') as Error & {
@@ -406,11 +402,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const typedErr = err as Error & { code?: string; status?: number };
         const message = typedErr.code
           ? getSessionErrorMessage(typedErr.code, uiLang)
-          : uiLang === 'ar'
-            ? 'تعذر تحميل الحساب. يرجى إعادة المحاولة.'
-            : uiLang === 'fr'
-              ? 'Impossible de charger le compte. Veuillez réessayer.'
-              : 'Unable to load the account. Please try again.';
+          : translate(uiLang, 'context.authcontext.text.unableToLoadTheAccountPleaseTryAgain');
         setAuthError(message);
         setAccount(null);
         setAiUsage(null);
@@ -463,11 +455,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await signOut(auth);
     } catch (err) {
       const fallback =
-        uiLang === 'ar'
-          ? 'تعذر تسجيل الخروج بشكل صحيح.'
-          : uiLang === 'fr'
-            ? 'La déconnexion a échoué.'
-            : 'Failed to sign out.';
+        translate(uiLang, 'context.authcontext.text.failedToSignOut');
       setAuthError(err instanceof Error ? `${fallback} (${err.name})` : fallback);
     } finally {
       setAccount(null);

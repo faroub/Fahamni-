@@ -1,12 +1,16 @@
 import React, { useState } from 'react';
 import { ClipboardList, Wallet } from 'lucide-react';
+import { getLocaleSection, getLocaleTag } from '../../lib/i18n';
+import { UiLang } from '../../types';
 import { AdminOverviewData } from './adminTypes';
 
 interface AdminBillingAuditTabProps {
   overview: AdminOverviewData;
+  uiLang: UiLang;
 }
 
-export const AdminBillingAuditTab: React.FC<AdminBillingAuditTabProps> = ({ overview }) => {
+export const AdminBillingAuditTab: React.FC<AdminBillingAuditTabProps> = ({ overview, uiLang }) => {
+  const text = getLocaleSection(uiLang, 'admin.billing');
   const [auditQuery, setAuditQuery] = useState('');
 
   const filteredAudits = overview.recentAudits.filter((a) => {
@@ -25,14 +29,14 @@ export const AdminBillingAuditTab: React.FC<AdminBillingAuditTabProps> = ({ over
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-on-surface flex items-center gap-2">
             <Wallet className="w-4 h-4 text-secondary" />
-            <span>Journal Global des Paiements DZD</span>
+            <span>{text.journal}</span>
           </h2>
           <span className="font-code-formula text-xs font-bold text-secondary">
-            {overview.kpis.totalRevenueDzd.toLocaleString('fr-FR')} DZD
+            {overview.kpis.totalRevenueDzd.toLocaleString(getLocaleTag(uiLang))} DZD
           </span>
         </div>
         {overview.recentPayments.length === 0 ? (
-          <p className="text-xs text-on-surface-variant py-4">Aucun paiement enregistré.</p>
+          <p className="text-xs text-on-surface-variant py-4">{text.noPayments}</p>
         ) : (
           <div className="divide-y divide-surface-container max-h-[420px] overflow-y-auto text-xs">
             {overview.recentPayments.map((pay) => (
@@ -50,7 +54,7 @@ export const AdminBillingAuditTab: React.FC<AdminBillingAuditTabProps> = ({ over
                     +{pay.amountDzd.toLocaleString('fr-FR')} {pay.currency}
                   </span>
                   <span className="text-[10px] text-on-surface-variant">
-                    {new Date(pay.createdAt).toLocaleDateString('fr-FR')}
+                    {new Date(pay.createdAt).toLocaleDateString(getLocaleTag(uiLang))}
                   </span>
                 </div>
               </div>
@@ -63,13 +67,13 @@ export const AdminBillingAuditTab: React.FC<AdminBillingAuditTabProps> = ({ over
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <h2 className="text-sm font-bold text-on-surface flex items-center gap-2">
             <ClipboardList className="w-4 h-4 text-primary" />
-            <span>Audit Trail PostgreSQL</span>
+            <span>{text.audit}</span>
           </h2>
           <input
             type="search"
             value={auditQuery}
             onChange={(e) => setAuditQuery(e.target.value)}
-            placeholder="Filtrer action / entité..."
+            placeholder={text.filterPlaceholder}
             className="h-8 px-3 rounded-lg bg-surface-container-low text-xs focus:outline-none"
           />
         </div>
@@ -84,7 +88,7 @@ export const AdminBillingAuditTab: React.FC<AdminBillingAuditTabProps> = ({ over
                 </span>
               </div>
               <span className="font-code-formula text-[10px] text-on-surface-variant shrink-0">
-                {new Date(row.createdAt).toLocaleString('fr-FR')}
+                {new Date(row.createdAt).toLocaleString(getLocaleTag(uiLang))}
               </span>
             </div>
           ))}

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { getLocaleSection, t as translate } from '../lib/i18n';
 import {
   AlertCircle,
   Bookmark,
@@ -32,170 +33,7 @@ interface ExamArchiveViewProps {
   uiLang?: UiLang;
 }
 
-const UI_COPY = {
-  ar: {
-    brand: 'المركز الدراسي لفهمني',
-    archive: 'أرشيف الامتحانات',
-    upload: 'رفع موضوع خاص',
-    matching: 'مواضيع مطابقة',
-    verified: 'تمييز الرسمي عن المدعوم بالذكاء الاصطناعي',
-    repository: 'مستودع الامتحانات الوطنية والجامعية الجزائرية',
-    title: 'أرشيف امتحانات البكالوريا والبيام والجامعة',
-    description: 'ابحث في المواضيع الرسمية للثانوي والمتوسط والجامعات الجزائرية، واحفظ المفضلة، وقارن التصحيحات الرسمية مع شروحات فهمني الذكية.',
-    searchLabel: 'ابحث حسب العنوان أو المادة أو المحور أو التخصص أو الجامعة',
-    searchPlaceholder: 'ابحث بالعنوان أو المادة أو المحور أو التخصص أو الجامعة...',
-    saved: 'المحفوظة',
-    favorites: 'المفضلة',
-    reset: 'إعادة ضبط',
-    allUniversities: 'كل الجامعات',
-    allFaculties: 'كل الكليات',
-    allDepartments: 'كل الأقسام',
-    allSemesters: 'كل الفصول',
-    semester1: 'الفصل الأول (S1)',
-    semester2: 'الفصل الثاني (S2)',
-    annual: 'سنوي (BAC / BEM)',
-    year: 'السنة:',
-    officialOnly: 'التصحيح الرسمي فقط',
-    newestYear: 'الأحدث',
-    newest: 'الأحدث',
-    highestCoeff: 'أعلى معامل',
-    mostViewed: 'الأكثر مشاهدة',
-    noResults: 'لا توجد امتحانات تطابق عوامل التصفية الحالية.',
-    emptyHint: 'أزل بعض عوامل التصفية لاستعراض جميع مواضيع البكالوريا والبيام والجامعة المنشورة.',
-    resetAll: 'إزالة جميع عوامل التصفية',
-    official: 'رسمي موثق',
-    aiAssisted: 'مدعوم بالذكاء الاصطناعي',
-    views: 'مشاهدة',
-    preview: 'معاينة',
-    solve: 'حل مع الأستاذ الذكي',
-    universityFilters: 'عوامل تصفية الجامعة (الجامعة · الكلية · القسم · التخصص · الفصل)',
-    allLevels: 'كل المستويات',
-    bac: 'البكالوريا (BAC)',
-    bem: 'التعليم المتوسط (BEM)',
-    university: 'الجامعة (LMD)',
-    filterBranch: 'تصفية حسب الشعبة',
-    filterSubject: 'تصفية حسب المادة',
-    filterUniversity: 'تصفية حسب الجامعة',
-    filterFaculty: 'تصفية حسب الكلية',
-    filterDepartment: 'تصفية حسب القسم',
-    filterSpecialty: 'تصفية حسب التخصص',
-    filterSemester: 'تصفية حسب الفصل',
-    filterSession: 'تصفية حسب الدورة',
-    allSessions: 'كل الدورات',
-    normalSession: 'الدورة العادية',
-    retakeSession: 'دورة الاستدراك',
-    sort: 'ترتيب الامتحانات',
-    querying: 'جارٍ البحث في أرشيف الامتحانات...',
-  },
-  fr: {
-    brand: 'Espace académique FAHAMNI',
-    archive: 'Archives des examens',
-    upload: 'Importer un sujet personnalisé',
-    matching: 'sujets correspondants',
-    verified: 'Distinction entre sujets officiels et assistés par IA',
-    repository: 'Répertoire national et universitaire des examens algériens',
-    title: 'Archives des examens BAC, BEM et universitaires',
-    description: 'Recherchez les sujets officiels du secondaire, du collège et des universités algériennes, enregistrez vos favoris et comparez les corrigés officiels aux explications de FAHAMNI AI.',
-    searchLabel: 'Rechercher par titre, matière, thème, spécialité ou université',
-    searchPlaceholder: 'Rechercher par titre, matière, thème, spécialité ou université...',
-    saved: 'Enregistrés',
-    favorites: 'Favoris',
-    reset: 'Réinitialiser',
-    allUniversities: 'Toutes les universités',
-    allFaculties: 'Toutes les facultés',
-    allDepartments: 'Tous les départements',
-    allSemesters: 'Tous les semestres',
-    semester1: 'Semestre 1 (S1)',
-    semester2: 'Semestre 2 (S2)',
-    annual: 'Annuel (BAC / BEM)',
-    year: 'Année :',
-    officialOnly: 'Corrigé officiel uniquement',
-    newestYear: 'Année la plus récente',
-    newest: 'Plus récent',
-    highestCoeff: 'Coefficient le plus élevé',
-    mostViewed: 'Plus consultés',
-    noResults: 'Aucun examen ne correspond aux filtres sélectionnés.',
-    emptyHint: 'Supprimez certains filtres pour parcourir les sujets BAC, BEM et universitaires publiés.',
-    resetAll: 'Réinitialiser tous les filtres',
-    official: 'Officiel vérifié',
-    aiAssisted: 'Assisté par IA',
-    views: 'consultations',
-    preview: 'Aperçu',
-    solve: 'Résoudre avec le tuteur IA',
-    universityFilters: 'Filtres universitaires (université · faculté · département · spécialité · semestre)',
-    allLevels: 'Tous les niveaux',
-    bac: 'BAC (baccalauréat)',
-    bem: 'BEM (enseignement moyen)',
-    university: 'Université (LMD)',
-    filterBranch: 'Filtrer par filière',
-    filterSubject: 'Filtrer par matière',
-    filterUniversity: 'Filtrer par université',
-    filterFaculty: 'Filtrer par faculté',
-    filterDepartment: 'Filtrer par département',
-    filterSpecialty: 'Filtrer par spécialité',
-    filterSemester: 'Filtrer par semestre',
-    filterSession: 'Filtrer par session',
-    allSessions: 'Toutes les sessions',
-    normalSession: 'Session normale',
-    retakeSession: 'Session de rattrapage',
-    sort: 'Trier les examens',
-    querying: 'Recherche dans les archives d’examens...',
-  },
-  en: {
-    brand: 'FAHAMNI Academic Core',
-    archive: 'Exam Archive',
-    upload: 'Upload Custom Exam',
-    matching: 'Matching Papers',
-    verified: 'Official and AI-assisted papers clearly distinguished',
-    repository: 'Algerian National & University Exam Repository',
-    title: 'BAC, BEM & University Exam Archive',
-    description: 'Search official secondary, middle-school, and Algerian university papers, save favorites, and compare ministry corrections with FAHAMNI AI explanations.',
-    searchLabel: 'Search exams by title, subject, topic, specialty, or university',
-    searchPlaceholder: 'Search by title, subject, topic, specialty, or university...',
-    saved: 'Saved',
-    favorites: 'Favorites',
-    reset: 'Reset',
-    allUniversities: 'All Universities',
-    allFaculties: 'All Faculties',
-    allDepartments: 'All Departments',
-    allSemesters: 'All Semesters',
-    semester1: 'Semester 1 (S1)',
-    semester2: 'Semester 2 (S2)',
-    annual: 'Annual (BAC / BEM)',
-    year: 'Year:',
-    officialOnly: 'Official correction only',
-    newestYear: 'Newest Year',
-    newest: 'Newest',
-    highestCoeff: 'Highest Coefficient',
-    mostViewed: 'Most Viewed',
-    noResults: 'No exams match the selected filters.',
-    emptyHint: 'Remove some filters to browse all published BAC, BEM, and university papers.',
-    resetAll: 'Reset All Filters',
-    official: 'Official Verified',
-    aiAssisted: 'AI-Assisted',
-    views: 'views',
-    preview: 'Preview',
-    solve: 'Solve with AI Tutor',
-    universityFilters: 'University LMD Filters (University · Faculty · Department · Specialty · Semester)',
-    allLevels: 'All Levels',
-    bac: 'BAC',
-    bem: 'BEM',
-    university: 'University (LMD)',
-    filterBranch: 'Filter by branch',
-    filterSubject: 'Filter by subject',
-    filterUniversity: 'Filter by university',
-    filterFaculty: 'Filter by faculty',
-    filterDepartment: 'Filter by department',
-    filterSpecialty: 'Filter by specialty',
-    filterSemester: 'Filter by semester',
-    filterSession: 'Filter by session',
-    allSessions: 'All Sessions',
-    normalSession: 'Regular session',
-    retakeSession: 'Resit session',
-    sort: 'Sort exams',
-    querying: 'Searching the exam archive...',
-  },
-} as const;
+
 
 interface TaxonomyData {
   educationLevels: { id: number; code: string; name: string; arabicName: string }[];
@@ -252,7 +90,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
   masteredPaperIds,
   uiLang = 'ar',
 }) => {
-  const copy = UI_COPY[uiLang];
+  const copy = getLocaleSection(uiLang, 'examArchive');
   const [taxonomy, setTaxonomy] = useState<TaxonomyData | null>(null);
   const [exams, setExams] = useState<DbExamItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -607,7 +445,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
               aria-label={copy.filterBranch}
               className="bg-surface-container-lowest text-on-surface text-xs font-semibold px-3.5 py-2.5 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer"
             >
-              <option value="">{uiLang === 'ar' ? 'جميع الشعب' : uiLang === 'fr' ? 'Toutes les filières' : 'All Branches'}</option>
+              <option value="">{translate(uiLang, 'views.examarchiveview.text.allBranches')}</option>
               {(taxonomy?.branches ?? []).map((b) => (
                 <option key={b.id} value={String(b.id)}>
                   {uiLang === 'ar' && b.arabicName ? b.arabicName : b.name}
@@ -621,7 +459,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
               aria-label={copy.filterSubject}
               className="bg-surface-container-lowest text-on-surface text-xs font-semibold px-3.5 py-2.5 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer"
             >
-              <option value="">{uiLang === 'ar' ? 'جميع المواد' : uiLang === 'fr' ? 'Toutes les matières' : 'All Subjects'}</option>
+              <option value="">{translate(uiLang, 'views.examarchiveview.text.allSubjects')}</option>
               {(taxonomy?.subjects ?? []).map((s) => (
                 <option key={s.id} value={String(s.id)}>
                   {uiLang === 'ar' && s.arabicName ? s.arabicName : s.name}
@@ -693,7 +531,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
                 value={specialtyQuery}
                 aria-label={copy.filterSpecialty}
                 onChange={(e) => setSpecialtyQuery(e.target.value)}
-                placeholder={uiLang === 'ar' ? 'التخصص (مثال: إعلام آلي، طب)' : uiLang === 'fr' ? 'Spécialité (ex. ISIL, médecine)' : 'Specialty (e.g. ISIL, Medicine)'}
+                placeholder={translate(uiLang, 'views.examarchiveview.text.specialtyEGIsilMedicine')}
                 className="h-10 px-3 rounded-xl bg-surface-container-low text-xs text-on-surface placeholder:text-on-surface-variant focus:outline-none"
               />
 

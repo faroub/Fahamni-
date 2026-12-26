@@ -1,4 +1,5 @@
 import React from 'react';
+import { t as translate } from '../lib/i18n';
 import { UiLang } from '../types';
 
 interface SkipToContentProps {
@@ -16,10 +17,6 @@ interface SkipToContentProps {
  */
 export const SkipToContent: React.FC<SkipToContentProps> = ({ uiLang, targetId = 'main-content' }) => (
   <a href={`#${targetId}`} className="skip-link">
-    {uiLang === 'ar'
-      ? 'تخطَّ إلى المحتوى الرئيسي'
-      : uiLang === 'fr'
-        ? 'Aller au contenu principal'
-        : 'Skip to main content'}
+    {translate(uiLang, 'components.skiptocontent.text.skipToMainContent')}
   </a>
 );

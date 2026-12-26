@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { t as translate } from './lib/i18n';
 import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react';
 import { AuthProvider, accountToStudentProfile, useAuth } from './context/AuthContext';
 import { AuthGateView } from './components/AuthGateView';
@@ -152,7 +153,7 @@ function FahamniWorkspace() {
   }, []);
 
   useEffect(() => {
-    document.documentElement.dir = uiLang === 'ar' ? 'rtl' : 'ltr';
+    document.documentElement.dir = translate(uiLang, 'app.text.ltr');
     document.documentElement.lang = uiLang;
   }, [uiLang]);
 
@@ -295,11 +296,7 @@ function FahamniWorkspace() {
   const handleSaveProfileToDb = async (updated: StudentProfile) => {
     await saveStudentProfile(updated, uiLang);
     showToast(
-      uiLang === 'ar'
-        ? 'تم حفظ ملفك الشخصي في قاعدة البيانات بنجاح.'
-        : uiLang === 'fr'
-          ? 'Profil enregistré avec succès.'
-          : 'Profile saved successfully.'
+      translate(uiLang, 'app.text.profileSavedSuccessfully')
     );
   };
 
@@ -321,11 +318,7 @@ function FahamniWorkspace() {
       >
         <Loader2 className="w-7 h-7 animate-spin text-primary" aria-hidden="true" />
         <p className="text-sm font-medium text-on-surface-variant">
-          {uiLang === 'ar'
-            ? 'جاري تحميل فضاء فهمني...'
-            : uiLang === 'fr'
-              ? 'Chargement de l’espace FAHAMNI...'
-              : 'Loading FAHAMNI workspace...'}
+          {translate(uiLang, 'app.text.loadingFahamniWorkspace')}
         </p>
       </div>
     );
@@ -426,30 +419,18 @@ function FahamniWorkspace() {
               <div className="p-8 max-w-xl mx-auto mt-12 bg-surface-container-lowest rounded-2xl border border-outline-variant/30 text-center space-y-4">
                 <AlertTriangle className="w-10 h-10 text-error mx-auto" aria-hidden="true" />
                 <h1 className="font-display-heading text-xl font-bold text-on-surface">
-                  {uiLang === 'ar'
-                    ? 'الصفحة غير موجودة (404)'
-                    : uiLang === 'fr'
-                      ? 'Page introuvable (404)'
-                      : 'Page Not Found (404)'}
+                  {translate(uiLang, 'app.text.pageNotFound404')}
                 </h1>
                 <p className="text-xs text-on-surface-variant leading-relaxed">
-                  {uiLang === 'ar'
-                    ? 'العنوان الذي طلتبته غير موجود أو تم نقله. يرجى العودة إلى الصفحة الرئيسية.'
-                    : uiLang === 'fr'
-                      ? 'L’adresse demandée n’existe pas ou a été déplacée. Revenez au tableau de bord.'
-                      : 'The requested address does not exist or has been moved. Return to the dashboard.'}
+                  {translate(uiLang, 'app.text.theRequestedAddressDoesNotExistOrHasBeenMovedRet')}
                 </p>
                 <button
                   type="button"
                   onClick={() => navigateToPage('dashboard')}
-                  aria-label={uiLang === 'ar' ? 'العودة للرئيسية' : uiLang === 'fr' ? 'Retour au tableau de bord' : 'Return to Dashboard'}
+                  aria-label={translate(uiLang, 'app.text.returnToDashboard')}
                   className="px-5 py-2.5 rounded-xl bg-primary-container text-on-primary text-xs font-bold shadow-xs hover:bg-primary transition-colors cursor-pointer"
                 >
-                  {uiLang === 'ar'
-                    ? 'العودة إلى لوحة التحكم'
-                    : uiLang === 'fr'
-                      ? 'Retour au tableau de bord'
-                      : 'Return to Dashboard'}
+                  {translate(uiLang, 'app.text.returnToDashboard2')}
                 </button>
               </div>
             )}
@@ -463,11 +444,7 @@ function FahamniWorkspace() {
                 >
                   <Loader2 className="w-6 h-6 animate-spin text-primary" aria-hidden="true" />
                   <p className="text-xs font-medium">
-                    {uiLang === 'ar'
-                      ? 'جاري تحميل القسم...'
-                      : uiLang === 'fr'
-                        ? 'Chargement du module...'
-                        : 'Loading view...'}
+                    {translate(uiLang, 'app.text.loadingView')}
                   </p>
                 </div>
               }
@@ -534,18 +511,10 @@ function FahamniWorkspace() {
                 ) : (
                   <div className="p-8 max-w-xl mx-auto mt-10 bg-surface-container-lowest rounded-2xl border border-outline-variant/30 text-center space-y-4">
                     <h1 className="font-display-heading text-lg font-bold text-on-surface">
-                      {uiLang === 'ar'
-                        ? 'لم يتم اختيار موضوع المحاكاة بعد'
-                        : uiLang === 'fr'
-                          ? 'Aucune session d’examen active'
-                          : 'No active exam simulation selected'}
+                      {translate(uiLang, 'app.text.noActiveExamSimulationSelected')}
                     </h1>
                     <p className="text-xs text-on-surface-variant">
-                      {uiLang === 'ar'
-                        ? 'يرجى تهيئة جلسة محاكاة جديدة أو العودة إلى مركز التمارين.'
-                        : uiLang === 'fr'
-                          ? 'Configurez une nouvelle simulation Wilaya ou revenez au centre d’exercices.'
-                          : 'Configure a new Wilaya simulation or return to the practice center.'}
+                      {translate(uiLang, 'app.text.configureANewWilayaSimulationOrReturnToThePracti')}
                     </p>
                     <div className="flex items-center justify-center gap-3">
                       <button
@@ -553,14 +522,14 @@ function FahamniWorkspace() {
                         onClick={() => setSimulatorModalOpen(true)}
                         className="px-4 py-2 rounded-xl bg-primary-container text-on-primary text-xs font-bold cursor-pointer"
                       >
-                        {uiLang === 'ar' ? 'إطلاق محاكاة' : uiLang === 'fr' ? 'Lancer le Simulateur' : 'Launch Simulator'}
+                        {translate(uiLang, 'app.text.launchSimulator')}
                       </button>
                       <button
                         type="button"
                         onClick={() => handleNavigate('practice-center')}
                         className="px-4 py-2 rounded-xl bg-surface-container text-on-surface text-xs font-bold cursor-pointer"
                       >
-                        {uiLang === 'ar' ? 'مركز التمارين' : uiLang === 'fr' ? 'Centre d’exercices' : 'Practice Center'}
+                        {translate(uiLang, 'app.text.practiceCenter')}
                       </button>
                     </div>
                   </div>

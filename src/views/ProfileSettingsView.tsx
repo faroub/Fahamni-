@@ -19,7 +19,7 @@ import {
 import { StudentProfile, UiLang } from '../types';
 import { STUDENT_AVATAR_URL } from '../data/curriculumData';
 import { apiFetch, parseApiJson } from '../lib/api';
-import { triggerBlobDownload } from '../lib/i18n';
+import { triggerBlobDownload, getLocaleSection, getLocaleTag, t as translate } from '../lib/i18n';
 import { SubscriptionOverviewResponse } from '../components/SubscriptionModal';
 
 interface ProfileSettingsViewProps {
@@ -30,161 +30,7 @@ interface ProfileSettingsViewProps {
   onLogout?: () => Promise<void> | void;
 }
 
-const UI_COPY = {
-  ar: {
-    home: 'الرئيسية',
-    account: 'إعدادات الحساب',
-    title: 'الملف الدراسي والإعدادات',
-    verified: 'معتمد من الديوان الوطني',
-    export: 'تصدير وفق القانون 18-07',
-    saved: 'تم حفظ التغييرات في ملفك الشخصي.',
-    matricule: 'رقم التسجيل:',
-    verification: 'اعتماد رسمي',
-    rubric: 'مطابق لسلم التنقيط الرسمي 2025',
-    fullName: 'الاسم الكامل الرسمي',
-    email: 'البريد الإلكتروني الدراسي',
-    phone: 'رقم الهاتف (المصادقة الثنائية)',
-    level: 'المستوى الدراسي',
-    wilaya: 'ولاية الإقامة والامتحان',
-    school: 'المؤسسة الحالية (الثانوية)',
-    examCenter: 'مركز امتحان البكالوريا',
-    coefficients: 'المعاملات الرسمية للوزارة',
-    reference: 'المرجع الدراسي',
-    pedagogy: 'محرك فهمني التعليمي الذكي',
-    target: 'المعدل المستهدف',
-    subscription: 'الاشتراك الحالي',
-    quota: 'حصة الأستاذ الذكي:',
-    wallet: 'محفظة الدينار الجزائري • الدفع الإلكتروني',
-    balance: 'الرصيد المتاح:',
-    recharge: 'تغيير الاشتراك / شحن الرصيد',
-    payments: 'سجل المدفوعات',
-    loadingPayments: 'جارٍ تحميل سجل المدفوعات...',
-    noPayments: 'لا توجد مدفوعات مسجلة حالياً.',
-    security: 'الجلسة وأمان الحساب',
-    activeSession: 'جلسة موثقة ونشطة',
-    logout: 'إنهاء هذه الجلسة',
-    secureSession: 'جلستك محمية برمز Firebase يتم التحقق منه على الخادم مع كل طلب.',
-    notifications: 'التنبيهات والتذكيرات الدراسية',
-    academicWallet: 'المحفظة الدراسية الجزائرية',
-    rechargeDescription: 'اشحن بأمان عبر البطاقة الذهبية أو CIB. يُتحقق من الدفع قبل إضافة الرصيد وتفعيل الاشتراك.',
-    manageWallet: 'إدارة الاشتراك والمحفظة (دج)',
-    dataGovernance: 'حماية البيانات (القانون 18-07)',
-    downloadArchive: 'تنزيل أرشيف JSON الخاص بي',
-    identityTab: 'الهوية والمسار الدراسي',
-    aiTab: 'تفضيلات الذكاء الاصطناعي والتعليم',
-    billingTab: 'الاشتراك ورصيد الدينار',
-    securityTab: 'الأمان والأجهزة',
-    notificationsTab: 'تنبيهات الوزارة',
-    dialectMixed: 'الفرنسية والدارجة',
-    dialectMixedDesc: 'مصطلحات دقيقة بالفرنسية مع شروحات وأمثلة بالدارجة.',
-    dialectFrench: 'فرنسية أكاديمية',
-    dialectFrenchDesc: 'مصطلحات تقنية فرنسية معيارية، مناسبة للتحضير والطب.',
-    dialectArabicDesc: 'صياغة نموذجية مطابقة لتصحيح الديوان الوطني للامتحانات والمسابقات.',
-    targetMean: 'المعدل المستهدف',
-  },
-  fr: {
-    home: 'Accueil',
-    account: 'Paramètres du compte',
-    title: 'Profil étudiant et paramètres',
-    verified: 'Vérifié par l’ONEC',
-    export: 'Exporter (loi 18-07)',
-    saved: 'Modifications enregistrées dans votre profil FAHAMNI.',
-    matricule: 'Matricule :',
-    verification: 'Homologation officielle',
-    rubric: 'Conforme au barème ONEC 2025',
-    fullName: 'Nom complet officiel',
-    email: 'Adresse e-mail scolaire',
-    phone: 'Numéro de téléphone (2FA)',
-    level: 'Niveau d’études',
-    wilaya: 'Wilaya de résidence et d’examen',
-    school: 'Établissement actuel (lycée)',
-    examCenter: 'Centre d’examen du BAC attribué',
-    coefficients: 'Coefficients officiels du ministère',
-    reference: 'Référentiel',
-    pedagogy: 'Moteur pédagogique IA FAHAMNI',
-    target: 'Moyenne cible',
-    subscription: 'Abonnement actif',
-    quota: 'Quota du tuteur IA :',
-    wallet: 'Portefeuille DZD • Paiement Edahabia / CIB',
-    balance: 'Solde disponible :',
-    recharge: 'Changer de forfait / Recharger',
-    payments: 'Historique des paiements',
-    loadingPayments: 'Chargement de l’historique des paiements...',
-    noPayments: 'Aucun paiement enregistré pour le moment.',
-    security: 'Session et sécurité du compte',
-    activeSession: 'Session authentifiée active',
-    logout: 'Déconnecter cette session',
-    secureSession: 'Votre session est protégée par un jeton Firebase vérifié côté serveur à chaque requête.',
-    notifications: 'Alertes et rappels pédagogiques',
-    academicWallet: 'Portefeuille étudiant en dinars algériens',
-    rechargeDescription: 'Recharge sécurisée par carte Edahabia ou CIB, avec vérification avant le crédit du solde et l’activation du forfait.',
-    manageWallet: 'Gérer le forfait et le portefeuille (DZD)',
-    dataGovernance: 'Protection des données (loi 18-07)',
-    downloadArchive: 'Télécharger mon archive JSON',
-    identityTab: 'Identité et cursus scolaire',
-    aiTab: 'Préférences IA et pédagogie',
-    billingTab: 'Abonnement et crédits DZD',
-    securityTab: 'Sécurité et appareils',
-    notificationsTab: 'Notifications ministérielles',
-    dialectMixed: 'Français / darija',
-    dialectMixedDesc: 'Formules et rigueur en français, avec des explications en darija.',
-    dialectFrench: 'Français académique',
-    dialectFrenchDesc: 'Vocabulaire technique standard, idéal pour les classes préparatoires et la médecine.',
-    dialectArabicDesc: 'Formulation conforme aux corrigés officiels de l’ONEC.',
-    targetMean: 'Moyenne cible',
-  },
-  en: {
-    home: 'Home',
-    account: 'Account Settings',
-    title: 'Student Profile & Settings',
-    verified: 'ONEC Verified',
-    export: 'Export under Law 18-07',
-    saved: 'Changes saved to your FAHAMNI profile.',
-    matricule: 'Student ID:',
-    verification: 'Officially verified',
-    rubric: 'Compliant with the 2025 ONEC rubric',
-    fullName: 'Official full name',
-    email: 'School email address',
-    phone: 'Phone number (2FA)',
-    level: 'Education level',
-    wilaya: 'Home and exam wilaya',
-    school: 'Current school (lycée)',
-    examCenter: 'Assigned BAC exam center',
-    coefficients: 'Official ministry coefficients',
-    reference: 'Curriculum reference',
-    pedagogy: 'FAHAMNI AI teaching engine',
-    target: 'Target grade',
-    subscription: 'Active subscription',
-    quota: 'AI tutor quota:',
-    wallet: 'DZD wallet • Edahabia / CIB payments',
-    balance: 'Available balance:',
-    recharge: 'Change plan / Add funds',
-    payments: 'Payment history',
-    loadingPayments: 'Loading payment history...',
-    noPayments: 'No payments have been recorded yet.',
-    security: 'Session & Account Security',
-    activeSession: 'Authenticated active session',
-    logout: 'Sign out this session',
-    secureSession: 'Your session is protected by a Firebase token verified by the server on every request.',
-    notifications: 'Study alerts & reminders',
-    academicWallet: 'Algerian student wallet',
-    rechargeDescription: 'Securely add funds with Edahabia or CIB. Payments are verified before funds are added or a plan is activated.',
-    manageWallet: 'Manage plan & wallet (DZD)',
-    dataGovernance: 'Data protection (Law 18-07)',
-    downloadArchive: 'Download my JSON archive',
-    identityTab: 'Identity & Schooling',
-    aiTab: 'AI & Teaching Preferences',
-    billingTab: 'Subscription & DZD Credits',
-    securityTab: 'Security & Devices',
-    notificationsTab: 'Ministry Notifications',
-    dialectMixed: 'French / Darija',
-    dialectMixedDesc: 'French formulas and rigor with clear explanations and examples in Darija.',
-    dialectFrench: 'Academic French',
-    dialectFrenchDesc: 'Standard French technical vocabulary, ideal for preparatory studies and medicine.',
-    dialectArabicDesc: 'Model wording aligned with official ONEC corrections.',
-    targetMean: 'Target grade',
-  },
-} as const;
+
 
 export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
   uiLang = 'ar',
@@ -193,7 +39,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
   onOpenRechargeModal,
   onLogout,
 }) => {
-  const copy = UI_COPY[uiLang];
+  const copy = getLocaleSection(uiLang, 'profileSettings');
   const [activeTab, setActiveTab] = useState<'identity' | 'ai' | 'billing' | 'security' | 'notifications'>('identity');
   const [draft, setDraft] = useState<StudentProfile>(profile);
   const [saving, setSaving] = useState(false);
@@ -320,7 +166,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary shadow-sm transition-all cursor-pointer disabled:opacity-60"
           >
             {saving ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Save className="w-4 h-4" aria-hidden="true" />}
-            <span>{saving ? (uiLang === 'ar' ? 'جارٍ الحفظ...' : uiLang === 'fr' ? 'Enregistrement...' : 'Saving...') : (uiLang === 'ar' ? 'حفظ' : uiLang === 'fr' ? 'Enregistrer' : 'Save')}</span>
+            <span>{saving ? (translate(uiLang, 'views.profilesettingsview.text.saving')) : (translate(uiLang, 'views.profilesettingsview.text.save'))}</span>
           </button>
         </div>
       </div>
@@ -463,9 +309,9 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                       }}
                       className="w-full h-11 px-3.5 rounded-lg bg-surface-container-low text-on-surface text-sm focus:outline-none"
                     >
-                      <option value="BEM">BEM (4AM - التعليم المتوسط)</option>
-                      <option value="BAC">BAC (3AS - التعليم الثانوي)</option>
-                      <option value="UNIVERSITY">UNIVERSITY (LMD - التعليم الجامعي)</option>
+                      <option value="BEM">{copy.levelBem}</option>
+                      <option value="BAC">{copy.levelBac}</option>
+                      <option value="UNIVERSITY">{copy.levelUniversity}</option>
                     </select>
                   </div>
                   <div className="flex flex-col gap-1.5">
@@ -667,7 +513,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                         className="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface font-bold flex items-center gap-1 cursor-pointer shrink-0"
                       >
                         <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Réessayer</span>
+                        <span>{copy.retryPayment}</span>
                       </button>
                     </div>
                   ) : !subOverview || subOverview.payments.length === 0 ? (
@@ -679,11 +525,11 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                       <table className="w-full text-start text-xs">
                         <thead className="bg-surface-container-low text-on-surface-variant">
                           <tr>
-                            <th className="p-2.5 font-bold">Référence</th>
-                            <th className="p-2.5 font-bold">Méthode</th>
-                            <th className="p-2.5 font-bold">Montant</th>
-                            <th className="p-2.5 font-bold">Statut</th>
-                            <th className="p-2.5 font-bold text-end">Date</th>
+                            <th className="p-2.5 font-bold">{copy.paymentReference}</th>
+                            <th className="p-2.5 font-bold">{copy.paymentMethod}</th>
+                            <th className="p-2.5 font-bold">{copy.paymentAmount}</th>
+                            <th className="p-2.5 font-bold">{copy.paymentStatus}</th>
+                            <th className="p-2.5 font-bold text-end">{copy.paymentDate}</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-surface-container">
@@ -712,7 +558,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                                 </span>
                               </td>
                               <td className="p-2.5 text-end text-on-surface-variant">
-                                {new Date(pay.createdAt).toLocaleDateString('fr-FR')}
+                                {new Date(pay.createdAt).toLocaleDateString(getLocaleTag(uiLang))}
                               </td>
                             </tr>
                           ))}
@@ -761,10 +607,10 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                 <h3 className="text-base font-bold text-on-surface">{copy.notifications}</h3>
                 {(
                   [
-                    { key: 'onecDates', label: 'Alertes officielles ONEC & Dates de retrait des convocations' },
-                    { key: 'weeklyAnalytics', label: 'Synthèse hebdomadaire de progression (Chaque Vendredi)' },
-                    { key: 'ebbinghausReminders', label: 'Rappels de répétition espacée (Courbe d’Ebbinghaus)' },
-                    { key: 'wilayaRankings', label: 'Classement inter-wilayas des BAC Blancs simulés' },
+                    { key: 'onecDates', label: copy.onecDates },
+                    { key: 'weeklyAnalytics', label: copy.weeklyAnalytics },
+                    { key: 'ebbinghausReminders', label: copy.ebbinghausReminders },
+                    { key: 'wilayaRankings', label: copy.wilayaRankings },
                   ] as const
                 ).map((item) => (
                   <label

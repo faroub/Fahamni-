@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { t as translate } from '../lib/i18n';
 import {
   AlertTriangle,
   ArrowRight,
@@ -315,22 +316,10 @@ export function buildProactiveStudyAnalysis(params: {
 
   const headline =
     status === 'BEHIND'
-      ? (uiLang === 'ar'
-          ? `أنت متأخر بنسبة ${deficitPercent}% عن معدل الإنجاز المتوقع عند الساعة ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} — خطوة بسيطة تعيدك للمسار.`
-          : uiLang === 'fr'
-            ? `Vous êtes en retard de ${deficitPercent}% sur le rythme habituel de ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`
-            : `You’re ${deficitPercent}% behind typical ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} pace — a small step gets you back on track.`)
+      ? (translate(uiLang, 'components.proactivestudyassistant.text.youReValueBehindTypicalValuePaceASmallStepGetsYo', { value1: deficitPercent, value2: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }))
       : status === 'SLIGHTLY_BEHIND'
-        ? (uiLang === 'ar'
-            ? `أقل بقليل من المعدل المستهدف (${actualPercent}% مقابل ${expectedPercent}%). مهمة واحدة مركزة تغلق الفجوة.`
-            : uiLang === 'fr'
-              ? `Légèrement en dessous du rythme (${actualPercent}% vs ${expectedPercent}%). Une micro-tâche comble le retard.`
-              : `Just slightly below midday/evening pace (${actualPercent}% vs ${expectedPercent}% target). One focused micro-task closes the gap.`)
-        : (uiLang === 'ar'
-            ? `تقدم ممتاز ومتوازن بنسبة ${actualPercent}% من هدفك اليومي — حافظ على هذا النسق.`
-            : uiLang === 'fr'
-              ? `Progression constante à ${actualPercent}% de votre objectif quotidien — continuez sur ce rythme.`
-              : `Steady progress at ${actualPercent}% of your daily goal — keep the rhythm going.`);
+        ? (translate(uiLang, 'components.proactivestudyassistant.text.justSlightlyBelowMiddayEveningPaceValueVsValueTa', { value1: actualPercent, value2: expectedPercent }))
+        : (translate(uiLang, 'components.proactivestudyassistant.text.steadyProgressAtValueOfYourDailyGoalKeepTheRhyth', { value1: actualPercent }));
 
   return {
     status,
@@ -466,13 +455,16 @@ export const ProactiveStudyAssistant: React.FC<ProactiveStudyAssistantProps> = (
           <div className="flex flex-wrap items-center gap-2 text-xs">
             {statusMeta.icon}
             <h3 className="text-sm font-bold text-on-surface">
-              {uiLang === 'ar' ? 'مساعد الدراسة الذكي' : uiLang === 'fr' ? 'Assistant d\'Études Proactif' : 'Proactive Study Assistant'}
+              {translate(uiLang, 'components.proactivestudyassistant.text.proactiveStudyAssistant')}
             </h3>
             <span aria-hidden="true" className="text-on-surface-variant">
               ·
             </span>
             <span className={`font-semibold ${statusMeta.textClass}`}>
-              {uiLang === 'ar' ? analysis.arabicStatus : uiLang === 'fr' ? (analysis.status === 'BEHIND' ? 'Rattrapage d\'Objectif' : analysis.status === 'SLIGHTLY_BEHIND' ? 'Poussée d\'Énergie' : 'Rythme Équilibré') : analysis.statusLabel}
+              {translate(
+                uiLang,
+                `components.proactivestudyassistant.text.status.${analysis.status.toLowerCase()}`
+              )}
             </span>
           </div>
           <p className="text-xs text-on-surface-variant leading-relaxed">

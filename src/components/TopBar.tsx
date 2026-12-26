@@ -3,7 +3,7 @@ import { Bell, CheckCheck, Clock, GraduationCap, Menu, RefreshCw, Search, Sparkl
 import { PageId, StudentProfile, UiLang } from '../types';
 import { EXAM_ARCHIVE_PAPERS, PRACTICE_QUESTIONS, STUDENT_AVATAR_URL } from '../data/curriculumData';
 import { apiFetch, parseApiJson } from '../lib/api';
-import { formatLocalizedDate } from '../lib/i18n';
+import { formatLocalizedDate, t as translate } from '../lib/i18n';
 import { subscribeStudyProgressUpdated } from '../lib/studyProgressEvents';
 
 interface TopBarProps {
@@ -201,11 +201,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         insight?: PeakWindowInsight;
       }>(
         res,
-        uiLang === 'ar'
-          ? 'تعذر تحديث التذكيرات.'
-          : uiLang === 'fr'
-            ? 'Impossible de vérifier les rappels.'
-            : 'Unable to evaluate reminders.'
+        translate(uiLang, 'components.topbar.text.unableToEvaluateReminders')
       );
       if (errorMessage || !data) {
         setNotifError(errorMessage);
@@ -222,11 +218,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       }
     } catch {
       setNotifError(
-        uiLang === 'ar'
-          ? 'تعذر تحديث التذكيرات.'
-          : uiLang === 'fr'
-            ? 'Impossible de vérifier les rappels.'
-            : 'Unable to evaluate reminders.'
+        translate(uiLang, 'components.topbar.text.unableToEvaluateReminders')
       );
     } finally {
       setSyncingSmart(false);
@@ -294,22 +286,14 @@ export const TopBar: React.FC<TopBarProps> = ({
         setNotifications(prevNotifications);
         setUnreadCount(prevUnread);
         setNotifError(
-          uiLang === 'ar'
-            ? 'تعذر تحديث حالة الإشعارات.'
-            : uiLang === 'fr'
-              ? 'Impossible de marquer les notifications comme lues.'
-              : 'Unable to mark notifications as read.'
+          translate(uiLang, 'components.topbar.text.unableToMarkNotificationsAsRead')
         );
       }
     } catch {
       setNotifications(prevNotifications);
       setUnreadCount(prevUnread);
       setNotifError(
-        uiLang === 'ar'
-          ? 'تعذر تحديث حالة الإشعارات.'
-          : uiLang === 'fr'
-            ? 'Impossible de marquer les notifications comme lues.'
-            : 'Unable to mark notifications as read.'
+        translate(uiLang, 'components.topbar.text.unableToMarkNotificationsAsRead')
       );
     }
   };
@@ -370,7 +354,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             onClick={onToggleMobileMenu}
             className="lg:hidden p-2 rounded-lg bg-surface-container-low text-on-surface hover:bg-surface-container cursor-pointer"
-            aria-label={uiLang === 'ar' ? 'فتح قائمة التنقل' : uiLang === 'fr' ? 'Ouvrir le menu' : 'Open navigation menu'}
+            aria-label={translate(uiLang, 'components.topbar.text.openNavigationMenu')}
           >
             <Menu className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -385,11 +369,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               aria-controls="topbar-search-results"
               aria-autocomplete="list"
               aria-label={
-                uiLang === 'ar'
-                  ? 'البحث في المواضيع والمواد'
-                  : uiLang === 'fr'
-                    ? 'Rechercher examens, matières et formules'
-                    : 'Search exams, subjects, and formulas'
+                translate(uiLang, 'components.topbar.text.searchExamsSubjectsAndFormulas')
               }
               onFocus={() => {
                 if (blurTimerRef.current !== null) {
@@ -411,11 +391,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               }}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={
-                uiLang === 'ar'
-                  ? 'ابحث عن المواضيع، المواد، القوانين...'
-                  : uiLang === 'fr'
-                    ? 'Rechercher examens, matières, formules...'
-                    : 'Search exams, subjects, formulas...'
+                translate(uiLang, 'components.topbar.text.searchExamsSubjectsFormulas')
               }
               className="w-full h-10 ps-9 pe-4 rounded-lg bg-surface-container-low text-on-surface text-sm placeholder:text-on-surface-variant focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary/20 transition-all"
             />
@@ -452,11 +428,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 ) : (
                   <div className="px-3 py-2.5 text-xs text-on-surface-variant flex items-center justify-between gap-2">
                     <span>
-                      {uiLang === 'ar'
-                        ? `لا توجد نتائج مباشرة لـ "${query}"`
-                        : uiLang === 'fr'
-                          ? `Aucun résultat direct pour « ${query} »`
-                          : `No direct match for "${query}"`}
+                      {translate(uiLang, 'components.topbar.text.noDirectMatchForValue', { value1: query })}
                     </span>
                     <button
                       type="button"
@@ -470,7 +442,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                       }}
                       className="text-primary font-bold hover:underline whitespace-nowrap cursor-pointer"
                     >
-                      {uiLang === 'ar' ? 'اسأل فهمني AI' : uiLang === 'fr' ? 'Demander à l’IA' : 'Ask FAHAMNI AI'}
+                      {translate(uiLang, 'components.topbar.text.askFahamniAi')}
                     </button>
                   </div>
                 )}
@@ -525,16 +497,8 @@ export const TopBar: React.FC<TopBarProps> = ({
               className="relative p-2 rounded-lg bg-surface-container-low text-on-surface hover:bg-surface-container transition-colors cursor-pointer"
               aria-label={
                 unreadCount > 0
-                  ? uiLang === 'ar'
-                    ? `الإشعارات، ${unreadCount} غير مقروء`
-                    : uiLang === 'fr'
-                      ? `Notifications, ${unreadCount} non lues`
-                      : `Notifications, ${unreadCount} unread`
-                  : uiLang === 'ar'
-                    ? 'الإشعارات'
-                    : uiLang === 'fr'
-                      ? 'Notifications'
-                      : 'Notifications'
+                  ? translate(uiLang, 'components.topbar.text.notificationsValueUnread', { value1: unreadCount })
+                  : translate(uiLang, 'components.topbar.text.notifications')
               }
             >
               <Bell className="w-4 h-4" aria-hidden="true" />
@@ -560,7 +524,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 <div className="px-4 py-3 bg-surface-container-low flex items-center justify-between border-b border-surface-container">
                   <div className="flex items-center gap-2">
                     <h2 id="notifications-panel-title" className="text-xs font-bold text-on-surface">
-                      {uiLang === 'ar' ? 'الإشعارات' : uiLang === 'fr' ? 'Notifications' : 'Notifications'}
+                      {translate(uiLang, 'components.topbar.text.notifications')}
                     </h2>
                     {unreadCount > 0 && (
                       <span
@@ -579,11 +543,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                     >
                       <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>
-                        {uiLang === 'ar'
-                          ? 'تحديد الكل كمقروء'
-                          : uiLang === 'fr'
-                            ? 'Tout marquer lu'
-                            : 'Mark all read'}
+                        {translate(uiLang, 'components.topbar.text.markAllRead')}
                       </span>
                     </button>
                   )}
@@ -604,11 +564,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                       <div className="flex items-center gap-1.5 text-[11px] font-semibold text-on-surface">
                         <Clock className="w-3.5 h-3.5 text-primary shrink-0" aria-hidden="true" />
                         <span className="truncate">
-                          {uiLang === 'ar'
-                            ? 'ذروة المذاكرة'
-                            : uiLang === 'fr'
-                              ? 'Créneau optimal'
-                              : 'Peak Study Window'}
+                          {translate(uiLang, 'components.topbar.text.peakStudyWindow')}
                         </span>
                         <span className="font-code-formula tabular-nums font-bold text-primary whitespace-nowrap">
                           {peakInsight.windowLabel}
@@ -616,29 +572,13 @@ export const TopBar: React.FC<TopBarProps> = ({
                       </div>
                       <span className="text-[10px] text-on-surface-variant truncate">
                         {peakInsight.goalReachedToday
-                          ? uiLang === 'ar'
-                            ? 'تم بلوغ هدف اليوم'
-                            : uiLang === 'fr'
-                              ? 'Objectif du jour atteint'
-                              : 'Daily goal met today'
+                          ? translate(uiLang, 'components.topbar.text.dailyGoalMetToday')
                           : peakInsight.nudgeSentToday
-                            ? uiLang === 'ar'
-                              ? 'تم إرسال تذكير اليوم'
-                              : uiLang === 'fr'
-                                ? 'Rappel envoyé aujourd’hui'
-                                : 'Reminder sent today'
+                            ? translate(uiLang, 'components.topbar.text.reminderSentToday')
                             : `${
                                 peakInsight.source === 'LEARNED_HISTORY'
-                                  ? uiLang === 'ar'
-                                    ? `حسب ${peakInsight.totalEventsAnalyzed} نشاطاً`
-                                    : uiLang === 'fr'
-                                      ? `Basé sur ${peakInsight.totalEventsAnalyzed} activités`
-                                      : `Learned from ${peakInsight.totalEventsAnalyzed} sessions`
-                                  : uiLang === 'ar'
-                                    ? 'المعدل الافتراضي المسائي'
-                                    : uiLang === 'fr'
-                                      ? 'Référence du soir'
-                                      : 'Evening baseline'
+                                  ? translate(uiLang, 'components.topbar.text.learnedFromValueSessions', { value1: peakInsight.totalEventsAnalyzed })
+                                  : translate(uiLang, 'components.topbar.text.eveningBaseline')
                               } · ${peakInsight.nextWindowCountdownLabel}`}
                       </span>
                     </div>
@@ -647,18 +587,10 @@ export const TopBar: React.FC<TopBarProps> = ({
                       onClick={() => void handleEvaluateSmartReminders()}
                       disabled={syncingSmart}
                       aria-label={
-                        uiLang === 'ar'
-                          ? 'تحقق من التذكير الذكي الآن'
-                          : uiLang === 'fr'
-                            ? 'Vérifier les rappels intelligents'
-                            : 'Check smart reminders'
+                        translate(uiLang, 'components.topbar.text.checkSmartReminders')
                       }
                       title={
-                        uiLang === 'ar'
-                          ? 'تحقق من التذكير الذكي الآن'
-                          : uiLang === 'fr'
-                            ? 'Vérifier les rappels intelligents'
-                            : 'Check smart reminders'
+                        translate(uiLang, 'components.topbar.text.checkSmartReminders')
                       }
                       className="p-1.5 rounded-lg text-on-surface-variant hover:text-primary hover:bg-surface-container transition-colors cursor-pointer shrink-0 disabled:opacity-50"
                     >
@@ -670,11 +602,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 <div className="max-h-80 overflow-y-auto divide-y divide-surface-container">
                   {notifications.length === 0 ? (
                     <div className="p-6 text-center text-xs text-on-surface-variant">
-                      {uiLang === 'ar'
-                        ? 'لا توجد إشعارات حالياً.'
-                        : uiLang === 'fr'
-                          ? 'Aucune notification pour le moment.'
-                          : 'No notifications yet.'}
+                      {translate(uiLang, 'components.topbar.text.noNotificationsYet')}
                     </div>
                   ) : (
                     notifications.map((n) => (
@@ -718,14 +646,14 @@ export const TopBar: React.FC<TopBarProps> = ({
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-all shadow-[0_2px_8px_rgba(36,89,211,0.2)] cursor-pointer whitespace-nowrap shrink-0"
           >
             <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{uiLang === 'ar' ? 'اسأل الذكاء' : uiLang === 'fr' ? 'Tuteur IA' : 'Ask AI'}</span>
+            <span>{translate(uiLang, 'components.topbar.text.askAi')}</span>
           </button>
 
           <button
             type="button"
             onClick={() => onNavigate('profile-settings')}
             className="flex items-center gap-2 ps-1 cursor-pointer group shrink-0"
-            aria-label={uiLang === 'ar' ? 'إعدادات الملف الشخصي' : uiLang === 'fr' ? 'Paramètres du profil' : 'Profile settings'}
+            aria-label={translate(uiLang, 'components.topbar.text.profileSettings')}
           >
             <div className="hidden md:flex flex-col items-end">
               <span className="text-xs font-bold text-on-surface leading-tight group-hover:text-primary transition-colors whitespace-nowrap">

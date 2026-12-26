@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { t as translate } from '../lib/i18n';
 import {
   AlertCircle,
   ArrowRight,
@@ -169,7 +170,7 @@ export const StudyCompanionWidget: React.FC<StudyCompanionWidgetProps> = ({
 
   return (
     <section
-      aria-label="Study Companion"
+      aria-label={translate(uiLang, 'components.studycompanionwidget.text.studyCompanion')}
       className="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col gap-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -180,15 +181,11 @@ export const StudyCompanionWidget: React.FC<StudyCompanionWidgetProps> = ({
           <div className="flex flex-col min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-lg font-bold text-on-surface tracking-tight">
-                {uiLang === 'ar' ? 'رفيق المراجعة الذكي' : uiLang === 'fr' ? 'Compagnon d\'Étude IA' : 'Study Companion'}
+                {translate(uiLang, 'components.studycompanionwidget.text.studyCompanion')}
               </h2>
             </div>
             <p className="text-xs text-on-surface-variant">
-              {uiLang === 'ar'
-                ? 'موضوع فرعي رئيسي محدد بناءً على سجل الاختبارات وسد الفجوات.'
-                : uiLang === 'fr'
-                  ? 'Un sous-thème prioritaire ciblé d\'après vos résultats et lacunes.'
-                  : 'One high-priority sub-topic pinpointed from your quiz history and mastery gaps'}
+              {translate(uiLang, 'components.studycompanionwidget.text.oneHighPrioritySubTopicPinpointedFromYourQuizHis')}
             </p>
           </div>
         </div>
@@ -200,14 +197,14 @@ export const StudyCompanionWidget: React.FC<StudyCompanionWidgetProps> = ({
           className="px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
         >
           <RefreshCw className={`w-3.5 h-3.5 text-primary ${refreshing ? 'animate-spin' : ''}`} />
-          <span>{refreshing ? (uiLang === 'ar' ? 'جاري التحليل...' : uiLang === 'fr' ? 'Analyse...' : 'Analyzing...') : (uiLang === 'ar' ? 'تحديث التركيز' : uiLang === 'fr' ? 'Actualiser' : 'Refresh Focus')}</span>
+          <span>{refreshing ? (translate(uiLang, 'components.studycompanionwidget.text.analyzing')) : (translate(uiLang, 'components.studycompanionwidget.text.refreshFocus'))}</span>
         </button>
       </div>
 
       {loading && !rec ? (
         <div className="rounded-xl bg-surface-container-low p-6 flex items-center gap-3 text-xs text-on-surface-variant">
           <Loader2 className="w-4 h-4 animate-spin text-primary shrink-0" />
-          <span>{uiLang === 'ar' ? 'جاري تحليل التقدم الدراسي وسجل الاختبارات مع الأستاذ الذكي...' : uiLang === 'fr' ? 'Analyse de vos progrès avec l\'IA FAHAMNI...' : 'Analyzing your student progress & quiz history with FAHAMNI AI...'}</span>
+          <span>{translate(uiLang, 'components.studycompanionwidget.text.analyzingYourStudentProgressQuizHistoryWithFaham')}</span>
         </div>
       ) : error && !rec ? (
         <div
@@ -218,7 +215,7 @@ export const StudyCompanionWidget: React.FC<StudyCompanionWidgetProps> = ({
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span className="leading-relaxed">
               {error === 'AI Study Companion is currently unavailable. Please try again later.'
-                ? (uiLang === 'ar' ? 'مساعد المراجعة الذكي غير متاح حالياً. يرجى المحاولة لاحقاً.' : uiLang === 'fr' ? 'Compagnon d\'étude temporairement indisponible. Réessayez ultérieurement.' : error)
+                ? translate(uiLang, 'components.studycompanionwidget.text.unavailable')
                 : error}
             </span>
           </div>
@@ -227,7 +224,7 @@ export const StudyCompanionWidget: React.FC<StudyCompanionWidgetProps> = ({
             onClick={() => void loadRecommendation(true)}
             className="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface font-bold hover:bg-surface-container transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
-            {uiLang === 'ar' ? 'إعادة المحاولة' : uiLang === 'fr' ? 'Réessayer' : 'Retry'}
+            {translate(uiLang, 'components.studycompanionwidget.text.retry')}
           </button>
         </div>
       ) : rec ? (
@@ -283,7 +280,7 @@ export const StudyCompanionWidget: React.FC<StudyCompanionWidgetProps> = ({
             <div className="flex items-start gap-2 pt-1 text-xs text-on-surface">
               <Target className="w-4 h-4 text-secondary shrink-0 mt-0.5" />
               <p className="leading-relaxed">
-                <strong className="font-semibold">{uiLang === 'ar' ? 'الخطوة التالية:' : uiLang === 'fr' ? 'Étape Suivante:' : 'Next Step:'}</strong> {rec.studyActionPlan}
+                <strong className="font-semibold">{translate(uiLang, 'components.studycompanionwidget.text.nextStep')}</strong> {rec.studyActionPlan}
               </p>
             </div>
           </div>
@@ -291,17 +288,17 @@ export const StudyCompanionWidget: React.FC<StudyCompanionWidgetProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
             <div className="text-[11px] text-on-surface-variant font-code-formula tabular-nums flex flex-wrap items-center gap-2">
               <span>
-                {telemetry?.trackedSubjectsCount ?? 0} {uiLang === 'ar' ? 'مواد متتبعة' : uiLang === 'fr' ? 'matières suivies' : 'tracked subjects'}
+                {telemetry?.trackedSubjectsCount ?? 0} {translate(uiLang, 'components.studycompanionwidget.text.trackedSubjects')}
               </span>
               <span aria-hidden="true">·</span>
               <span>
-                {telemetry?.recentQuizCount ?? 0} {uiLang === 'ar' ? 'اختبارات كويز' : uiLang === 'fr' ? 'quizz' : 'quiz attempts'}
+                {telemetry?.recentQuizCount ?? 0} {translate(uiLang, 'components.studycompanionwidget.text.quizAttempts')}
               </span>
               {telemetry?.avgAccuracyPercent !== null &&
                 telemetry?.avgAccuracyPercent !== undefined && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span>{telemetry.avgAccuracyPercent}% {uiLang === 'ar' ? 'متوسط الدقة' : uiLang === 'fr' ? 'précision moy.' : 'avg accuracy'}</span>
+                    <span>{telemetry.avgAccuracyPercent}% {translate(uiLang, 'components.studycompanionwidget.text.avgAccuracy')}</span>
                   </>
                 )}
             </div>
@@ -313,7 +310,7 @@ export const StudyCompanionWidget: React.FC<StudyCompanionWidgetProps> = ({
                 className="px-3.5 py-2 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <PlayCircle className="w-3.5 h-3.5 text-primary" />
-                <span>{uiLang === 'ar' ? 'مركز التمارين' : uiLang === 'fr' ? 'Exercices Pratiques' : 'Practice Drills'}</span>
+                <span>{translate(uiLang, 'components.studycompanionwidget.text.practiceDrills')}</span>
               </button>
               <button
                 type="button"
@@ -327,7 +324,7 @@ export const StudyCompanionWidget: React.FC<StudyCompanionWidgetProps> = ({
                 className="px-4 py-2 rounded-lg bg-primary-container hover:bg-primary text-on-primary text-xs font-semibold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>{uiLang === 'ar' ? 'دراسة مع الأستاذ الذكي' : uiLang === 'fr' ? 'Étudier avec l\'IA' : 'Focus with AI Tutor'}</span>
+                <span>{translate(uiLang, 'components.studycompanionwidget.text.focusWithAiTutor')}</span>
                 <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
               </button>
             </div>

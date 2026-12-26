@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import { Building2 } from 'lucide-react';
+import { getLocaleSection, t } from '../../lib/i18n';
+import { UiLang } from '../../types';
 import { AdminContentCatalog } from './adminTypes';
 
 interface AdminTaxonomyTabProps {
+  uiLang: UiLang;
   catalog: AdminContentCatalog;
   busyKey: string | null;
   onCreateSubject: (e: React.FormEvent) => Promise<void>;
@@ -40,6 +43,7 @@ interface AdminTaxonomyTabProps {
 }
 
 export const AdminTaxonomyTab: React.FC<AdminTaxonomyTabProps> = ({
+  uiLang,
   catalog,
   busyKey,
   onCreateSubject,
@@ -72,12 +76,13 @@ export const AdminTaxonomyTab: React.FC<AdminTaxonomyTabProps> = ({
   uniCity,
   setUniCity,
 }) => {
+  const text = getLocaleSection(uiLang, 'admin.taxonomy');
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 animate-fade-in">
       {/* Subjects */}
       <div className="bg-surface-container-lowest rounded-2xl p-5 shadow-xs flex flex-col gap-4">
         <h3 className="text-sm font-bold text-on-surface">
-          Matières ({catalog.subjects.length})
+          {t(uiLang, 'admin.taxonomy.subjects', { count: catalog.subjects.length })}
         </h3>
         <form onSubmit={onCreateSubject} className="flex flex-col gap-2">
           <div className="grid grid-cols-2 gap-2">
@@ -86,7 +91,7 @@ export const AdminTaxonomyTab: React.FC<AdminTaxonomyTabProps> = ({
               required
               value={subCode}
               onChange={(e) => setSubCode(e.target.value)}
-              placeholder="Code (ex: ECO)"
+              placeholder={text.subjectCode}
               className="h-9 px-2.5 rounded-xl bg-surface-container-low text-xs"
             />
             <input
@@ -103,7 +108,7 @@ export const AdminTaxonomyTab: React.FC<AdminTaxonomyTabProps> = ({
             required
             value={subName}
             onChange={(e) => setSubName(e.target.value)}
-            placeholder="Nom FR (ex: Économie & Management)"
+            placeholder={text.subjectNameFr}
             className="h-9 px-2.5 rounded-xl bg-surface-container-low text-xs"
           />
           <input
@@ -111,7 +116,7 @@ export const AdminTaxonomyTab: React.FC<AdminTaxonomyTabProps> = ({
             required
             value={subArabic}
             onChange={(e) => setSubArabic(e.target.value)}
-            placeholder="الاسم بالعربية"
+            placeholder={text.subjectArabicName}
             className="h-9 px-2.5 rounded-xl bg-surface-container-low text-xs font-arabic"
             dir="rtl"
           />
@@ -120,7 +125,7 @@ export const AdminTaxonomyTab: React.FC<AdminTaxonomyTabProps> = ({
             disabled={busyKey === 'create-subject'}
             className="h-9 rounded-xl bg-primary-container text-on-primary text-xs font-bold cursor-pointer"
           >
-            Ajouter Matière
+            {text.addSubject}
           </button>
         </form>
         <div className="divide-y divide-surface-container max-h-60 overflow-y-auto text-xs">
@@ -136,7 +141,7 @@ export const AdminTaxonomyTab: React.FC<AdminTaxonomyTabProps> = ({
       {/* Branches */}
       <div className="bg-surface-container-lowest rounded-2xl p-5 shadow-xs flex flex-col gap-4">
         <h3 className="text-sm font-bold text-on-surface">
-          Filières ({catalog.branches.length})
+          {t(uiLang, 'admin.taxonomy.branches', { count: catalog.branches.length })}
         </h3>
         <form onSubmit={onCreateBranch} className="flex flex-col gap-2">
           <select
@@ -155,7 +160,7 @@ export const AdminTaxonomyTab: React.FC<AdminTaxonomyTabProps> = ({
             required
             value={brCode}
             onChange={(e) => setBrCode(e.target.value)}
-            placeholder="Code (ex: BAC_ARTS)"
+            placeholder={text.branchCode}
             className="h-9 px-2.5 rounded-xl bg-surface-container-low text-xs"
           />
           <input
@@ -163,7 +168,7 @@ export const AdminTaxonomyTab: React.FC<AdminTaxonomyTabProps> = ({
             required
             value={brName}
             onChange={(e) => setBrName(e.target.value)}
-            placeholder="Nom Filière FR"
+            placeholder={text.branchNameFr}
             className="h-9 px-2.5 rounded-xl bg-surface-container-low text-xs"
           />
           <input
@@ -171,7 +176,7 @@ export const AdminTaxonomyTab: React.FC<AdminTaxonomyTabProps> = ({
             required
             value={brArabic}
             onChange={(e) => setBrArabic(e.target.value)}
-            placeholder="اسم الشعبة بالعربية"
+            placeholder={text.branchArabicName}
             className="h-9 px-2.5 rounded-xl bg-surface-container-low text-xs font-arabic"
             dir="rtl"
           />
@@ -180,7 +185,7 @@ export const AdminTaxonomyTab: React.FC<AdminTaxonomyTabProps> = ({
             disabled={busyKey === 'create-branch'}
             className="h-9 rounded-xl bg-primary-container text-on-primary text-xs font-bold cursor-pointer"
           >
-            Ajouter Filière
+            {text.addBranch}
           </button>
         </form>
         <div className="divide-y divide-surface-container max-h-60 overflow-y-auto text-xs">
@@ -197,7 +202,9 @@ export const AdminTaxonomyTab: React.FC<AdminTaxonomyTabProps> = ({
       <div className="bg-surface-container-lowest rounded-2xl p-5 shadow-xs flex flex-col gap-4">
         <h3 className="text-sm font-bold text-on-surface flex items-center gap-1.5">
           <Building2 className="w-4 h-4 text-primary" />
-          <span>Universités Algériennes ({catalog.universities.length})</span>
+          <span>
+            {t(uiLang, 'admin.taxonomy.universities', { count: catalog.universities.length })}
+          </span>
         </h3>
         <form onSubmit={onCreateUniversity} className="flex flex-col gap-2">
           <input
@@ -205,7 +212,7 @@ export const AdminTaxonomyTab: React.FC<AdminTaxonomyTabProps> = ({
             required
             value={uniCode}
             onChange={(e) => setUniCode(e.target.value)}
-            placeholder="Code (ex: UMBB)"
+            placeholder={text.universityCode}
             className="h-9 px-2.5 rounded-xl bg-surface-container-low text-xs"
           />
           <input
@@ -213,7 +220,7 @@ export const AdminTaxonomyTab: React.FC<AdminTaxonomyTabProps> = ({
             required
             value={uniName}
             onChange={(e) => setUniName(e.target.value)}
-            placeholder="Nom Université"
+            placeholder={text.universityName}
             className="h-9 px-2.5 rounded-xl bg-surface-container-low text-xs"
           />
           <input
@@ -221,7 +228,7 @@ export const AdminTaxonomyTab: React.FC<AdminTaxonomyTabProps> = ({
             required
             value={uniArabic}
             onChange={(e) => setUniArabic(e.target.value)}
-            placeholder="الاسم بالعربية"
+            placeholder={text.subjectArabicName}
             className="h-9 px-2.5 rounded-xl bg-surface-container-low text-xs font-arabic"
             dir="rtl"
           />
@@ -231,7 +238,7 @@ export const AdminTaxonomyTab: React.FC<AdminTaxonomyTabProps> = ({
               required
               value={uniWilaya}
               onChange={(e) => setUniWilaya(e.target.value)}
-              placeholder="Wilaya"
+              placeholder={text.wilaya}
               className="h-9 px-2.5 rounded-xl bg-surface-container-low text-xs"
             />
             <input
@@ -239,7 +246,7 @@ export const AdminTaxonomyTab: React.FC<AdminTaxonomyTabProps> = ({
               required
               value={uniCity}
               onChange={(e) => setUniCity(e.target.value)}
-              placeholder="Ville"
+              placeholder={text.city}
               className="h-9 px-2.5 rounded-xl bg-surface-container-low text-xs"
             />
           </div>
@@ -248,7 +255,7 @@ export const AdminTaxonomyTab: React.FC<AdminTaxonomyTabProps> = ({
             disabled={busyKey === 'create-uni'}
             className="h-9 rounded-xl bg-secondary text-on-secondary text-xs font-bold cursor-pointer"
           >
-            Ajouter Université
+            {text.addUniversity}
           </button>
         </form>
         <div className="divide-y divide-surface-container max-h-60 overflow-y-auto text-xs">

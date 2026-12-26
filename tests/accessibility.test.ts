@@ -337,6 +337,7 @@ async function main() {
   await runA11yTest('axe: daily goal trends modal has no WCAG violations', async () => {
     render(
       React.createElement(DailyGoalTrendsModal, {
+        uiLang: 'fr',
         open: true,
         snapshot: makeGoalSnapshot(),
         onClose: () => {},

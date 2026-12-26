@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { getLocaleSection, t, t as translate } from '../lib/i18n';
 import {
   AlertCircle,
   BookOpen,
@@ -20,103 +21,7 @@ interface AuthGateViewProps {
   authError: string | null;
 }
 
-const COPY: Record<
-  UiLang,
-  {
-    kicker: string;
-    title: string;
-    subtitle: string;
-    cta: string;
-    ctaSub: string;
-    recoveryTitle: string;
-    recoveryTrigger: string;
-    recoveryBody: string;
-    aiOnlyNotice: string;
-    pillars: { title: string; desc: string }[];
-  }
-> = {
-  ar: {
-    kicker: 'منصة تعليمية جزائرية تعتمد كلياً على الذكاء الاصطناعي',
-    title: 'تعلم بذكاء مع فهمني — للبكالوريا، البيام والجامعة',
-    subtitle:
-      'أستاذك الذكي المتاح 24/7 لشرح الدروس خطوة بخطوة، حل مواضيع البكالوريا والبيام الرسمية، وتتبع تقدمك بدقة بدون معلمين بشريين أو تشتيت اجتماعي.',
-    cta: 'المتابعة بحساب Google للتسجيل أو الدخول',
-    ctaSub: 'تسجيل فوري وآمن لإنشاء ملفك الدراسي أو الدخول لحسابك',
-    recoveryTrigger: 'هل نسيت كلمة مرور حسابك؟',
-    recoveryTitle: 'استعادة الوصول إلى الحساب',
-    recoveryBody:
-      'يعتمد فهمني على المصادقة الآمنة عبر Google. لاستعادة كلمة المرور أو تأمين حسابك، استخدم صفحة استعادة حساب Google الرسمية ثم عد لتسجيل الدخول هنا.',
-    aiOnlyNotice: 'التعلم في فهمني مباشر 100% مع الذكاء الاصطناعي — لا توجد حسابات أساتذة أو مراسلات اجتماعية.',
-    pillars: [
-      {
-        title: 'أستاذ ذكي متعدد اللغات',
-        desc: 'شرح بالعربية، الدارجة التعليمية، الفرنسية والإنجليزية مع تحليل الصور وملفات PDF.',
-      },
-      {
-        title: 'أرشيف BAC و BEM والجامعة',
-        desc: 'مواضيع رسمية مصنفة حسب الشعبة والسنة مع تصحيح نموذجي ومرافق ذكي.',
-      },
-      {
-        title: 'تدريب وتحليلات مخصصة',
-        desc: 'تمارين تفاعلية، محاكاة اختبارات موقوتة، وكشف تلقائي لنقاط الضعف.',
-      },
-    ],
-  },
-  fr: {
-    kicker: 'Plateforme Éducative Algérienne 100% IA',
-    title: 'Maîtrisez le BAC, le BEM et l’Université avec FAHAMNI',
-    subtitle:
-      'Apprenez directement avec votre tuteur IA disponible 24/7 : explications pas-à-pas, archives d’examens officiels, exercices corrigés et parcours personnalisés.',
-    cta: 'Continuer avec Google (Connexion / Inscription)',
-    ctaSub: 'Accès sécurisé instantané pour créer votre profil étudiant ou vous connecter',
-    recoveryTrigger: 'Problème de connexion ou mot de passe oublié ?',
-    recoveryTitle: 'Récupération de compte',
-    recoveryBody:
-      'FAHAMNI utilise l’authentification sécurisée Google. Pour réinitialiser votre mot de passe, utilisez la récupération de compte Google puis reconnectez-vous ici en un clic.',
-    aiOnlyNotice: 'Apprentissage direct avec FAHAMNI AI uniquement — aucun enseignant humain ni messagerie sociale.',
-    pillars: [
-      {
-        title: 'Tuteur IA Multilingue',
-        desc: 'Arabe, darija pédagogique, français et anglais avec analyse d’images et de PDF.',
-      },
-      {
-        title: 'Archives BAC, BEM & Université',
-        desc: 'Sujets officiels filtrables par filière, année et faculté avec lecteur intégré.',
-      },
-      {
-        title: 'Exercices & Analytique',
-        desc: 'Quiz intelligents, examens blancs chronométrés et suivi précis des progrès.',
-      },
-    ],
-  },
-  en: {
-    kicker: 'AI-Only Algerian Academic Platform',
-    title: 'Master Algerian BAC, BEM & University Exams with FAHAMNI',
-    subtitle:
-      'Study directly with your 24/7 FAHAMNI AI Tutor—step-by-step explanations, official exam archives, adaptive practice drills, and structured learning analytics.',
-    cta: 'Continue with Google (Sign In / Register)',
-    ctaSub: 'Instant, secure access to create your student profile or resume studying',
-    recoveryTrigger: 'Forgot your password or need account recovery?',
-    recoveryTitle: 'Account & Password Recovery',
-    recoveryBody:
-      'FAHAMNI uses secure Google Authentication. To recover or reset your password, complete Google Account Recovery and then return here to sign in.',
-    aiOnlyNotice: 'Students learn directly from FAHAMNI AI—no human teachers, no social feeds, no messaging.',
-    pillars: [
-      {
-        title: 'Multilingual FAHAMNI AI Tutor',
-        desc: 'Arabic, Algerian Arabic, French, and English with handwriting OCR and PDF analysis.',
-      },
-      {
-        title: 'BAC, BEM & University Archive',
-        desc: 'Filter official papers by level, branch, year, and faculty with side-by-side solutions.',
-      },
-      {
-        title: 'Practice & Progress Tracking',
-        desc: 'Interactive exercises, timed mock exams, weak-topic detection, and study streaks.',
-      },
-    ],
-  },
-};
+
 
 export const AuthGateView: React.FC<AuthGateViewProps> = ({
   uiLang,
@@ -126,7 +31,11 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
 }) => {
   const [signingIn, setSigningIn] = useState(false);
   const [showRecovery, setShowRecovery] = useState(false);
-  const t = COPY[uiLang];
+  const copy = getLocaleSection(uiLang, 'authGate');
+  const pillars = [1, 2, 3].map((index) => ({
+    title: t(uiLang, `authGate.pillar${index}Title`),
+    desc: t(uiLang, `authGate.pillar${index}Desc`),
+  }));
 
   const handleSignInClick = async () => {
     setSigningIn(true);
@@ -192,16 +101,16 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
       >
         {/* Left / Narrative Column */}
         <section className="lg:col-span-7 flex flex-col gap-6">
-          <p className="text-xs font-bold text-secondary tracking-wide">{t.kicker}</p>
+          <p className="text-xs font-bold text-secondary tracking-wide">{copy.kicker}</p>
           <h1 className="font-display-heading text-3xl sm:text-4xl lg:text-5xl font-extrabold text-on-surface leading-[1.15] text-balance">
-            {t.title}
+            {copy.title}
           </h1>
           <p className="text-base text-on-surface-variant leading-relaxed max-w-2xl">
-            {t.subtitle}
+            {copy.subtitle}
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
-            {t.pillars.map((pillar, idx) => {
+            {pillars.map((pillar, idx) => {
               const Icon = idx === 0 ? Bot : idx === 1 ? FileText : TrendingUp;
               return (
                 <div
@@ -228,13 +137,9 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
                 <span>BEM · BAC 3AS · LMD University</span>
               </div>
               <h2 className="font-display-heading text-2xl font-extrabold text-on-surface">
-                {uiLang === 'ar'
-                  ? 'الدخول إلى فضائك الدراسي'
-                  : uiLang === 'fr'
-                    ? 'Accéder à votre espace'
-                    : 'Sign in to your workspace'}
+                {translate(uiLang, 'components.authgateview.text.signInToYourWorkspace')}
               </h2>
-              <p className="text-xs text-on-surface-variant leading-relaxed">{t.ctaSub}</p>
+              <p className="text-xs text-on-surface-variant leading-relaxed">{copy.ctaSub}</p>
             </div>
 
             {authError && (
@@ -258,7 +163,7 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
               ) : (
                 <ShieldCheck className="w-5 h-5" aria-hidden="true" />
               )}
-              <span>{t.cta}</span>
+              <span>{copy.cta}</span>
             </button>
 
             <div className="pt-1 border-t border-outline-variant/30 flex flex-col gap-3">
@@ -268,19 +173,19 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
                 className="text-xs font-semibold text-primary hover:underline flex items-center gap-1.5 cursor-pointer w-fit"
               >
                 <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{t.recoveryTrigger}</span>
+                <span>{copy.recoveryTrigger}</span>
               </button>
 
               {showRecovery && (
                 <div className="p-3.5 rounded-xl bg-surface-container-low text-xs text-on-surface-variant leading-relaxed flex flex-col gap-1.5">
-                  <span className="font-bold text-on-surface">{t.recoveryTitle}</span>
-                  <p>{t.recoveryBody}</p>
+                  <span className="font-bold text-on-surface">{copy.recoveryTitle}</span>
+                  <p>{copy.recoveryBody}</p>
                 </div>
               )}
 
               <div className="flex items-start gap-2 text-[11px] text-on-surface-variant">
                 <CheckCircle2 className="w-4 h-4 text-secondary shrink-0 mt-0.5" aria-hidden="true" />
-                <span>{t.aiOnlyNotice}</span>
+                <span>{copy.aiOnlyNotice}</span>
               </div>
             </div>
           </div>

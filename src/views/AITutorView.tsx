@@ -41,7 +41,7 @@ import {
 } from '../types';
 import { MathText } from '../components/MathText';
 import { apiFetch, parseApiJson } from '../lib/api';
-import { triggerBlobDownload } from '../lib/i18n';
+import { triggerBlobDownload, getLocaleSection } from '../lib/i18n';
 import { notifyStudyProgressUpdated } from '../lib/studyProgressEvents';
 import {
   ArtifactEnvelope,
@@ -73,65 +73,7 @@ interface AITutorViewProps {
   onOpenUpgrade: () => void;
 }
 
-const UI_COPY = {
-  ar: {
-    title: 'الأستاذ الذكي',
-    sessions: 'جلسات الأستاذ الذكي',
-    newSession: 'جلسة جديدة',
-    quota: 'استهلاك حصة الذكاء الاصطناعي',
-    upgrade: 'ترقية الحصة ←',
-    savedOnly: 'الجلسات المحفوظة فقط',
-    loading: 'جارٍ التحميل...',
-    noSessions: 'لا توجد جلسات تطابق هذه المعايير.',
-    subjectFallback: 'دعم البكالوريا والبيام والجامعة',
-    socratic: 'شرح سقراطي خطوة بخطوة',
-    exportPdf: 'تصدير PDF',
-    generating: 'يُعدّ فهمني شرحك التعليمي خطوة بخطوة...',
-    error: 'خطأ في الأستاذ الذكي',
-    mathKeys: 'مفاتيح الرياضيات:',
-    ask: 'اكتب سؤالك للأستاذ الذكي',
-    placeholder: 'اكتب سؤالك بالعربية أو الفرنسية أو الدارجة (مثل $f(x)=...$)...',
-    sendHelp: 'اضغط Enter للإرسال، وShift + Enter لإضافة سطر جديد.',
-  },
-  fr: {
-    title: 'Tuteur pédagogique IA',
-    sessions: 'Sessions du tuteur IA',
-    newSession: 'Nouvelle session',
-    quota: 'Utilisation du quota IA',
-    upgrade: 'Augmenter le quota →',
-    savedOnly: 'Sessions enregistrées uniquement',
-    loading: 'Chargement...',
-    noSessions: 'Aucune session ne correspond à ces critères.',
-    subjectFallback: 'Accompagnement BAC, BEM et université',
-    socratic: 'Explications socratiques étape par étape',
-    exportPdf: 'Exporter en PDF',
-    generating: 'FAHAMNI prépare votre explication pédagogique étape par étape...',
-    error: 'Erreur du tuteur IA',
-    mathKeys: 'Raccourcis mathématiques :',
-    ask: 'Posez votre question au tuteur IA',
-    placeholder: 'Posez votre question en français, arabe ou darija ($f(x)=...$)...',
-    sendHelp: 'Appuyez sur Entrée pour envoyer, Maj + Entrée pour passer à la ligne.',
-  },
-  en: {
-    title: 'AI Tutor',
-    sessions: 'AI Tutor Sessions',
-    newSession: 'New Session',
-    quota: 'AI quota usage',
-    upgrade: 'Increase quota →',
-    savedOnly: 'Saved sessions only',
-    loading: 'Loading...',
-    noSessions: 'No sessions match these filters.',
-    subjectFallback: 'BAC, BEM, and university support',
-    socratic: 'Step-by-step Socratic explanations',
-    exportPdf: 'Export PDF',
-    generating: 'FAHAMNI AI is preparing your step-by-step explanation...',
-    error: 'AI Tutor Error',
-    mathKeys: 'Math keys:',
-    ask: 'Ask the AI tutor a question',
-    placeholder: 'Ask in English, French, Arabic, or Algerian Darija ($f(x)=...$)...',
-    sendHelp: 'Press Enter to send; Shift + Enter starts a new line.',
-  },
-} as const;
+
 
 export const AITutorView: React.FC<AITutorViewProps> = ({
   uiLang = 'ar',
@@ -141,7 +83,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
   onOpenExamArchive,
   onOpenUpgrade,
 }) => {
-  const copy = UI_COPY[uiLang];
+  const copy = getLocaleSection(uiLang, 'aiTutor');
   const [conversations, setConversations] = useState<DbConversation[]>([]);
   const [activeConvId, setActiveConvId] = useState<number | null>(null);
   const [messages, setMessages] = useState<DbMessage[]>([]);

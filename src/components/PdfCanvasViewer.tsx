@@ -10,16 +10,20 @@ import {
   Minus,
   Plus,
 } from 'lucide-react';
+import { t as translate } from '../lib/i18n';
+import { UiLang } from '../types';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 interface PdfCanvasViewerProps {
+  uiLang: UiLang;
   pdfData: Uint8Array;
   title: string;
   onRetry?: () => void;
 }
 
 export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
+  uiLang,
   pdfData,
   title,
   onRetry,
@@ -114,7 +118,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     return (
       <div className="h-[640px] flex flex-col items-center justify-center gap-2.5 text-on-surface-variant text-xs">
         <Loader2 className="w-6 h-6 animate-spin text-primary" />
-        <span>Rendu haute définition du document PDF...</span>
+        <span>{translate(uiLang, 'pdfViewer.loading')}</span>
       </div>
     );
   }
@@ -123,9 +127,11 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     return (
       <div className="h-[420px] flex flex-col items-center justify-center gap-3 p-6 text-center">
         <AlertCircle className="w-8 h-8 text-error" />
-        <p className="text-sm font-bold text-on-surface">Impossible d&apos;afficher les pages du PDF</p>
+        <p className="text-sm font-bold text-on-surface">
+          {translate(uiLang, 'pdfViewer.renderError')}
+        </p>
         <p className="text-xs text-on-surface-variant max-w-md">
-          {renderError || 'Le document PDF ne contient aucune page lisible.'}
+          {renderError || translate(uiLang, 'pdfViewer.emptyError')}
         </p>
         {onRetry && (
           <button
@@ -133,7 +139,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
             onClick={onRetry}
             className="px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold cursor-pointer"
           >
-            Réessayer
+            {translate(uiLang, 'pdfViewer.retry')}
           </button>
         )}
       </div>
@@ -152,19 +158,19 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
             type="button"
             disabled={currentPage <= 1}
             onClick={() => scrollToPage(currentPage - 1)}
-            title="Previous page"
+            title={translate(uiLang, 'pdfViewer.previousPage')}
             className="p-1.5 rounded-lg bg-surface-container-lowest text-on-surface hover:bg-surface-container disabled:opacity-40 cursor-pointer"
           >
             <ChevronLeft className="w-3.5 h-3.5" />
           </button>
           <span className="font-code-formula text-[11px] font-semibold text-on-surface px-1.5">
-            Page {currentPage} / {numPages}
+            {translate(uiLang, 'pdfViewer.pageCount', { current: currentPage, total: numPages })}
           </span>
           <button
             type="button"
             disabled={currentPage >= numPages}
             onClick={() => scrollToPage(currentPage + 1)}
-            title="Next page"
+            title={translate(uiLang, 'pdfViewer.nextPage')}
             className="p-1.5 rounded-lg bg-surface-container-lowest text-on-surface hover:bg-surface-container disabled:opacity-40 cursor-pointer"
           >
             <ChevronRight className="w-3.5 h-3.5" />
@@ -175,7 +181,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
           <button
             type="button"
             onClick={() => setScalePercent((z) => Math.max(60, z - 15))}
-            title="Zoom out"
+            title={translate(uiLang, 'pdfViewer.zoomOut')}
             className="p-1 text-on-surface-variant hover:text-on-surface rounded cursor-pointer"
           >
             <Minus className="w-3.5 h-3.5" />
@@ -186,7 +192,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
           <button
             type="button"
             onClick={() => setScalePercent((z) => Math.min(200, z + 15))}
-            title="Zoom in"
+            title={translate(uiLang, 'pdfViewer.zoomIn')}
             className="p-1 text-on-surface-variant hover:text-on-surface rounded cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -194,7 +200,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
           <button
             type="button"
             onClick={() => setScalePercent(100)}
-            title="Fit width"
+            title={translate(uiLang, 'pdfViewer.fitWidth')}
             className="p-1 text-on-surface-variant hover:text-on-surface rounded cursor-pointer"
           >
             <Maximize2 className="w-3 h-3" />

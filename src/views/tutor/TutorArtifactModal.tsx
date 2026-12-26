@@ -1,4 +1,5 @@
 import React, { useRef } from 'react';
+import { getLocaleSection } from '../../lib/i18n';
 import { Loader2, Sparkles, X } from 'lucide-react';
 import { useBodyScrollLock, useModalFocusTrap } from '../../lib/a11y';
 import { UiLang } from '../../types';
@@ -27,32 +28,7 @@ export const TutorArtifactModal: React.FC<TutorArtifactModalProps> = ({
   onGenerate,
 }) => {
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  const copy = {
-    ar: {
-      title: 'منشئ المحتوى التعليمي الذكي', close: 'إغلاق اللوحة',
-      description: 'اختر نوع المحتوى التعليمي المراد إنشاؤه، ثم أدخل موضوع الفصل.',
-      type: 'نوع المحتوى المراد إنشاؤه', quiz: 'اختبار / أسئلة',
-      plan: 'خطة دراسة', schedule: 'جدول مراجعة', topic: 'الموضوع / الفصل المحدد',
-      placeholder: 'مثال: الأعداد المركبة، الانتخابات، الاشتقاق...',
-      generate: 'إنشاء محتوى تعليمي منظم',
-    },
-    fr: {
-      title: 'Générateur de contenu pédagogique IA', close: 'Fermer le panneau',
-      description: 'Choisissez le type de contenu à générer, puis saisissez le sujet du chapitre.',
-      type: 'Type de contenu à générer', quiz: 'Quiz / QCM',
-      plan: 'Plan de cours', schedule: 'Planning de révision', topic: 'Sujet / chapitre spécifique',
-      placeholder: 'Ex. : nombres complexes, élections, dérivation...',
-      generate: 'Générer le contenu pédagogique',
-    },
-    en: {
-      title: 'AI Learning Content Generator', close: 'Close panel',
-      description: 'Choose the learning content to generate, then enter the chapter topic.',
-      type: 'Content type to generate', quiz: 'Quiz / MCQ',
-      plan: 'Study Plan', schedule: 'Revision Schedule', topic: 'Specific topic / chapter',
-      placeholder: 'e.g. Complex numbers, elections, derivatives...',
-      generate: 'Generate Structured Learning Content',
-    },
-  }[uiLang];
+  const copy = getLocaleSection(uiLang, 'tutorArtifact');
 
   // Traps focus inside the dialog, closes it with Escape and restores focus
   // to the element that opened it once the modal is dismissed.

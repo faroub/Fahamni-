@@ -16,6 +16,7 @@ import {
 import { PageId, StudentProfile, UiLang } from '../types';
 import { BRAND_LOGO_URL } from '../data/curriculumData';
 import { useMediaQuery } from '../lib/a11y';
+import { t } from '../lib/i18n';
 
 interface SidebarProps {
   activePage: PageId;
@@ -31,49 +32,49 @@ interface SidebarProps {
 
 const NAV_ITEMS: {
   id: PageId;
-  labels: Record<UiLang, string>;
+  labelKey: string;
   icon: React.ComponentType<{ className?: string }>;
   badge?: string;
 }[] = [
   {
     id: 'dashboard',
-    labels: { ar: 'الرئيسية', fr: 'Tableau de bord', en: 'Dashboard' },
+    labelKey: 'dashboard',
     icon: LayoutDashboard,
   },
   {
     id: 'ai-tutor',
-    labels: { ar: 'أستاذك الذكي', fr: 'Tuteur IA', en: 'AI Tutor' },
+    labelKey: 'aiTutor',
     icon: Bot,
     badge: '24/7 AI',
   },
   {
     id: 'exam-archive',
-    labels: { ar: 'أرشيف الامتحانات', fr: 'Archives Examens', en: 'Exam Archive' },
+    labelKey: 'examArchive',
     icon: Archive,
   },
   {
     id: 'practice-center',
-    labels: { ar: 'مركز التمارين', fr: 'Centre d’Exercices', en: 'Practice Center' },
+    labelKey: 'practiceCenter',
     icon: Brain,
   },
   {
     id: 'my-learning',
-    labels: { ar: 'مساراتي التعليمية', fr: 'Mon Apprentissage', en: 'My Learning' },
+    labelKey: 'learningRoadmap',
     icon: Bookmark,
   },
   {
     id: 'my-progress',
-    labels: { ar: 'تقدمي وإحصائياتي', fr: 'Ma Progression', en: 'My Progress' },
+    labelKey: 'progressAnalytics',
     icon: TrendingUp,
   },
   {
     id: 'achievements',
-    labels: { ar: 'الإنجازات والأوسمة', fr: 'Succès & Badges', en: 'Achievements' },
+    labelKey: 'achievements',
     icon: Trophy,
   },
   {
     id: 'profile-settings',
-    labels: { ar: 'الملف الشخصي', fr: 'Profil & Paramètres', en: 'Profile Settings' },
+    labelKey: 'profile',
     icon: UserCog,
   },
 ];
@@ -150,7 +151,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       )}
       <aside
         id="app-sidebar"
-        aria-label={uiLang === 'ar' ? 'القائمة الجانبية' : uiLang === 'fr' ? 'Navigation principale' : 'Primary navigation'}
+        aria-label={t(uiLang, 'sidebar.primaryNavigation')}
         aria-hidden={drawerHidden || undefined}
         inert={drawerHidden || undefined}
         className={`fixed start-0 top-0 h-full w-72 bg-surface-container-lowest z-50 flex flex-col justify-between shadow-[0_1px_8px_rgba(2,25,67,0.04)] transition-transform duration-200 ${
@@ -188,7 +189,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               type="button"
               onClick={onCloseMobile}
               className="lg:hidden p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container cursor-pointer"
-              aria-label={uiLang === 'ar' ? 'إغلاق القائمة' : uiLang === 'fr' ? 'Fermer le menu' : 'Close navigation'}
+              aria-label={t(uiLang, 'sidebar.closeNavigation')}
             >
               <X className="w-5 h-5" aria-hidden="true" />
             </button>
@@ -224,7 +225,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
 
           <nav
-            aria-label={uiLang === 'ar' ? 'أقسام المنصة' : uiLang === 'fr' ? 'Sections de la plateforme' : 'Platform sections'}
+            aria-label={t(uiLang, 'sidebar.sections')}
             className="flex flex-col gap-1"
           >
             {NAV_ITEMS.map((item) => {
@@ -247,7 +248,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 >
                   <div className="flex items-center gap-3 truncate">
                     <Icon className="w-5 h-5 shrink-0" />
-                    <span className="truncate">{item.labels[uiLang]}</span>
+                    <span className="truncate">{t(uiLang, `nav.${item.labelKey}`)}</span>
                   </div>
                   {item.badge && (
                     <span className="text-[10px] px-2 py-0.5 rounded-full uppercase tracking-wide shrink-0 font-bold bg-secondary-container text-on-secondary-container">
@@ -276,11 +277,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <div className="flex items-center gap-3 truncate">
                     <ShieldCheck className="w-5 h-5 shrink-0" aria-hidden="true" />
                     <span className="truncate">
-                      {uiLang === 'ar'
-                        ? 'لوحة الإدارة'
-                        : uiLang === 'fr'
-                          ? 'Administration'
-                          : 'Admin Console'}
+                      {t(uiLang, 'sidebar.adminConsole')}
                     </span>
                   </div>
                   <span className="text-[10px] font-bold">ADMIN</span>
@@ -301,11 +298,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </span>
             </div>
             <p className="text-[11px] text-on-surface-variant leading-relaxed">
-              {uiLang === 'ar'
-                ? 'شرح ذكي متكامل لمواضيع البكالوريا والبيام والجامعة.'
-                : uiLang === 'fr'
-                  ? 'Résolution IA ciblée pour le BAC, BEM et l’Université.'
-                  : 'Algerian BAC, BEM & University AI tutoring.'}
+              {t(uiLang, 'sidebar.planDescription')}
             </p>
             <button
               type="button"
@@ -317,7 +310,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             >
               <Zap className="w-3.5 h-3.5" aria-hidden="true" />
               <span>
-                {uiLang === 'ar' ? 'ترقية الاشتراك' : uiLang === 'fr' ? 'Changer d’offre' : 'Upgrade Plan'}
+                {t(uiLang, 'nav.upgrade')}
               </span>
             </button>
           </div>
@@ -325,11 +318,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="px-1.5 py-1">
             <div className="flex justify-between items-center text-xs text-on-surface-variant mb-1.5">
               <span className="text-[11px]">
-                {uiLang === 'ar'
-                  ? 'استهلاك الذكاء اليومي'
-                  : uiLang === 'fr'
-                    ? 'Quota IA du jour'
-                    : 'Daily AI Quota'}
+                {t(uiLang, 'sidebar.dailyAiQuota')}
               </span>
               <span className="text-[11px] font-bold text-on-surface font-code-formula">
                 {quotaCountLabel}
@@ -337,13 +326,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
             <div
               role="progressbar"
-              aria-label={
-                uiLang === 'ar'
-                  ? 'استهلاك الذكاء اليومي'
-                  : uiLang === 'fr'
-                    ? 'Utilisation quotidienne de l’IA'
-                    : 'Daily AI usage'
-              }
+              aria-label={t(uiLang, 'sidebar.dailyAiUsage')}
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={profile.aiQuotaPercent}
@@ -367,7 +350,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <LogOut className="w-4 h-4" aria-hidden="true" />
             <span>
-              {uiLang === 'ar' ? 'تسجيل الخروج' : uiLang === 'fr' ? 'Se déconnecter' : 'Sign Out'}
+              {t(uiLang, 'nav.logout')}
             </span>
           </button>
         </div>

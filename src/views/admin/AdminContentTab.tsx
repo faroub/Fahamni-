@@ -1,7 +1,10 @@
 import React from 'react';
+import { getLocaleSection, t } from '../../lib/i18n';
+import { UiLang } from '../../types';
 import { AdminContentCatalog } from './adminTypes';
 
 interface AdminContentTabProps {
+  uiLang: UiLang;
   catalog: AdminContentCatalog;
   busyKey: string | null;
   onCreateCourse: (e: React.FormEvent) => Promise<void>;
@@ -37,6 +40,7 @@ interface AdminContentTabProps {
 }
 
 export const AdminContentTab: React.FC<AdminContentTabProps> = ({
+  uiLang,
   catalog,
   busyKey,
   onCreateCourse,
@@ -67,6 +71,7 @@ export const AdminContentTab: React.FC<AdminContentTabProps> = ({
   exExplanation,
   setExExplanation,
 }) => {
+  const text = getLocaleSection(uiLang, 'admin.content');
   return (
     <div className="flex flex-col gap-6 animate-fade-in">
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -75,7 +80,7 @@ export const AdminContentTab: React.FC<AdminContentTabProps> = ({
           onSubmit={onCreateCourse}
           className="bg-surface-container-lowest rounded-2xl p-5 shadow-xs flex flex-col gap-3"
         >
-          <h3 className="text-sm font-bold text-on-surface">Nouveau Cours Numérique</h3>
+          <h3 className="text-sm font-bold text-on-surface">{text.newCourse}</h3>
           <select
             value={courseSubjectId}
             onChange={(e) => setCourseSubjectId(e.target.value)}
@@ -92,7 +97,7 @@ export const AdminContentTab: React.FC<AdminContentTabProps> = ({
             required
             value={courseTitle}
             onChange={(e) => setCourseTitle(e.target.value)}
-            placeholder="Titre du cours"
+            placeholder={text.courseTitle}
             className="h-9 px-3 rounded-xl bg-surface-container-low text-xs"
           />
           <textarea
@@ -100,7 +105,7 @@ export const AdminContentTab: React.FC<AdminContentTabProps> = ({
             required
             value={courseDesc}
             onChange={(e) => setCourseDesc(e.target.value)}
-            placeholder="Description pédagogique du cours..."
+            placeholder={text.courseDescription}
             className="p-3 rounded-xl bg-surface-container-low text-xs"
           />
           <button
@@ -108,7 +113,7 @@ export const AdminContentTab: React.FC<AdminContentTabProps> = ({
             disabled={busyKey === 'create-course'}
             className="h-9 rounded-xl bg-primary-container text-on-primary text-xs font-bold cursor-pointer"
           >
-            Créer le Cours
+            {text.createCourse}
           </button>
         </form>
 
@@ -117,7 +122,7 @@ export const AdminContentTab: React.FC<AdminContentTabProps> = ({
           onSubmit={onCreateLesson}
           className="bg-surface-container-lowest rounded-2xl p-5 shadow-xs flex flex-col gap-3"
         >
-          <h3 className="text-sm font-bold text-on-surface">Ajouter une Leçon</h3>
+          <h3 className="text-sm font-bold text-on-surface">{text.addLesson}</h3>
           <select
             value={lessonCourseId}
             onChange={(e) => setLessonCourseId(e.target.value)}
@@ -134,7 +139,7 @@ export const AdminContentTab: React.FC<AdminContentTabProps> = ({
             required
             value={lessonTitle}
             onChange={(e) => setLessonTitle(e.target.value)}
-            placeholder="Titre de la leçon"
+            placeholder={text.lessonTitle}
             className="h-9 px-3 rounded-xl bg-surface-container-low text-xs"
           />
           <textarea
@@ -142,7 +147,7 @@ export const AdminContentTab: React.FC<AdminContentTabProps> = ({
             required
             value={lessonBody}
             onChange={(e) => setLessonBody(e.target.value)}
-            placeholder="Contenu pédagogique (Markdown + LaTeX $...$)..."
+            placeholder={text.lessonContent}
             className="p-3 rounded-xl bg-surface-container-low text-xs"
           />
           <button
@@ -150,7 +155,7 @@ export const AdminContentTab: React.FC<AdminContentTabProps> = ({
             disabled={busyKey === 'create-lesson'}
             className="h-9 rounded-xl bg-secondary text-on-secondary text-xs font-bold cursor-pointer"
           >
-            Ajouter la Leçon
+            {text.addLessonButton}
           </button>
         </form>
 
@@ -159,7 +164,7 @@ export const AdminContentTab: React.FC<AdminContentTabProps> = ({
           onSubmit={onCreateExercise}
           className="bg-surface-container-lowest rounded-2xl p-5 shadow-xs flex flex-col gap-3"
         >
-          <h3 className="text-sm font-bold text-on-surface">Nouvel Exercice Pratique</h3>
+          <h3 className="text-sm font-bold text-on-surface">{text.newExercise}</h3>
           <div className="grid grid-cols-2 gap-2">
             <select
               value={exSubjectId}
@@ -188,7 +193,7 @@ export const AdminContentTab: React.FC<AdminContentTabProps> = ({
             type="text"
             value={exSource}
             onChange={(e) => setExSource(e.target.value)}
-            placeholder="Source tag"
+            placeholder={text.sourceTag}
             className="h-9 px-3 rounded-xl bg-surface-container-low text-xs"
           />
           <input
@@ -196,7 +201,7 @@ export const AdminContentTab: React.FC<AdminContentTabProps> = ({
             required
             value={exPrompt}
             onChange={(e) => setExPrompt(e.target.value)}
-            placeholder="Énoncé de l'exercice..."
+            placeholder={text.exercisePrompt}
             className="h-9 px-3 rounded-xl bg-surface-container-low text-xs"
           />
           <div className="grid grid-cols-2 gap-2">
@@ -205,7 +210,7 @@ export const AdminContentTab: React.FC<AdminContentTabProps> = ({
               required
               value={exCorrect}
               onChange={(e) => setExCorrect(e.target.value)}
-              placeholder="Réponse (A / TRUE / ...)"
+              placeholder={text.answer}
               className="h-9 px-2.5 rounded-xl bg-surface-container-low text-xs"
             />
             <input
@@ -213,7 +218,7 @@ export const AdminContentTab: React.FC<AdminContentTabProps> = ({
               required
               value={exExplanation}
               onChange={(e) => setExExplanation(e.target.value)}
-              placeholder="Explication courte"
+              placeholder={text.shortExplanation}
               className="h-9 px-2.5 rounded-xl bg-surface-container-low text-xs"
             />
           </div>
@@ -222,7 +227,7 @@ export const AdminContentTab: React.FC<AdminContentTabProps> = ({
             disabled={busyKey === 'create-exercise'}
             className="h-9 rounded-xl bg-primary-container text-on-primary text-xs font-bold cursor-pointer"
           >
-            Publier l&apos;Exercice
+            {text.publishExercise}
           </button>
         </form>
       </div>
@@ -231,7 +236,7 @@ export const AdminContentTab: React.FC<AdminContentTabProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-xs flex flex-col gap-3">
           <h3 className="text-sm font-bold text-on-surface">
-            Cours Publiés ({catalog.courses.length})
+            {t(uiLang, 'admin.content.publishedCourses', { count: catalog.courses.length })}
           </h3>
           <div className="divide-y divide-surface-container max-h-72 overflow-y-auto">
             {catalog.courses.map((c) => (
@@ -241,7 +246,7 @@ export const AdminContentTab: React.FC<AdminContentTabProps> = ({
                   <span className="text-[11px] text-on-surface-variant">{c.subjectName}</span>
                 </div>
                 <span className="font-code-formula font-bold text-primary shrink-0">
-                  {c.lessonCount} leçon(s)
+                  {t(uiLang, 'admin.content.lessonCount', { count: c.lessonCount })}
                 </span>
               </div>
             ))}
@@ -250,7 +255,7 @@ export const AdminContentTab: React.FC<AdminContentTabProps> = ({
 
         <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-xs flex flex-col gap-3">
           <h3 className="text-sm font-bold text-on-surface">
-            Exercices Publiés ({catalog.exercises.length})
+            {t(uiLang, 'admin.content.publishedExercises', { count: catalog.exercises.length })}
           </h3>
           <div className="divide-y divide-surface-container max-h-72 overflow-y-auto">
             {catalog.exercises.map((ex) => (

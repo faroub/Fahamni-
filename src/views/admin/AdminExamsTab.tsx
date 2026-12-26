@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { CloudDownload, Download, Eye, Loader2, Plus, Trash2, Upload } from 'lucide-react';
+import { getLocaleSection, t } from '../../lib/i18n';
+import { UiLang } from '../../types';
 import {
   AdminContentCatalog,
   AdminDocumentRow,
@@ -8,6 +10,7 @@ import {
 } from './adminTypes';
 
 interface AdminExamsTabProps {
+  uiLang: UiLang;
   catalog: AdminContentCatalog;
   examOptions: AdminExamOption[];
   documentsList: AdminDocumentRow[];
@@ -70,6 +73,7 @@ interface AdminExamsTabProps {
 }
 
 export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
+  uiLang,
   catalog,
   examOptions,
   documentsList,
@@ -110,6 +114,7 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
   syncResult,
   onLoadSampleManifest,
 }) => {
+  const text = getLocaleSection(uiLang, 'admin.exams');
   return (
     <div className="flex flex-col gap-6 animate-fade-in">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -120,14 +125,14 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
         >
           <h2 className="text-sm font-bold text-on-surface flex items-center gap-2">
             <Plus className="w-4 h-4 text-primary" />
-            <span>Créer un Nouvel Examen (BAC / BEM / Univ)</span>
+            <span>{text.createExam}</span>
           </h2>
           <input
             type="text"
             required
             value={examTitle}
             onChange={(e) => setExamTitle(e.target.value)}
-            placeholder="Titre ex: BAC 2025 Mathématiques — Sciences Exp."
+            placeholder={text.examTitlePlaceholder}
             className="h-10 px-3 rounded-xl bg-surface-container-low text-xs focus:outline-none"
           />
           <div className="grid grid-cols-3 gap-2">
@@ -154,7 +159,7 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
               max={10}
               value={examCoeff}
               onChange={(e) => setExamCoeff(Number(e.target.value))}
-              placeholder="Coeff"
+              placeholder={text.coefficient}
               className="h-10 px-2.5 rounded-xl bg-surface-container-low text-xs font-code-formula"
             />
           </div>
@@ -165,7 +170,7 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
           >
             {catalog.subjects.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.name} (Coeff {s.coefficient})
+                {s.name} ({text.coefficient} {s.coefficient})
               </option>
             ))}
           </select>
@@ -175,7 +180,7 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
             className="h-10 rounded-xl bg-primary-container text-on-primary hover:bg-primary text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55"
           >
             {busyKey === 'create-exam' && <Loader2 className="w-4 h-4 animate-spin" />}
-            <span>Publier dans l&apos;Archive</span>
+            <span>{text.publishArchive}</span>
           </button>
         </form>
 
@@ -186,7 +191,7 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
         >
           <h2 className="text-sm font-bold text-on-surface flex items-center gap-2">
             <Upload className="w-4 h-4 text-primary" />
-            <span>Téléverser Sujet ou Corrigé Officiel PDF (Max 12 Mo)</span>
+            <span>{text.uploadTitle}</span>
           </h2>
           <select
             value={selectedExamId}
@@ -209,9 +214,9 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
               }
               className="h-10 px-2.5 rounded-xl bg-surface-container-low text-xs"
             >
-              <option value="ORIGINAL_EXAM">Sujet Original PDF</option>
-              <option value="OFFICIAL_SOLUTION">Corrigé Officiel Ministère</option>
-              <option value="AI_SOLUTION">Corrigé IA PDF</option>
+              <option value="ORIGINAL_EXAM">{text.originalExam}</option>
+              <option value="OFFICIAL_SOLUTION">{text.officialSolution}</option>
+              <option value="AI_SOLUTION">{text.aiSolution}</option>
             </select>
             <select
               value={uploadVisibility}
@@ -220,9 +225,9 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
               }
               className="h-10 px-2.5 rounded-xl bg-surface-container-low text-xs"
             >
-              <option value="AUTHENTICATED">Étudiants Connectés</option>
-              <option value="PUBLIC">Public</option>
-              <option value="PRIVATE">Admin Uniquement</option>
+              <option value="AUTHENTICATED">{text.authenticatedStudents}</option>
+              <option value="PUBLIC">{text.public}</option>
+              <option value="PRIVATE">{text.adminOnly}</option>
             </select>
           </div>
           <div className="flex flex-col sm:flex-row gap-3">
@@ -238,7 +243,7 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
               className="px-5 h-10 rounded-xl bg-secondary text-on-secondary text-xs font-bold hover:bg-secondary/90 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer shrink-0"
             >
               {busyKey === 'upload-pdf' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-              <span>Valider &amp; Lier PDF</span>
+              <span>{text.validateLinkPdf}</span>
             </button>
           </div>
         </form>
@@ -250,10 +255,10 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
           <div>
             <h2 className="text-sm font-bold text-on-surface flex items-center gap-2">
               <CloudDownload className="w-4 h-4 text-primary" />
-              <span>Synchroniser l&apos;Archive depuis un Dépôt Cloud (JSON / CSV)</span>
+              <span>{text.cloudSyncTitle}</span>
             </h2>
             <p className="text-[11px] text-on-surface-variant mt-0.5">
-              Importez automatiquement vos PDFs officiels depuis GitHub, Google Drive, Google Cloud Storage, AWS S3 ou Cloudflare R2 via notre pipeline de validation sécurisée.
+              {text.cloudSyncDescription}
             </p>
           </div>
           <div className="flex items-center gap-1.5">
@@ -266,7 +271,7 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
                   : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface'
               }`}
             >
-              URL Manifeste
+              {text.urlManifest}
             </button>
             <button
               type="button"
@@ -277,7 +282,7 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
                   : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface'
               }`}
             >
-              Coller JSON / CSV
+              {text.pasteJsonCsv}
             </button>
           </div>
         </div>
@@ -296,7 +301,7 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
               onChange={(e) => setSyncFormat(e.target.value as 'auto' | 'json' | 'csv')}
               className="h-10 px-2.5 rounded-xl bg-surface-container-low text-xs"
             >
-              <option value="auto">Format Auto</option>
+              <option value="auto">{text.autoFormat}</option>
               <option value="json">JSON</option>
               <option value="csv">CSV</option>
             </select>
@@ -310,18 +315,18 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
                   onClick={() => onLoadSampleManifest('json')}
                   className="px-2.5 py-1 rounded-lg bg-surface-container-low text-[11px] font-semibold text-primary hover:bg-surface-container cursor-pointer"
                 >
-                  Exemple JSON
+                  {text.sampleJson}
                 </button>
                 <button
                   type="button"
                   onClick={() => onLoadSampleManifest('csv')}
                   className="px-2.5 py-1 rounded-lg bg-surface-container-low text-[11px] font-semibold text-primary hover:bg-surface-container cursor-pointer"
                 >
-                  Exemple CSV
+                  {text.sampleCsv}
                 </button>
               </div>
               <label className="px-2.5 py-1 rounded-lg bg-surface-container-low text-[11px] font-semibold text-on-surface hover:bg-surface-container cursor-pointer">
-                Charger fichier .json / .csv
+                {text.loadFile}
                 <input
                   type="file"
                   accept=".json,.csv,application/json,text/csv"
@@ -340,7 +345,7 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
               rows={5}
               value={syncManifestText}
               onChange={(e) => setSyncManifestText(e.target.value)}
-              placeholder='{"exams": [{"slug": "bac-2024-maths-se", "title": "...", "program": "BAC", "year": 2024, "subject": "Mathématiques", "examPdfUrl": "https://raw.githubusercontent.com/..."}]}'
+              placeholder={text.manifestPlaceholder}
               className="w-full p-3 rounded-xl bg-surface-container-low text-xs font-code-formula resize-y"
             />
           </div>
@@ -348,7 +353,7 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-[11px] text-on-surface-variant">
-            Max 50 examens / synchro · Max 12 Mo par PDF · Déduplication automatique par SHA-256
+            {text.syncLimits}
           </span>
           <div className="flex items-center gap-2">
             <button
@@ -358,7 +363,7 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
               className="px-4 h-9 rounded-xl bg-surface-container text-on-surface text-xs font-bold hover:bg-surface-container-high disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
             >
               {busyKey === 'sync-dry-run' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>Prévisualiser (Dry-Run)</span>
+              <span>{text.previewDryRun}</span>
             </button>
             <button
               type="button"
@@ -371,7 +376,7 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
               ) : (
                 <CloudDownload className="w-3.5 h-3.5" />
               )}
-              <span>Synchroniser l&apos;Archive</span>
+              <span>{text.syncArchive}</span>
             </button>
           </div>
         </div>
@@ -380,14 +385,14 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
           <div className="p-4 rounded-xl bg-surface-container-low flex flex-col gap-3 text-xs">
             <div className="flex flex-wrap items-center gap-3 font-bold">
               <span className="text-on-surface">
-                {syncResult.dryRun ? 'Résultat Dry-Run' : 'Rapport de Synchronisation'} :
+                {syncResult.dryRun ? text.dryRunResult : text.syncReport} :
               </span>
-              <span className="text-primary">{syncResult.totalEntries} entrée(s)</span>
-              <span className="text-secondary">{syncResult.createdExams} examen(s) créé(s)</span>
-              <span className="text-secondary">{syncResult.importedPdfs} PDF(s) importé(s)</span>
-              <span className="text-on-surface-variant">{syncResult.skippedPdfs} inchangé(s)</span>
+              <span className="text-primary">{t(uiLang, 'admin.exams.entries', { count: syncResult.totalEntries })}</span>
+              <span className="text-secondary">{t(uiLang, 'admin.exams.createdExams', { count: syncResult.createdExams })}</span>
+              <span className="text-secondary">{t(uiLang, 'admin.exams.importedPdfs', { count: syncResult.importedPdfs })}</span>
+              <span className="text-on-surface-variant">{t(uiLang, 'admin.exams.unchanged', { count: syncResult.skippedPdfs })}</span>
               {syncResult.failedItems > 0 && (
-                <span className="text-error">{syncResult.failedItems} échec(s)</span>
+                <span className="text-error">{t(uiLang, 'admin.exams.failures', { count: syncResult.failedItems })}</span>
               )}
             </div>
             <div className="divide-y divide-surface-container max-h-52 overflow-y-auto">
@@ -408,7 +413,13 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
                           : 'bg-surface-container text-on-surface-variant'
                     }`}
                   >
-                    {item.status}
+                    {item.status === 'FAILED'
+                      ? text.failed
+                      : item.status === 'IMPORTED'
+                        ? text.imported
+                        : item.status === 'SKIPPED'
+                          ? text.skipped
+                          : text.validated}
                   </span>
                 </div>
               ))}
@@ -420,17 +431,17 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
       {/* Exam Publication Management Table */}
       <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-xs flex flex-col gap-4">
         <h2 className="text-sm font-bold text-on-surface">
-          Catalogue des Examens ({catalog.exams.length})
+          {t(uiLang, 'admin.exams.examCatalog', { count: catalog.exams.length })}
         </h2>
         <div className="overflow-x-auto">
           <table className="w-full text-start text-xs">
             <thead>
               <tr className="border-b border-surface-container text-on-surface-variant">
-                <th className="py-2 font-bold">Examen</th>
-                <th className="py-2 font-bold">Matière</th>
-                <th className="py-2 font-bold">Vues / DL</th>
-                <th className="py-2 font-bold">Vérification</th>
-                <th className="py-2 font-bold text-end">Publication</th>
+                <th className="py-2 font-bold">{text.exam}</th>
+                <th className="py-2 font-bold">{text.subject}</th>
+                <th className="py-2 font-bold">{text.viewsDownloads}</th>
+                <th className="py-2 font-bold">{text.verification}</th>
+                <th className="py-2 font-bold text-end">{text.publication}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-container">
@@ -439,7 +450,7 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
                   <td className="py-2.5 pe-3">
                     <span className="font-bold text-on-surface block">{ex.title}</span>
                     <span className="text-[10px] font-code-formula text-primary">
-                      {ex.program} {ex.year} • {ex.hasUploadedPdf ? 'PDF Uploadé' : 'PDF Généré ONEC'}
+                      {ex.program} {ex.year} • {ex.hasUploadedPdf ? text.uploadedPdf : text.generatedPdf}
                     </span>
                   </td>
                   <td className="py-2.5 pe-3 text-on-surface-variant">{ex.subjectName}</td>
@@ -448,30 +459,30 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
                   </td>
                   <td className="py-2.5 pe-3">
                     <select
-                      aria-label={`Vérification de ${ex.title}`}
+                      aria-label={t(uiLang, 'admin.exams.verificationFor', { title: ex.title })}
                       value={ex.verificationStatus}
                       onChange={(e) =>
                         void onPatchExam(ex.id, { verificationStatus: e.target.value })
                       }
                       className="h-8 px-2 rounded-lg bg-surface-container-low text-[11px] font-semibold"
                     >
-                      <option value="VERIFIED">VERIFIED</option>
-                      <option value="PENDING">PENDING</option>
-                      <option value="AI_ASSISTED">AI_ASSISTED</option>
+                      <option value="VERIFIED">{text.verified}</option>
+                      <option value="PENDING">{text.pending}</option>
+                      <option value="AI_ASSISTED">{text.aiAssisted}</option>
                     </select>
                   </td>
                   <td className="py-2.5 text-end">
                     <select
-                      aria-label={`Publication de ${ex.title}`}
+                      aria-label={t(uiLang, 'admin.exams.publicationFor', { title: ex.title })}
                       value={ex.publicationStatus}
                       onChange={(e) =>
                         void onPatchExam(ex.id, { publicationStatus: e.target.value })
                       }
                       className="h-8 px-2 rounded-lg bg-surface-container-low text-[11px] font-bold"
                     >
-                      <option value="PUBLISHED">PUBLISHED</option>
-                      <option value="DRAFT">DRAFT</option>
-                      <option value="ARCHIVED">ARCHIVED</option>
+                      <option value="PUBLISHED">{text.published}</option>
+                      <option value="DRAFT">{text.draft}</option>
+                      <option value="ARCHIVED">{text.archived}</option>
                     </select>
                   </td>
                 </tr>
@@ -484,11 +495,11 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
       {/* Uploaded PDFs Repository */}
       <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-xs flex flex-col gap-4">
         <h2 className="text-sm font-bold text-on-surface">
-          Documents PDF Stockés ({documentsList.length})
+          {t(uiLang, 'admin.exams.documentsStored', { count: documentsList.length })}
         </h2>
         {documentsList.length === 0 ? (
           <p className="text-xs text-on-surface-variant">
-            Aucun PDF téléversé manuellement pour le moment.
+            {text.noPdfs}
           </p>
         ) : (
           <div className="divide-y divide-surface-container">
@@ -497,13 +508,18 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
                 <div>
                   <span className="font-bold text-on-surface block">{doc.originalFilename}</span>
                   <span className="text-[11px] text-on-surface-variant font-code-formula">
-                    {formatBytes(doc.sizeBytes)} • SHA {doc.sha256Prefix}… • {doc.visibility}
+                    {formatBytes(doc.sizeBytes)} • SHA {doc.sha256Prefix}… •{' '}
+                    {doc.visibility === 'PUBLIC'
+                      ? text.public
+                      : doc.visibility === 'PRIVATE'
+                        ? text.adminOnly
+                        : text.authenticatedStudents}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    aria-label={`Aperçu ${doc.originalFilename}`}
+                    aria-label={t(uiLang, 'admin.exams.previewDocument', { filename: doc.originalFilename })}
                     onClick={() => void onPreviewDocument(doc)}
                     className="p-2 rounded-lg bg-surface-container-low hover:bg-surface-container text-primary cursor-pointer"
                   >
@@ -511,7 +527,7 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
                   </button>
                   <button
                     type="button"
-                    aria-label={`Télécharger ${doc.originalFilename}`}
+                    aria-label={t(uiLang, 'admin.exams.downloadDocument', { filename: doc.originalFilename })}
                     onClick={() => void onDownloadDocument(doc)}
                     className="p-2 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface cursor-pointer"
                   >
@@ -519,7 +535,7 @@ export const AdminExamsTab: React.FC<AdminExamsTabProps> = ({
                   </button>
                   <button
                     type="button"
-                    aria-label={`Supprimer ${doc.originalFilename}`}
+                    aria-label={t(uiLang, 'admin.exams.deleteDocument', { filename: doc.originalFilename })}
                     disabled={busyKey === `del-doc-${doc.id}`}
                     onClick={() => void onDeleteDocument(doc.id)}
                     className="p-2 rounded-lg bg-error-container text-on-error-container cursor-pointer disabled:opacity-50"

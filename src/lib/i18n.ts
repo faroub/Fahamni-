@@ -43,6 +43,16 @@ export function t(
   return text;
 }
 
+export function getLocaleSection(
+  uiLang: UiLang,
+  sectionPath: string
+): Record<string, string> {
+  return new Proxy(Object.create(null) as Record<string, string>, {
+    get: (_target, key) =>
+      typeof key === 'string' ? t(uiLang, `${sectionPath}.${key}`) : undefined,
+  });
+}
+
 export function getLocaleTag(uiLang: UiLang): string {
   if (uiLang === 'ar') return 'ar-DZ';
   if (uiLang === 'en') return 'en-US';

@@ -427,6 +427,7 @@ async function main() {
       async () => {
         render(
           React.createElement(DailyGoalTrendsModal, {
+            uiLang: 'en',
             open: true,
             snapshot: {
               goalType: 'TIME',
@@ -574,6 +575,7 @@ async function main() {
     let startedSubject = '';
     render(
       React.createElement(WilayaSimulatorModal, {
+        uiLang: 'en',
         open: true,
         initialSubject: 'Physique',
         onClose: () => undefined,
@@ -583,10 +585,10 @@ async function main() {
       })
     );
 
-    const searchInput = screen.getByPlaceholderText(/Rechercher|Wilaya|Alger/i);
+    const searchInput = screen.getByPlaceholderText(/Filter by wilaya/i);
     fireEvent.change(searchInput, { target: { value: 'Oran' } });
 
-    const startBtn = screen.getByRole('button', { name: /Lancer l'Épreuve/i });
+    const startBtn = screen.getByRole('button', { name: /Start Exam Under Real Conditions/i });
     fireEvent.click(startBtn);
     assert.equal(startedSubject, 'Physique - Chimie');
     return 'Verified WilayaSimulatorModal subject selection, search & start callback';

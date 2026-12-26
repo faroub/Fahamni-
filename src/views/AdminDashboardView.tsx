@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { PdfCanvasViewer } from '../components/PdfCanvasViewer';
 import { apiFetch, parseApiJson } from '../lib/api';
-import { triggerBlobDownload } from '../lib/i18n';
+import { getLocaleSection, triggerBlobDownload } from '../lib/i18n';
 import {
   AdminContentCatalog,
   AdminDocumentRow,
@@ -32,6 +32,7 @@ import { AdminTaxonomyTab } from './admin/AdminTaxonomyTab';
 import { AdminBillingAuditTab } from './admin/AdminBillingAuditTab';
 
 export const AdminDashboardView: React.FC<{ uiLang?: UiLang }> = ({ uiLang = 'ar' }) => {
+  const text = getLocaleSection(uiLang, 'admin.dashboard');
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -689,13 +690,13 @@ export const AdminDashboardView: React.FC<{ uiLang?: UiLang }> = ({ uiLang = 'ar
           <div className="flex flex-col gap-1">
             <span className="text-xs font-bold text-primary flex items-center gap-1.5 uppercase tracking-wider">
               <ShieldCheck className="w-4 h-4" />
-              ADMIN RBAC · PLATEFORME 100% IA (STUDENT &amp; ADMIN UNIQUEMENT)
+              {text.eyebrow}
             </span>
             <h1 className="font-display-heading text-2xl sm:text-3xl font-extrabold text-on-surface tracking-tight">
-              FAHAMNI Administrator Dashboard
+              {text.title}
             </h1>
             <p className="text-xs sm:text-sm text-on-surface-variant">
-              Pilotage centralisé des étudiants, annales BAC/BEM/Université, documents PDF, cours numériques, exercices, abonnements DZD et télémétrie FAHAMNI AI.
+              {text.description}
             </p>
           </div>
           <button
@@ -705,19 +706,19 @@ export const AdminDashboardView: React.FC<{ uiLang?: UiLang }> = ({ uiLang = 'ar
             className="px-4 py-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-xs font-bold text-on-surface flex items-center gap-2 cursor-pointer self-start shrink-0"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            <span>Actualiser</span>
+            <span>{text.refresh}</span>
           </button>
         </div>
 
         {/* Tab Bar */}
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
           {[
-            { id: 'overview' as const, label: 'Vue Globale & IA', icon: Activity },
-            { id: 'students' as const, label: 'Étudiants & RBAC', icon: Users },
-            { id: 'exams' as const, label: 'Examens & PDFs', icon: FileText },
-            { id: 'content' as const, label: 'Cours & Exercices', icon: BookOpen },
-            { id: 'taxonomy' as const, label: 'Taxonomie Algérie', icon: Layers },
-            { id: 'billing_audit' as const, label: 'Revenus DZD & Audit', icon: Wallet },
+            { id: 'overview' as const, label: text.tabOverview, icon: Activity },
+            { id: 'students' as const, label: text.tabStudents, icon: Users },
+            { id: 'exams' as const, label: text.tabExams, icon: FileText },
+            { id: 'content' as const, label: text.tabContent, icon: BookOpen },
+            { id: 'taxonomy' as const, label: text.tabTaxonomy, icon: Layers },
+            { id: 'billing_audit' as const, label: text.tabBillingAudit, icon: Wallet },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -748,7 +749,7 @@ export const AdminDashboardView: React.FC<{ uiLang?: UiLang }> = ({ uiLang = 'ar
           </div>
           <button
             type="button"
-            aria-label="Fermer l'alerte"
+            aria-label={text.closeAlert}
             onClick={() => setError(null)}
             className="cursor-pointer"
           >
@@ -767,15 +768,16 @@ export const AdminDashboardView: React.FC<{ uiLang?: UiLang }> = ({ uiLang = 'ar
       {loading && !overview ? (
         <div className="bg-surface-container-lowest rounded-2xl p-12 flex items-center justify-center gap-2 text-sm text-on-surface-variant">
           <Loader2 className="w-5 h-5 animate-spin text-primary" />
-          <span>Chargement de la console administrateur...</span>
+          <span>{text.loading}</span>
         </div>
       ) : overview && catalog ? (
         <>
-          {activeTab === 'overview' && <AdminOverviewTab overview={overview} />}
+          {activeTab === 'overview' && <AdminOverviewTab overview={overview} uiLang={uiLang} />}
           {activeTab === 'students' && (
             <AdminStudentsTab
               students={overview.students}
               busyKey={busyKey}
+              uiLang={uiLang}
               onUpdateUser={handleUpdateUser}
             />
           )}
@@ -785,6 +787,7 @@ export const AdminDashboardView: React.FC<{ uiLang?: UiLang }> = ({ uiLang = 'ar
               examOptions={examOptions}
               documentsList={documentsList}
               busyKey={busyKey}
+              uiLang={uiLang}
               onCreateExam={handleCreateExam}
               onUploadPdf={handleUploadPdf}
               onRunArchiveSync={handleRunArchiveSync}
@@ -826,6 +829,7 @@ export const AdminDashboardView: React.FC<{ uiLang?: UiLang }> = ({ uiLang = 'ar
             <AdminContentTab
               catalog={catalog}
               busyKey={busyKey}
+              uiLang={uiLang}
               onCreateCourse={handleCreateCourse}
               onCreateLesson={handleCreateLesson}
               onCreateExercise={handleCreateExercise}
@@ -859,6 +863,7 @@ export const AdminDashboardView: React.FC<{ uiLang?: UiLang }> = ({ uiLang = 'ar
             <AdminTaxonomyTab
               catalog={catalog}
               busyKey={busyKey}
+              uiLang={uiLang}
               onCreateSubject={handleCreateSubject}
               onCreateBranch={handleCreateBranch}
               onCreateUniversity={handleCreateUniversity}
@@ -890,7 +895,9 @@ export const AdminDashboardView: React.FC<{ uiLang?: UiLang }> = ({ uiLang = 'ar
               setUniCity={setUniCity}
             />
           )}
-          {activeTab === 'billing_audit' && <AdminBillingAuditTab overview={overview} />}
+          {activeTab === 'billing_audit' && (
+            <AdminBillingAuditTab overview={overview} uiLang={uiLang} />
+          )}
         </>
       ) : null}
 
@@ -915,7 +922,7 @@ export const AdminDashboardView: React.FC<{ uiLang?: UiLang }> = ({ uiLang = 'ar
               </span>
               <button
                 type="button"
-                aria-label="Fermer l'aperçu PDF"
+                aria-label={text.closePreview}
                 onClick={closePreview}
                 className="p-1.5 rounded-lg hover:bg-surface-container cursor-pointer"
               >
@@ -923,7 +930,7 @@ export const AdminDashboardView: React.FC<{ uiLang?: UiLang }> = ({ uiLang = 'ar
               </button>
             </div>
             <div className="flex-1 overflow-hidden">
-              <PdfCanvasViewer pdfData={previewDoc.bytes} title={previewDoc.title} />
+              <PdfCanvasViewer uiLang={uiLang} pdfData={previewDoc.bytes} title={previewDoc.title} />
             </div>
           </div>
         </div>

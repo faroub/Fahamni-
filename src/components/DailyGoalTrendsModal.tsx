@@ -18,8 +18,11 @@ import {
 } from '../services/studyGoalClientService';
 import type { DailyStudyGoalSnapshot } from './DailyStudyGoalBar';
 import { useBodyScrollLock, useModalFocusTrap } from '../lib/a11y';
+import { getLocaleSection, t } from '../lib/i18n';
+import { UiLang } from '../types';
 
 interface DailyGoalTrendsModalProps {
+  uiLang: UiLang;
   open: boolean;
   snapshot: DailyStudyGoalSnapshot;
   onClose: () => void;
@@ -81,10 +84,12 @@ function computeWindowSummary(points: DailyStudyGoalTrendPoint[]) {
 }
 
 export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
+  uiLang,
   open,
   snapshot,
   onClose,
 }) => {
+  const text = getLocaleSection(uiLang, 'dailyGoalTrends');
   const [trends, setTrends] = useState<DailyStudyGoalTrendsResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -99,11 +104,11 @@ export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
       const data = await fetchDailyStudyGoalTrends(30);
       setTrends(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load 30-day completion trends.');
+      setError(err instanceof Error ? err.message : text.loadError);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [uiLang]);
 
   useEffect(() => {
     if (!open) return;
@@ -199,20 +204,23 @@ export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
                   id="daily-goal-trends-title"
                   className="font-display-heading text-lg font-bold text-on-surface"
                 >
-                  Daily Goal Completion Trends
+                  {text.title}
                 </h2>
                 <span className="text-xs font-arabic font-semibold text-primary" dir="rtl">
-                  تطور إنجاز الهدف اليومي
+                  {text.subtitle}
                 </span>
               </div>
               <p className="text-xs text-on-surface-variant font-code-formula tabular-nums">
                 {isExerciseMode
-                  ? `Target: ${targetExercises} ${targetExercises === 1 ? 'exercise' : 'exercises'} / day`
-                  : `Target: ${targetMinutes}m / day`}
+                  ? t(uiLang, 'dailyGoalTrends.exerciseTarget', {
+                      count: targetExercises,
+                      unit: targetExercises === 1 ? text.exercise : text.exercises,
+                    })
+                  : t(uiLang, 'dailyGoalTrends.target', { value: `${targetMinutes}m` })}
                 <span aria-hidden="true" className="mx-1.5">
                   ·
                 </span>
-                <span>Rolling 30-day completion rate history</span>
+                <span>{text.rollingHistory}</span>
               </p>
             </div>
           </div>
@@ -220,7 +228,7 @@ export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close trends modal"
+            aria-label={text.close}
             className="p-2 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <X className="w-4 h-4" aria-hidden="true" />
@@ -233,7 +241,7 @@ export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div
               role="group"
-              aria-label="Trend time window"
+              aria-label={text.timeWindow}
               className="inline-flex items-center gap-1 p-1 rounded-lg bg-surface-container-low"
             >
               {([7, 14, 30] as TrendWindowDays[]).map((days) => (
@@ -247,7 +255,7 @@ export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
                       : 'text-on-surface-variant hover:text-on-surface'
                   }`}
                 >
-                  Last {days} Days
+                  {t(uiLang, 'dailyGoalTrends.lastDays', { days })}
                 </button>
               ))}
             </div>
@@ -261,7 +269,7 @@ export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
                 ) : (
                   <Target className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
                 )}
-                <span className="text-on-surface-variant">7-day pace:</span>
+                <span className="text-on-surface-variant">{text.pace}</span>
                 <span
                   className={`font-code-formula tabular-nums font-bold ${
                     deltaPositive
@@ -271,7 +279,7 @@ export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
                         : 'text-on-surface'
                   }`}
                 >
-                  {deltaPositive ? `+${delta}%` : `${delta}%`} vs prior week
+                  {deltaPositive ? `+${delta}%` : `${delta}%`} {text.vsPriorWeek}
                 </span>
               </div>
             )}
@@ -281,45 +289,47 @@ export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="p-3.5 rounded-xl bg-surface-container-low/75 flex flex-col gap-0.5">
               <span className="text-[11px] font-medium text-on-surface-variant">
-                Avg Completion
+                {text.avgCompletion}
               </span>
               <span className="text-xl font-bold text-on-surface font-code-formula tabular-nums">
                 {loading && !trends ? '—' : `${windowStats.averageCompletionRate}%`}
               </span>
               <span className="text-[11px] text-on-surface-variant">
-                across {windowDays} days
+                {t(uiLang, 'dailyGoalTrends.acrossDays', { days: windowDays })}
               </span>
             </div>
 
             <div className="p-3.5 rounded-xl bg-surface-container-low/75 flex flex-col gap-0.5">
               <span className="text-[11px] font-medium text-on-surface-variant">
-                Goals Reached
+                {text.goalsReached}
               </span>
               <span className="text-xl font-bold text-secondary font-code-formula tabular-nums">
                 {loading && !trends ? '—' : `${windowStats.daysGoalMet}/${windowDays}`}
               </span>
               <span className="text-[11px] text-on-surface-variant">
-                {windowStats.activeDaysCount} active study days
+                {t(uiLang, 'dailyGoalTrends.activeStudyDays', {
+                  count: windowStats.activeDaysCount,
+                })}
               </span>
             </div>
 
             <div className="p-3.5 rounded-xl bg-surface-container-low/75 flex flex-col gap-0.5">
               <span className="text-[11px] font-medium text-on-surface-variant">
-                Best Run
+                {text.bestRun}
               </span>
               <span className="text-xl font-bold text-primary font-code-formula tabular-nums">
                 {loading && !trends
                   ? '—'
-                  : `${windowStats.bestStreak} ${windowStats.bestStreak === 1 ? 'day' : 'days'}`}
+                  : `${windowStats.bestStreak} ${windowStats.bestStreak === 1 ? text.day : text.days}`}
               </span>
               <span className="text-[11px] text-on-surface-variant">
-                consecutive 100% days
+                {text.consecutiveDays}
               </span>
             </div>
 
             <div className="p-3.5 rounded-xl bg-surface-container-low/75 flex flex-col gap-0.5">
               <span className="text-[11px] font-medium text-on-surface-variant">
-                {isExerciseMode ? 'Exercises Logged' : 'Study Time Logged'}
+                {isExerciseMode ? text.exercisesLogged : text.studyTimeLogged}
               </span>
               <span className="text-xl font-bold text-on-surface font-code-formula tabular-nums">
                 {loading && !trends
@@ -330,8 +340,10 @@ export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
               </span>
               <span className="text-[11px] text-on-surface-variant font-code-formula tabular-nums">
                 {isExerciseMode
-                  ? `${windowStats.totalMinutes}m total focus`
-                  : `${windowStats.totalExercises} exercises done`}
+                  ? t(uiLang, 'dailyGoalTrends.totalFocus', { minutes: windowStats.totalMinutes })
+                  : t(uiLang, 'dailyGoalTrends.exercisesDone', {
+                      count: windowStats.totalExercises,
+                    })}
               </span>
             </div>
           </div>
@@ -358,33 +370,33 @@ export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
                       activePoint.pt.goalReached ? 'text-secondary' : 'text-primary'
                     }`}
                   >
-                    {activePoint.pt.rawCompletionRate}% completion
+                    {activePoint.pt.rawCompletionRate}% {text.completion}
                   </span>
                   <span aria-hidden="true" className="text-on-surface-variant">
                     ·
                   </span>
                   <span className="text-on-surface-variant font-code-formula tabular-nums">
-                    {activePoint.pt.minutesLogged}m studied · {activePoint.pt.exercisesCompleted}{' '}
-                    {activePoint.pt.exercisesCompleted === 1 ? 'exercise' : 'exercises'}
+                    {activePoint.pt.minutesLogged}m {text.studied} · {activePoint.pt.exercisesCompleted}{' '}
+                    {activePoint.pt.exercisesCompleted === 1 ? text.exercise : text.exercises}
                   </span>
                 </div>
               ) : (
                 <span className="text-on-surface-variant">
-                  Hover or tap any day along the chart to inspect exact daily metrics.
+                  {text.emptyState}
                 </span>
               )}
 
               <div className="flex items-center gap-3 text-[11px] text-on-surface-variant">
                 <span className="inline-flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-full bg-secondary" aria-hidden="true" />
-                  <span>Goal Reached</span>
+                  <span>{text.goalReached}</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span
                     className="w-2.5 h-2.5 rounded-full bg-primary-container"
                     aria-hidden="true"
                   />
-                  <span>In Progress</span>
+                  <span>{text.inProgress}</span>
                 </span>
               </div>
             </div>
@@ -393,7 +405,7 @@ export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
             {loading && !trends ? (
               <div className="h-[248px] flex flex-col items-center justify-center gap-2 text-xs text-on-surface-variant">
                 <Loader2 className="w-5 h-5 animate-spin text-primary" aria-hidden="true" />
-                <span>Loading 30-day goal completion history...</span>
+                <span>{text.loading}</span>
               </div>
             ) : error ? (
               <div
@@ -408,7 +420,7 @@ export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
                   className="py-1.5 px-3.5 rounded-lg bg-surface-container-lowest text-on-surface text-xs font-semibold hover:bg-surface-container transition-colors inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Retry</span>
+                  <span>{text.retry}</span>
                 </button>
               </div>
             ) : (
@@ -416,7 +428,7 @@ export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
                 <svg
                   viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
                   role="img"
-                  aria-label={`Line chart of daily study goal completion rates over the last ${windowDays} days`}
+                  aria-label={t(uiLang, 'dailyGoalTrends.lineChartAria', { days: windowDays })}
                   className="w-full h-auto min-w-[520px] select-none"
                 >
                   <defs>
@@ -506,7 +518,12 @@ export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
                           className="cursor-pointer"
                           tabIndex={0}
                           role="button"
-                          aria-label={`${c.pt.shortLabel}: ${c.pt.rawCompletionRate}% goal completion, ${c.pt.minutesLogged} minutes studied, ${c.pt.exercisesCompleted} exercises completed`}
+                          aria-label={t(uiLang, 'dailyGoalTrends.pointAria', {
+                            label: c.pt.shortLabel,
+                            rate: c.pt.rawCompletionRate,
+                            minutes: c.pt.minutesLogged,
+                            exercises: c.pt.exercisesCompleted,
+                          })}
                           onMouseEnter={() => setSelectedIndex(c.idx)}
                           onFocus={() => setSelectedIndex(c.idx)}
                           onClick={() => setSelectedIndex(c.idx)}
@@ -561,8 +578,7 @@ export const DailyGoalTrendsModal: React.FC<DailyGoalTrendsModalProps> = ({
 
             {!loading && !error && windowStats.activeDaysCount === 0 && (
               <p className="text-xs text-on-surface-variant text-center pt-1">
-                No study activity logged in this window yet. Start a study session or complete an
-                exercise to watch your daily completion curve build over time.
+                {text.emptyState}
               </p>
             )}
           </div>

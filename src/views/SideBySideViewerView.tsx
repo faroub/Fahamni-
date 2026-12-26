@@ -35,7 +35,7 @@ import { PdfCanvasViewer } from '../components/PdfCanvasViewer';
 import { z } from 'zod';
 import { apiFetch, parseApiJson } from '../lib/api';
 import { getParsedStorageItem, setParsedStorageItem } from '../lib/browserStorage';
-import { createIdempotencyKey, triggerBlobDownload } from '../lib/i18n';
+import { createIdempotencyKey, triggerBlobDownload, getLocaleSection, t as translate } from '../lib/i18n';
 import { notifyStudyProgressUpdated } from '../lib/studyProgressEvents';
 
 const examNoteSchema = z.string().max(5000);
@@ -105,71 +105,7 @@ interface SideBySideViewerViewProps {
   onOpenSimulatorForSubject: (subject: string) => void;
 }
 
-const UI_COPY = {
-  ar: {
-    archive: 'أرشيف الامتحانات', coefficient: 'المعامل:', duration: 'المدة:',
-    uploadAdmin: 'رفع ملف PDF (للمشرف)', retry: 'إعادة المحاولة', back: 'العودة إلى الأرشيف',
-    loading: 'جارٍ تحميل الوثيقة الرسمية من الأرشيف...', subjectPdf: 'موضوع الامتحان PDF',
-    solutionPdf: 'التصحيح الرسمي PDF', interactive: 'أسئلة تفاعلية', verified: 'التصحيح الرسمي موثق',
-    loadingPdf: 'جارٍ تحميل ملف PDF بشكل آمن...', previewError: 'تعذرت معاينة ملف PDF',
-    retryLoad: 'إعادة تحميل الملف', download: 'تنزيل (.pdf)', fullscreen: 'فتح بملء الشاشة',
-    officialSolution: 'ملخص التصحيح الرسمي الموثق', focus: 'تركيز نشط لفهمني',
-    myNote: 'ملاحظات مراجعتي:', aiExplanation: 'شرح الأستاذ الذكي (مستقل عن التصحيح الرسمي)',
-    aiGuide: 'الدليل الذكي (.pdf)', tutor: 'الأستاذ الذكي', context: 'السياق الحالي:',
-    simulate: 'محاكاة امتحان تجريبي ←', aiAnswer: 'إجابة فهمني الذكية (محتوى مولّد بالذكاء الاصطناعي)',
-    reset: 'إعادة ضبط', teachingNotes: 'ملاحظات تعليمية من فهمني',
-    keyTopics: 'المفاهيم الأساسية في هذا الامتحان:', analyze: 'تحليل',
-    related: 'امتحانات مشابهة', uploadExam: 'رفع ملف الامتحان PDF (للمشرف)',
-    target: 'الوثيقة المطلوبة', original: 'ملف موضوع الامتحان الأصلي',
-    official: 'ملف التصحيح الرسمي', ai: 'ملف حل الأستاذ الذكي',
-    pdfLimit: 'ملف PDF (حد أقصى 12 MB، ترويسة %PDF- موثقة)',
-    close: 'إغلاق', uploadLink: 'رفع وربط ملف PDF',
-    zoomOut: 'تصغير', zoomIn: 'تكبير', resetZoom: 'إعادة ضبط التكبير إلى 100%',
-    revisionNote: 'ملاحظة المراجعة', hideNote: 'إخفاء ملاحظة المراجعة',
-  },
-  fr: {
-    archive: 'Archives des examens', coefficient: 'Coeff. :', duration: 'Durée :',
-    uploadAdmin: 'Importer un PDF (administrateur)', retry: 'Réessayer', back: 'Retour aux archives',
-    loading: 'Chargement du document officiel depuis les archives...', subjectPdf: 'Sujet PDF',
-    solutionPdf: 'Corrigé officiel PDF', interactive: 'Questions interactives', verified: 'Corrigé officiel vérifié',
-    loadingPdf: 'Chargement sécurisé du fichier PDF...', previewError: 'Impossible d’afficher le PDF',
-    retryLoad: 'Recharger le fichier', download: 'Télécharger (.pdf)', fullscreen: 'Ouvrir en plein écran',
-    officialSolution: 'Résumé du corrigé officiel vérifié', focus: 'Focus FAHAMNI actif',
-    myNote: 'Mes notes de révision :', aiExplanation: 'Explication IA (distincte du corrigé officiel)',
-    aiGuide: 'Guide IA (.pdf)', tutor: 'Tuteur pédagogique FAHAMNI AI', context: 'Contexte actif :',
-    simulate: 'Simuler un BAC blanc →', aiAnswer: 'Réponse FAHAMNI AI (contenu généré par IA)',
-    reset: 'Réinitialiser', teachingNotes: 'Notes pédagogiques IA (FAHAMNI)',
-    keyTopics: 'Notions clés de cette épreuve :', analyze: 'Analyser',
-    related: 'Épreuves similaires', uploadExam: 'Importer le PDF d’examen (administrateur)',
-    target: 'Document à ajouter', original: 'PDF original du sujet',
-    official: 'PDF du corrigé officiel', ai: 'PDF du corrigé pédagogique IA',
-    pdfLimit: 'Fichier PDF (12 Mo maximum, signature %PDF- vérifiée)',
-    close: 'Fermer', uploadLink: 'Importer et associer le PDF',
-    zoomOut: 'Dézoomer', zoomIn: 'Zoomer', resetZoom: 'Réinitialiser le zoom à 100 %',
-    revisionNote: 'Note de révision', hideNote: 'Masquer la note de révision',
-  },
-  en: {
-    archive: 'Exam Archive', coefficient: 'Coeff:', duration: 'Duration:',
-    uploadAdmin: 'Upload PDF (Admin)', retry: 'Retry', back: 'Back to Archive',
-    loading: 'Loading the official document from the archive...', subjectPdf: 'Exam Paper PDF',
-    solutionPdf: 'Official Solution PDF', interactive: 'Interactive Questions', verified: 'Verified Official Solution',
-    loadingPdf: 'Securely loading PDF...', previewError: 'Could not preview the PDF',
-    retryLoad: 'Retry Loading', download: 'Download (.pdf)', fullscreen: 'Open Full Screen',
-    officialSolution: 'Verified Official Solution Summary', focus: 'FAHAMNI Focus Active',
-    myNote: 'My revision notes:', aiExplanation: 'AI explanation (separate from official solution)',
-    aiGuide: 'AI Guide (.pdf)', tutor: 'FAHAMNI AI Tutor', context: 'Active context:',
-    simulate: 'Simulate a BAC mock exam →', aiAnswer: 'FAHAMNI AI Response (AI-generated content)',
-    reset: 'Reset', teachingNotes: 'FAHAMNI AI Teaching Notes',
-    keyTopics: 'Key concepts in this exam:', analyze: 'Analyze',
-    related: 'Related Exams', uploadExam: 'Upload Exam PDF (Admin)',
-    target: 'Document Target', original: 'Original Exam Paper PDF',
-    official: 'Official Ministry Solution PDF', ai: 'AI Teaching Solution PDF',
-    pdfLimit: 'PDF file (12 MB max; verified %PDF- header)',
-    close: 'Close', uploadLink: 'Upload & Link PDF',
-    zoomOut: 'Zoom out', zoomIn: 'Zoom in', resetZoom: 'Reset zoom to 100%',
-    revisionNote: 'Revision note', hideNote: 'Hide revision note',
-  },
-} as const;
+
 
 function formatDuration(minutes: number): string {
   const h = Math.floor(minutes / 60);
@@ -195,7 +131,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
   onSelectRelatedExam,
   onOpenSimulatorForSubject,
 }) => {
-  const copy = UI_COPY[uiLang];
+  const copy = getLocaleSection(uiLang, 'examViewer');
   const interactivePaper = useMemo(
     () => EXAM_ARCHIVE_PAPERS.find((p) => p.id === paperId) ?? null,
     [paperId]
@@ -755,8 +691,8 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
               )}
               <span>
                 {activeDownloadKind === 'official_solution'
-                  ? uiLang === 'ar' ? 'تنزيل التصحيح PDF' : uiLang === 'fr' ? 'Télécharger le corrigé PDF' : 'Download Solution PDF'
-                  : uiLang === 'ar' ? 'تنزيل الموضوع PDF' : uiLang === 'fr' ? 'Télécharger le sujet PDF' : 'Download Exam PDF'}
+                  ? translate(uiLang, 'views.sidebysideviewerview.text.downloadSolutionPdf')
+                  : translate(uiLang, 'views.sidebysideviewerview.text.downloadExamPdf')}
               </span>
             </button>
 
@@ -958,6 +894,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                     ) : pdfBytes ? (
                       <>
                         <PdfCanvasViewer
+                          uiLang={uiLang}
                           pdfData={pdfBytes}
                           title={leftTab === 'official_pdf' ? 'Official Solution PDF' : 'Original Exam PDF'}
                           onRetry={() => setPdfRefreshNonce((n) => n + 1)}

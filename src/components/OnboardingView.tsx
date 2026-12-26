@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { t as translate } from '../lib/i18n';
 import {
   AlertCircle,
   ArrowLeft,
@@ -213,7 +214,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
             onClick={onLogout}
             className="text-xs font-semibold text-on-surface-variant hover:text-error cursor-pointer"
           >
-            {uiLang === 'ar' ? 'تسجيل الخروج' : uiLang === 'fr' ? 'Déconnexion' : 'Sign Out'}
+            {translate(uiLang, 'components.onboardingview.text.signOut')}
           </button>
         </div>
       </header>
@@ -225,24 +226,14 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
       >
         <div className="flex flex-col gap-2">
           <span className="text-xs font-bold text-primary">
-            {uiLang === 'ar'
-              ? `الخطوة ${step} من 3 — إعداد ملفك الدراسي`
-              : uiLang === 'fr'
-                ? `Étape ${step} sur 3 — Configuration de votre parcours`
-                : `Step ${step} of 3 — Personalize your AI Tutor`}
+            {translate(uiLang, 'components.onboardingview.text.stepValueOf3PersonalizeYourAiTutor', { value1: step })}
           </span>
           <h1 className="font-display-heading text-2xl sm:text-3xl font-extrabold text-on-surface">
             {step === 1
-              ? uiLang === 'ar'
-                ? 'اختر مستواك الدراسي وشعبتك'
-                : 'Select Your Education Level & Branch'
+              ? translate(uiLang, 'components.onboardingview.text.selectYourEducationLevelBranch')
               : step === 2
-                ? uiLang === 'ar'
-                  ? 'معلوماتك ومؤسستك التعليمية'
-                  : 'Your Academic Identity & Wilaya'
-                : uiLang === 'ar'
-                  ? 'أهدافك اليومية وأسلوب الأستاذ الذكي'
-                  : 'Daily Learning Goal & AI Tutor Style'}
+                ? translate(uiLang, 'components.onboardingview.text.yourAcademicIdentityWilaya')
+                : translate(uiLang, 'components.onboardingview.text.dailyLearningGoalAiTutorStyle')}
           </h1>
           <div className="grid grid-cols-3 gap-2 pt-2" aria-hidden="true">
             {[1, 2, 3].map((n) => (
@@ -298,7 +289,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
                   {selectedLevelMeta.years.length > 1 && (
                     <label className="flex flex-col gap-1.5 text-xs font-semibold text-on-surface sm:col-span-1">
-                      <span>{uiLang === 'ar' ? 'السنة الدراسية' : uiLang === 'fr' ? 'Niveau d\'Études' : 'Academic Year'}</span>
+                      <span>{translate(uiLang, 'components.onboardingview.text.academicYear')}</span>
                       <select
                         value={academicYear}
                         onChange={(e) => setAcademicYear(e.target.value)}
@@ -315,7 +306,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
 
                   {selectedLevelMeta.branches.length > 1 && (
                     <label className="flex flex-col gap-1.5 text-xs font-semibold text-on-surface sm:col-span-2">
-                      <span>{uiLang === 'ar' ? 'الشعبة / التخصص' : uiLang === 'fr' ? 'Filière / Spécialité' : 'Branch / Specialty'}</span>
+                      <span>{translate(uiLang, 'components.onboardingview.text.branchSpecialty')}</span>
                       <select
                         value={branch}
                         onChange={(e) => setBranch(e.target.value)}
@@ -337,7 +328,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
           {step === 2 && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <label className="flex flex-col gap-1.5 text-xs font-semibold text-on-surface">
-                <span>{uiLang === 'ar' ? 'الاسم الكامل (باللاتينية)' : uiLang === 'fr' ? 'Nom complet' : 'Full Name'}</span>
+                <span>{translate(uiLang, 'components.onboardingview.text.fullName')}</span>
                 <input
                   type="text"
                   value={fullName}
@@ -350,7 +341,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
               </label>
 
               <label className="flex flex-col gap-1.5 text-xs font-semibold text-on-surface">
-                <span>{uiLang === 'ar' ? 'الاسم بالعربية (اختياري)' : uiLang === 'fr' ? 'Nom en arabe (facultatif)' : 'Arabic Name (Optional)'}</span>
+                <span>{translate(uiLang, 'components.onboardingview.text.arabicNameOptional')}</span>
                 <input
                   type="text"
                   dir="rtl"
@@ -364,7 +355,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
               <label className="flex flex-col gap-1.5 text-xs font-semibold text-on-surface">
                 <span className="flex items-center gap-1.5">
                   <MapPin className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
-                  {uiLang === 'ar' ? 'الولاية' : uiLang === 'fr' ? 'Wilaya' : 'Wilaya'}
+                  {translate(uiLang, 'components.onboardingview.text.wilaya')}
                 </span>
                 <select
                   value={wilaya}
@@ -383,12 +374,8 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 <span className="flex items-center gap-1.5">
                   <BookOpen className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
                   {educationLevel === 'UNIVERSITY'
-                    ? uiLang === 'ar'
-                      ? 'الجامعة / الكلية'
-                      : 'University / Faculty'
-                    : uiLang === 'ar'
-                      ? 'المؤسسة التعليمية'
-                      : 'Lycée / CEM'}
+                    ? translate(uiLang, 'components.onboardingview.text.universityFaculty')
+                    : translate(uiLang, 'components.onboardingview.text.lyceeCem')}
                 </span>
                 <input
                   type="text"
@@ -407,7 +394,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 <div className="flex items-center justify-between text-xs font-semibold">
                   <span className="flex items-center gap-1.5 text-on-surface">
                     <Target className="w-4 h-4 text-primary" aria-hidden="true" />
-                    {uiLang === 'ar' ? 'الهدف الدراسي اليومي' : uiLang === 'fr' ? 'Objectif d’étude quotidien' : 'Daily Learning Goal'}
+                    {translate(uiLang, 'components.onboardingview.text.dailyLearningGoal')}
                   </span>
                   <span className="font-code-formula font-bold text-primary">
                     {dailyGoalMinutes} min / day
@@ -434,7 +421,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <label className="flex flex-col gap-1.5 text-xs font-semibold text-on-surface">
-                  <span>{uiLang === 'ar' ? 'المعدل المستهدف (/20)' : uiLang === 'fr' ? 'Moyenne cible (/20)' : 'Target Grade (/20)'}</span>
+                  <span>{translate(uiLang, 'components.onboardingview.text.targetGrade20')}</span>
                   <input
                     type="number"
                     min={10}
@@ -447,7 +434,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 </label>
 
                 <label className="flex flex-col gap-1.5 text-xs font-semibold text-on-surface">
-                  <span>{uiLang === 'ar' ? 'لغة الشرح المفضلة' : uiLang === 'fr' ? 'Langue du tuteur IA' : 'AI Tutor Dialect'}</span>
+                  <span>{translate(uiLang, 'components.onboardingview.text.aiTutorDialect')}</span>
                   <select
                     value={preferredDialect}
                     onChange={(e) =>
@@ -462,7 +449,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 </label>
 
                 <label className="flex flex-col gap-1.5 text-xs font-semibold text-on-surface">
-                  <span>{uiLang === 'ar' ? 'الأسلوب البيداغوجي' : uiLang === 'fr' ? 'Style pédagogique' : 'Teaching Style'}</span>
+                  <span>{translate(uiLang, 'components.onboardingview.text.teachingStyle')}</span>
                   <select
                     value={pedagogicStyle}
                     onChange={(e) =>
@@ -488,7 +475,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 className="px-4 py-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-xs font-bold text-on-surface flex items-center gap-1.5 cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
-                <span>{uiLang === 'ar' ? 'السابق' : uiLang === 'fr' ? 'Précédent' : 'Back'}</span>
+                <span>{translate(uiLang, 'components.onboardingview.text.back')}</span>
               </button>
             ) : (
               <span className="text-xs text-on-surface-variant">{account.email}</span>
@@ -500,7 +487,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 onClick={() => setStep((s) => (s === 1 ? 2 : 3))}
                 className="px-5 py-2.5 rounded-xl bg-primary-container hover:bg-primary text-on-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
-                <span>{uiLang === 'ar' ? 'التالي' : uiLang === 'fr' ? 'Continuer' : 'Continue'}</span>
+                <span>{translate(uiLang, 'components.onboardingview.text.continue')}</span>
                 <ArrowRight className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
               </button>
             ) : (
@@ -516,11 +503,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                   <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                 )}
                 <span>
-                  {uiLang === 'ar'
-                    ? 'إكمال الإعداد والدخول للمنصة'
-                    : uiLang === 'fr'
-                      ? 'Terminer et accéder au tableau de bord'
-                      : 'Finish Setup & Enter Workspace'}
+                  {translate(uiLang, 'components.onboardingview.text.finishSetupEnterWorkspace')}
                 </span>
               </button>
             )}

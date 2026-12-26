@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import { Search } from 'lucide-react';
+import { getLocaleSection, getLocaleTag, t } from '../../lib/i18n';
+import { UiLang } from '../../types';
 import { AdminOverviewData } from './adminTypes';
 
 interface AdminStudentsTabProps {
+  uiLang: UiLang;
   students: AdminOverviewData['students'];
   busyKey: string | null;
   onUpdateUser: (
@@ -12,10 +15,12 @@ interface AdminStudentsTabProps {
 }
 
 export const AdminStudentsTab: React.FC<AdminStudentsTabProps> = ({
+  uiLang,
   students,
   busyKey,
   onUpdateUser,
 }) => {
+  const text = getLocaleSection(uiLang, 'admin.students');
   const [studentQuery, setStudentQuery] = useState('');
 
   const filteredStudents = students.filter((s) => {
@@ -34,10 +39,10 @@ export const AdminStudentsTab: React.FC<AdminStudentsTabProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-bold text-on-surface">
-            Gestion des Étudiants &amp; Rôles RBAC
+            {text.title}
           </h2>
           <span className="text-xs text-on-surface-variant">
-            Seuls les rôles STUDENT et ADMIN existent dans FAHAMNI.
+            {text.description}
           </span>
         </div>
         <div className="relative w-full sm:w-72">
@@ -46,7 +51,7 @@ export const AdminStudentsTab: React.FC<AdminStudentsTabProps> = ({
             type="search"
             value={studentQuery}
             onChange={(e) => setStudentQuery(e.target.value)}
-            placeholder="Rechercher nom, email, wilaya..."
+            placeholder={text.searchPlaceholder}
             className="w-full h-9 ps-9 pe-3 rounded-xl bg-surface-container-low text-xs focus:outline-none focus:ring-2 focus:ring-primary/20"
           />
         </div>
@@ -56,12 +61,12 @@ export const AdminStudentsTab: React.FC<AdminStudentsTabProps> = ({
         <table className="w-full text-start text-xs">
           <thead>
             <tr className="border-b border-surface-container text-on-surface-variant">
-              <th className="py-2.5 font-bold">Utilisateur</th>
-              <th className="py-2.5 font-bold">Cursus / Wilaya</th>
-              <th className="py-2.5 font-bold">Rôle</th>
-              <th className="py-2.5 font-bold">Forfait</th>
-              <th className="py-2.5 font-bold">Solde DZD</th>
-              <th className="py-2.5 font-bold text-end">Statut</th>
+              <th className="py-2.5 font-bold">{text.user}</th>
+              <th className="py-2.5 font-bold">{text.curriculumWilaya}</th>
+              <th className="py-2.5 font-bold">{text.role}</th>
+              <th className="py-2.5 font-bold">{text.plan}</th>
+              <th className="py-2.5 font-bold">{text.balanceDzd}</th>
+              <th className="py-2.5 font-bold text-end">{text.status}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-surface-container">
@@ -77,11 +82,13 @@ export const AdminStudentsTab: React.FC<AdminStudentsTabProps> = ({
                     <span className="font-semibold text-on-surface block">
                       {st.educationLevel} • {st.branch || '—'}
                     </span>
-                    <span className="text-[11px] text-on-surface-variant">{st.wilaya || 'Algérie'}</span>
+                    <span className="text-[11px] text-on-surface-variant">
+                      {st.wilaya || text.countryAlgeria}
+                    </span>
                   </td>
                   <td className="py-3 pe-3">
                     <select
-                      aria-label={`Rôle de ${st.fullName}`}
+                      aria-label={t(uiLang, 'admin.students.roleAria', { name: st.fullName })}
                       disabled={isBusy}
                       value={st.role}
                       onChange={(e) =>
@@ -97,7 +104,7 @@ export const AdminStudentsTab: React.FC<AdminStudentsTabProps> = ({
                   </td>
                   <td className="py-3 pe-3">
                     <select
-                      aria-label={`Forfait de ${st.fullName}`}
+                      aria-label={t(uiLang, 'admin.students.planAria', { name: st.fullName })}
                       disabled={isBusy}
                       value={st.planTier}
                       onChange={(e) =>
@@ -113,7 +120,7 @@ export const AdminStudentsTab: React.FC<AdminStudentsTabProps> = ({
                     </select>
                   </td>
                   <td className="py-3 pe-3 font-code-formula font-bold text-secondary">
-                    {st.creditsDzd.toLocaleString('fr-FR')} DZD
+                    {st.creditsDzd.toLocaleString(getLocaleTag(uiLang))} DZD
                   </td>
                   <td className="py-3 text-end">
                     <button
@@ -126,7 +133,7 @@ export const AdminStudentsTab: React.FC<AdminStudentsTabProps> = ({
                           : 'bg-error-container text-on-error-container'
                       }`}
                     >
-                      {st.isActive ? 'Actif' : 'Suspendu'}
+                      {st.isActive ? text.active : text.suspended}
                     </button>
                   </td>
                 </tr>

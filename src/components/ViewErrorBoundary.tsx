@@ -1,4 +1,5 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
+import { t } from '../lib/i18n';
 import { z } from 'zod';
 import { AlertCircle, RefreshCw, RotateCcw, LayoutDashboard } from 'lucide-react';
 import { UiLang } from '../types';
@@ -142,34 +143,12 @@ export class ViewErrorBoundary extends Component<
     const isChunk = this.state.isChunkError;
 
     const copy = {
-      ar: {
-        title: isChunk ? 'تعذر تحميل ملفات هذا القسم' : 'حدث خطأ غير متوقع في هذا القسم',
-        desc: isChunk
-          ? 'تعذر جلب ملفات التحديث من الخادم. يرجى التحديث أو إعادة المحاولة.'
-          : 'تم تسجيل هذا الخطأ بأمان. يمكنك إعادة المحاولة أو العودة إلى لوحة التحكم دون فقدان جلسة العمل.',
-        retry: 'إعادة المحاولة',
-        reload: 'تحديث الصفحة',
-        dashboard: 'العودة إلى لوحة التحكم',
-      },
-      fr: {
-        title: isChunk ? 'Échec du chargement du module' : 'Un problème est survenu dans ce module',
-        desc: isChunk
-          ? 'Impossible d’accéder aux fichiers du module depuis le serveur. Veuillez recharger la page.'
-          : 'L’erreur a été enregistrée en toute sécurité. Vous pouvez réessayer ou revenir au tableau de bord.',
-        retry: 'Réessayer',
-        reload: 'Recharger la page',
-        dashboard: 'Retour au tableau de bord',
-      },
-      en: {
-        title: isChunk ? 'Failed to Load Module Chunk' : 'A Problem Occurred in This View',
-        desc: isChunk
-          ? 'Could not fetch required module files from the server. Please reload or try again.'
-          : 'The error was logged safely. You can retry or return to the dashboard without losing your session.',
-        retry: 'Try Again',
-        reload: 'Reload Page',
-        dashboard: 'Return to Dashboard',
-      },
-    }[lang];
+      title: t(lang, isChunk ? 'errorBoundary.chunkTitle' : 'errorBoundary.title'),
+      desc: t(lang, isChunk ? 'errorBoundary.chunkDesc' : 'errorBoundary.desc'),
+      retry: t(lang, 'errorBoundary.retry'),
+      reload: t(lang, 'errorBoundary.reload'),
+      dashboard: t(lang, 'errorBoundary.dashboard'),
+    };
 
     return (
       <div

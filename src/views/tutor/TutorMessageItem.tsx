@@ -1,4 +1,5 @@
 import React from 'react';
+import { getLocaleSection } from '../../lib/i18n';
 import {
   Check,
   CheckCircle2,
@@ -46,32 +47,7 @@ export const TutorMessageItem: React.FC<TutorMessageItemProps> = ({
   onFeedback,
   onDownloadAttachment,
 }) => {
-  const copy = {
-    ar: {
-      tutor: 'معلّم فهمني الذكي', artifact: 'محتوى تعليمي:', explanation: 'الشرح:',
-      expression: 'التعبير الرياضي المستهدف', chart: 'مخطط السلوك الرياضي',
-      interpretation: 'تفسير تعليمي', trap: 'خطأ امتحاني يجب تجنبه',
-      hideCurve: 'إخفاء المنحنى', drawCurve: 'رسم المنحنى',
-      helpful: 'هل كان هذا الشرح مفيدًا؟', useful: 'مفيد', improve: 'يحتاج إلى تحسين',
-      objective: 'الهدف:', download: 'تنزيل',
-    },
-    fr: {
-      tutor: 'Tuteur FAHAMNI AI', artifact: 'Contenu pédagogique :', explanation: 'Explication :',
-      expression: 'Expression analytique ciblée', chart: 'Schéma du comportement analytique',
-      interpretation: 'Interprétation pédagogique', trap: 'Piège d’examen à éviter',
-      hideCurve: 'Masquer la courbe', drawCurve: 'Tracer la courbe',
-      helpful: 'Cette explication vous a-t-elle aidé ?', useful: 'Utile', improve: 'À améliorer',
-      objective: 'Objectif :', download: 'Télécharger',
-    },
-    en: {
-      tutor: 'FAHAMNI AI Tutor', artifact: 'Learning content:', explanation: 'Explanation:',
-      expression: 'Target analytical expression', chart: 'Analytical behavior diagram',
-      interpretation: 'Learning interpretation', trap: 'Exam pitfall to avoid',
-      hideCurve: 'Hide curve', drawCurve: 'Plot curve',
-      helpful: 'Was this explanation helpful?', useful: 'Helpful', improve: 'Needs improvement',
-      objective: 'Goal:', download: 'Download',
-    },
-  }[uiLang];
+  const copy = getLocaleSection(uiLang, 'tutorMessage');
   return (
     <div
       className={`flex gap-3 md:gap-4 max-w-4xl ${
