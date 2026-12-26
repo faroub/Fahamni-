@@ -852,6 +852,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <WeeklyLeaderboardCard
             refreshSignal={activeDailyGoalSnapshot.updatedAt}
             onStartPractice={() => onNavigate('practice-center')}
+            uiLang={uiLang}
           />
 
           {/* Daily AI Exam Simulation Card */}

@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { PdfCanvasViewer } from '../components/PdfCanvasViewer';
 import { apiFetch, parseApiJson } from '../lib/api';
-import { getLocaleSection, triggerBlobDownload } from '../lib/i18n';
+import { getLocaleSection, t as translate, triggerBlobDownload } from '../lib/i18n';
 import {
   AdminContentCatalog,
   AdminDocumentRow,
@@ -231,7 +231,7 @@ export const AdminDashboardView: React.FC<{ uiLang?: UiLang }> = ({ uiLang = 'ar
       });
       const { errorMessage } = await parseApiJson(res, 'User update failed.');
       if (errorMessage) throw new Error(errorMessage);
-      showToast('Compte utilisateur mis à jour et journalisé.');
+      showToast(translate(uiLang, 'admin.toast.userUpdated'));
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'User update failed.');
@@ -278,7 +278,7 @@ export const AdminDashboardView: React.FC<{ uiLang?: UiLang }> = ({ uiLang = 'ar
       }>(res, 'Échec du téléversement PDF.');
       if (errorMessage) throw new Error(errorMessage);
       setSelectedFile(null);
-      showToast(`PDF "${data?.document?.originalFilename ?? selectedFile.name}" enregistré et lié.`);
+      showToast(translate(uiLang, 'admin.toast.pdfLinked', { name: data?.document?.originalFilename ?? selectedFile.name }));
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Échec du téléversement PDF.');
@@ -376,10 +376,14 @@ export const AdminDashboardView: React.FC<{ uiLang?: UiLang }> = ({ uiLang = 'ar
       }
       setSyncResult(data);
       if (dryRun) {
-        showToast(`Prévisualisation réussie : ${data.totalEntries} examen(s) validé(s).`);
+        showToast(translate(uiLang, 'admin.toast.previewSuccess', { count: data.totalEntries }));
       } else {
         showToast(
-          `Synchronisation terminée : ${data.createdExams} créé(s), ${data.importedPdfs} PDF importé(s), ${data.skippedPdfs} inchangé(s).`
+          translate(uiLang, 'admin.toast.syncCompleted', {
+            created: data.createdExams,
+            pdfs: data.importedPdfs,
+            skipped: data.skippedPdfs,
+          })
         );
         await loadAll();
       }
@@ -413,7 +417,7 @@ export const AdminDashboardView: React.FC<{ uiLang?: UiLang }> = ({ uiLang = 'ar
       });
       const { errorMessage } = await parseApiJson(res, 'Suppression impossible.');
       if (errorMessage) throw new Error(errorMessage);
-      showToast('Document PDF supprimé.');
+      showToast(translate(uiLang, 'admin.toast.pdfDeleted'));
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Suppression impossible.');
@@ -444,7 +448,7 @@ export const AdminDashboardView: React.FC<{ uiLang?: UiLang }> = ({ uiLang = 'ar
       );
       if (errorMessage) throw new Error(errorMessage);
       setExamTitle('');
-      showToast(`Examen "${data?.exam?.title ?? examTitle.trim()}" ajouté à l'archive.`);
+      showToast(translate(uiLang, 'admin.toast.examArchived', { title: data?.exam?.title ?? examTitle.trim() }));
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Création examen impossible.');
@@ -466,7 +470,7 @@ export const AdminDashboardView: React.FC<{ uiLang?: UiLang }> = ({ uiLang = 'ar
       });
       const { errorMessage } = await parseApiJson(res, 'Mise à jour examen impossible.');
       if (errorMessage) throw new Error(errorMessage);
-      showToast('Statut de l’examen mis à jour.');
+      showToast(translate(uiLang, 'admin.toast.examStatusUpdated'));
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Mise à jour examen impossible.');
@@ -496,7 +500,7 @@ export const AdminDashboardView: React.FC<{ uiLang?: UiLang }> = ({ uiLang = 'ar
       if (errorMessage) throw new Error(errorMessage);
       setCourseTitle('');
       setCourseDesc('');
-      showToast(`Cours "${data?.course?.title ?? courseTitle.trim()}" publié dans My Learning.`);
+      showToast(translate(uiLang, 'admin.toast.coursePublished', { title: data?.course?.title ?? courseTitle.trim() }));
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Création cours impossible.');
@@ -527,7 +531,7 @@ export const AdminDashboardView: React.FC<{ uiLang?: UiLang }> = ({ uiLang = 'ar
       if (errorMessage) throw new Error(errorMessage);
       setLessonTitle('');
       setLessonBody('');
-      showToast(`Leçon "${data?.lesson?.title ?? lessonTitle.trim()}" ajoutée au cours.`);
+      showToast(translate(uiLang, 'admin.toast.lessonAdded', { title: data?.lesson?.title ?? lessonTitle.trim() }));
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Création leçon impossible.');
@@ -574,7 +578,7 @@ export const AdminDashboardView: React.FC<{ uiLang?: UiLang }> = ({ uiLang = 'ar
       if (errorMessage) throw new Error(errorMessage);
       setExPrompt('');
       setExExplanation('');
-      showToast('Nouvel exercice publié au Centre de Pratique.');
+      showToast(translate(uiLang, 'admin.toast.exercisePublished'));
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Création exercice impossible.');
@@ -606,7 +610,7 @@ export const AdminDashboardView: React.FC<{ uiLang?: UiLang }> = ({ uiLang = 'ar
       setSubCode('');
       setSubName('');
       setSubArabic('');
-      showToast(`Matière "${data?.subject?.name ?? subName.trim()}" ajoutée.`);
+      showToast(translate(uiLang, 'admin.toast.subjectAdded', { name: data?.subject?.name ?? subName.trim() }));
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Création matière impossible.');
@@ -638,7 +642,7 @@ export const AdminDashboardView: React.FC<{ uiLang?: UiLang }> = ({ uiLang = 'ar
       setBrCode('');
       setBrName('');
       setBrArabic('');
-      showToast(`Filière "${data?.branch?.name ?? brName.trim()}" ajoutée.`);
+      showToast(translate(uiLang, 'admin.toast.branchAdded', { name: data?.branch?.name ?? brName.trim() }));
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Création filière impossible.');
@@ -673,7 +677,7 @@ export const AdminDashboardView: React.FC<{ uiLang?: UiLang }> = ({ uiLang = 'ar
       setUniArabic('');
       setUniWilaya('');
       setUniCity('');
-      showToast(`Université "${data?.university?.name ?? uniName.trim()}" ajoutée.`);
+      showToast(translate(uiLang, 'admin.toast.universityAdded', { name: data?.university?.name ?? uniName.trim() }));
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Création université impossible.');

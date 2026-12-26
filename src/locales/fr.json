@@ -151,7 +151,15 @@
     "mathKeys": "Raccourcis mathématiques :",
     "ask": "Posez votre question au tuteur IA",
     "placeholder": "Posez votre question en français, arabe ou darija ($f(x)=...$)...",
-    "sendHelp": "Appuyez sur Entrée pour envoyer, Maj + Entrée pour passer à la ligne."
+    "sendHelp": "Appuyez sur Entrée pour envoyer, Maj + Entrée pour passer à la ligne.",
+    "filterBySubject": "Filtrer par matière",
+    "closeDialog": "Fermer",
+    "attachImage": "Fichier image à joindre",
+    "attachExercisePhoto": "Joindre une photo d'exercice",
+    "sendMessage": "Envoyer le message au tuteur IA",
+    "saveConversation": "Enregistrer la conversation",
+    "removeFromFavorites": "Retirer {title} des favoris",
+    "deleteSession": "Supprimer la session {title}"
   },
   "achievements": {
     "dashboard": "Tableau de bord",
@@ -452,7 +460,11 @@
     "good": "Bien",
     "fairlyGood": "Assez bien",
     "pass": "Passable",
-    "improve": "Objectif à renforcer"
+    "improve": "Objectif à renforcer",
+    "consecutiveDays": "Jours Consécutifs",
+    "gradedSessions": "Sessions notées",
+    "type": "Type",
+    "accomplishments": "Accomplissements & Jalons"
   },
   "examViewer": {
     "archive": "Archives des examens",
@@ -843,6 +855,35 @@
         "consistent": "Consistent daily practice",
         "highVolume": "High-volume drill target"
       }
+    },
+    "weeklyleaderboard": {
+      "sectionLabel": "Classement des meilleurs étudiants",
+      "title": "Meilleurs étudiants",
+      "arabicTitle": "ترتيب المتفوقين",
+      "weekLabel": "Cette semaine",
+      "rankedBy": "Classement par heures d'étude et précision quiz",
+      "yourRank": "Votre rang #{rank}",
+      "scopeAria": "Périmètre du classement",
+      "sortAria": "Trier le classement par métrique",
+      "all": "Tous",
+      "myLevel": "Mon niveau",
+      "score": "Score",
+      "hours": "Heures",
+      "quizzes": "Quiz",
+      "colStudent": "Étudiant",
+      "colStudy": "Étude",
+      "colQuizAvg": "Moyenne quiz",
+      "colWeeklyPts": "Points semaine",
+      "zeroQuizzes": "0 quiz",
+      "retry": "Réessayer",
+      "emptyTitle": "Aucun classement hebdomadaire pour le moment",
+      "emptyBody": "Consignez une session d'étude ou complétez un exercice pour revendiquer la première place cette semaine.",
+      "startFirstDrill": "Commencer le premier exercice",
+      "startPractice": "Commencer la pratique",
+      "scoreFormula": "Formule du score : 2 pts par minute d'étude + points de précision quiz par exercice.",
+      "rank1": "Rang 1",
+      "rank2": "Rang 2",
+      "rank3": "Rang 3"
     }
   },
   "context": {
@@ -1087,6 +1128,21 @@
       "validated": "Validé",
       "failed": "Échec",
       "manifestPlaceholder": "{\"exams\": [{\"slug\": \"bac-2024-maths-se\", \"title\": \"...\", \"program\": \"BAC\", \"year\": 2024, \"subject\": \"Mathématiques\", \"examPdfUrl\": \"https://raw.githubusercontent.com/...\"}]}"
+    },
+    "toast": {
+      "userUpdated": "Compte utilisateur mis à jour et journalisé.",
+      "pdfLinked": "PDF \"{name}\" enregistré et lié.",
+      "previewSuccess": "Prévisualisation réussie : {count} examen(s) validé(s).",
+      "syncCompleted": "Synchronisation terminée : {created} créé(s), {pdfs} PDF importé(s), {skipped} inchangé(s).",
+      "pdfDeleted": "Document PDF supprimé.",
+      "examArchived": "Examen \"{title}\" ajouté à l'archive.",
+      "examStatusUpdated": "Statut de l’examen mis à jour.",
+      "coursePublished": "Cours \"{title}\" publié dans My Learning.",
+      "lessonAdded": "Leçon \"{title}\" ajoutée au cours.",
+      "exercisePublished": "Nouvel exercice publié au Centre de Pratique.",
+      "subjectAdded": "Matière \"{name}\" ajoutée.",
+      "branchAdded": "Filière \"{name}\" ajoutée.",
+      "universityAdded": "Université \"{name}\" ajoutée."
     }
   },
   "pdfViewer": {

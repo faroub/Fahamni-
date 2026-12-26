@@ -151,7 +151,15 @@
     "mathKeys": "مفاتيح الرياضيات:",
     "ask": "اكتب سؤالك للأستاذ الذكي",
     "placeholder": "اكتب سؤالك بالعربية أو الفرنسية أو الدارجة (مثل $f(x)=...$)...",
-    "sendHelp": "اضغط Enter للإرسال، وShift + Enter لإضافة سطر جديد."
+    "sendHelp": "اضغط Enter للإرسال، وShift + Enter لإضافة سطر جديد.",
+    "filterBySubject": "تصفية حسب المادة",
+    "closeDialog": "إغلاق",
+    "attachImage": "ملف صورة للرفع",
+    "attachExercisePhoto": "إرفاق صورة تمرين",
+    "sendMessage": "إرسال الرسالة إلى المعلم AI",
+    "saveConversation": "حفظ المحادثة",
+    "removeFromFavorites": "إزالة {title} من المفضلة",
+    "deleteSession": "حذف الجلسة {title}"
   },
   "achievements": {
     "dashboard": "الرئيسية",
@@ -437,7 +445,7 @@
     "coefficient": "المعامل",
     "grade": "العلامة",
     "status": "الحالة",
-    "score": "النتيجة",
+    "score": "النقاط",
     "duration": "المدة",
     "date": "التاريخ",
     "achievements": "الإنجازات والمحطات",
@@ -452,7 +460,11 @@
     "good": "جيد جداً",
     "fairlyGood": "جيد",
     "pass": "مقبول",
-    "improve": "بحاجة إلى تحسين"
+    "improve": "بحاجة إلى تحسين",
+    "consecutiveDays": "أيام متتالية",
+    "gradedSessions": "جلسات مصنفة",
+    "type": "النوع",
+    "accomplishments": "التحققات والمراحل"
   },
   "examViewer": {
     "archive": "أرشيف الامتحانات",
@@ -843,6 +855,35 @@
         "consistent": "Consistent daily practice",
         "highVolume": "High-volume drill target"
       }
+    },
+    "weeklyleaderboard": {
+      "sectionLabel": "جدول أفضل الطلاب",
+      "title": "أفضل الطلاب",
+      "arabicTitle": "ترتيب المتفوقين",
+      "weekLabel": "هذا الأسبوع",
+      "rankedBy": "مرتّب حسب ساعات الدراسة ودقة الاختبارات",
+      "yourRank": "ترتيبك #{rank}",
+      "scopeAria": "نطاق الطالب في الجدول",
+      "sortAria": "فرز الجدول حسب المؤشر",
+      "all": "الكل",
+      "myLevel": "مستواي",
+      "score": "النقاط",
+      "hours": "الساعات",
+      "quizzes": "الاختبارات",
+      "colStudent": "الطالب",
+      "colStudy": "الدراسة",
+      "colQuizAvg": "متوسط الاختبار",
+      "colWeeklyPts": "نقاط الأسبوع",
+      "zeroQuizzes": "0 اختبار",
+      "retry": "إعادة المحاولة",
+      "emptyTitle": "لا توجد ترتيبات أسبوعية بعد",
+      "emptyBody": "سجّل جلسة دراسة أو أكمل تمريناً لتبدأ في الفوز بالمركز الأول هذا الأسبوع.",
+      "startFirstDrill": "ابدأ أول تمرين",
+      "startPractice": "ابدأ التدريب",
+      "scoreFormula": "معادلة النقاط: 2 نقاط لكل دقيقة دراسة + نقاط دقة الاختبار لكل تمرين مكتمل.",
+      "rank1": "المركز 1",
+      "rank2": "المركز 2",
+      "rank3": "المركز 3"
     }
   },
   "context": {
@@ -1087,6 +1128,21 @@
       "validated": "تم التحقق",
       "failed": "فشل",
       "manifestPlaceholder": "{\"exams\": [{\"slug\": \"bac-2024-maths-se\", \"title\": \"...\", \"program\": \"BAC\", \"year\": 2024, \"subject\": \"رياضيات\", \"examPdfUrl\": \"https://raw.githubusercontent.com/...\"}]}"
+    },
+    "toast": {
+      "userUpdated": "تم تحديث وحساب حساب المستخدم.",
+      "pdfLinked": "تم حفظ وربط ملف PDF \"{name}\".",
+      "previewSuccess": "تم التحقق بنجاح: {count} امتحان(validated).",
+      "syncCompleted": "اكتملت المزامنة: {created} تم إنشاؤها، {pdfs} PDF مستورد، {skipped} دون تغيير.",
+      "pdfDeleted": "تم حذف مستند PDF.",
+      "examArchived": "تم إضافة الامتحان \"{title}\" إلى الأرشيف.",
+      "examStatusUpdated": "تم تحديث حالة الامتحان.",
+      "coursePublished": "تم نشر الدورة \"{title}\" في التعلم الخاص بي.",
+      "lessonAdded": "تم إضافة الدرس \"{title}\" إلى الدورة.",
+      "exercisePublished": "تم نشر تمرين جديد في مركز التدريب.",
+      "subjectAdded": "تم إضافة المادة \"{name}\".",
+      "branchAdded": "تم إضافة الشعبة \"{name}\".",
+      "universityAdded": "تم إضافة الجامعة \"{name}\"."
     }
   },
   "pdfViewer": {

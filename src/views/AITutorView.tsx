@@ -647,7 +647,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
         {/* Filters */}
         <div className="flex flex-col gap-2">
           <select
-            aria-label="Filtrer par matière"
+            aria-label={copy.filterBySubject}
             value={subjectFilter}
             onChange={(e) => setSubjectFilter(e.target.value)}
             className="w-full h-9 px-3 rounded-xl bg-surface-container-low text-xs font-semibold focus:outline-none"
@@ -726,8 +726,8 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
                       type="button"
                       aria-label={
                         c.isSaved
-                          ? `Retirer ${c.title} des favoris`
-                          : `Enregistrer ${c.title} comme favori`
+                          ? copy.removeFromFavorites.replace('{title}', c.title)
+                          : copy.saveConversation.replace('{title}', c.title)
                       }
                       aria-pressed={c.isSaved}
                       onClick={() => {
@@ -742,7 +742,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      aria-label={`Supprimer la session ${c.title}`}
+                      aria-label={copy.deleteSession.replace("{title}", c.title)}
                       onClick={() => {
                         void handleDeleteConv(c.id);
                       }}
@@ -837,7 +837,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
               </div>
               <button
                 type="button"
-                aria-label="Fermer"
+                aria-label={copy.closeDialog}
                 onClick={() => setApiError(null)}
                 className="hover:opacity-75 cursor-pointer"
               >
@@ -893,13 +893,13 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
               ref={imageInputRef}
               accept="image/*"
               className="hidden"
-              aria-label="Fichier image à joindre"
+              aria-label={copy.attachImage}
               onChange={(e) => handleFileChange(e, false)}
             />
             <button
               type="button"
-              title="Joindre une photo d'exercice"
-              aria-label="Joindre une photo d'exercice"
+              title={copy.attachExercisePhoto}
+              aria-label={copy.attachExercisePhoto}
               onClick={() => imageInputRef.current?.click()}
               className="p-2 rounded-xl hover:bg-surface-container text-on-surface-variant hover:text-on-surface cursor-pointer"
             >
@@ -908,7 +908,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
 
             <button
               type="button"
-              aria-label="Envoyer le message au tuteur IA"
+              aria-label={copy.sendMessage}
               disabled={isSending}
               onClick={() => void sendMessage()}
               className="p-2.5 rounded-xl bg-primary text-on-primary hover:bg-primary/90 transition-colors disabled:opacity-50 cursor-pointer shadow-xs"

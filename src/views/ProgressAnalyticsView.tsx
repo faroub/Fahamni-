@@ -475,7 +475,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
                 <span className="font-code-formula text-3xl font-extrabold text-on-surface">
                   {summary.studyStreakDays}
                 </span>
-                <span className="text-xs text-on-surface-variant font-semibold">Jours Consécutifs</span>
+                <span className="text-xs text-on-surface-variant font-semibold">{copy.consecutiveDays}</span>
               </div>
               <div className="mt-4 flex items-center justify-between gap-1">
                 {weeklyBars.map((b) => (
@@ -509,7 +509,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
                 <span className="font-code-formula text-3xl font-extrabold text-on-surface">
                   {summary.totalAttempts}
                 </span>
-                <span className="text-xs text-on-surface-variant">Sessions notées</span>
+                <span className="text-xs text-on-surface-variant">{copy.gradedSessions}</span>
               </div>
               <div className="mt-3 flex items-center gap-2">
                 <div className="flex-1 h-2 bg-surface-container-highest rounded-full overflow-hidden">
@@ -675,10 +675,10 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
               <table className="w-full text-start text-xs">
                 <thead>
                   <tr className="text-on-surface-variant border-b border-surface-container">
-                    <th className="py-2 font-bold">Matière</th>
-                    <th className="py-2 font-bold">Coeff</th>
-                    <th className="py-2 font-bold">Note</th>
-                    <th className="py-2 font-bold text-end">Statut</th>
+                    <th className="py-2 font-bold">{copy.subject}</th>
+                    <th className="py-2 font-bold">{copy.coefficient}</th>
+                    <th className="py-2 font-bold">{copy.grade}</th>
+                    <th className="py-2 font-bold text-end">{copy.status}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-container">
@@ -795,11 +795,11 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
                   <table className="w-full text-start text-xs">
                     <thead>
                       <tr className="text-on-surface-variant border-b border-surface-container">
-                        <th className="py-2 font-bold">Matière</th>
-                        <th className="py-2 font-bold">Type</th>
-                        <th className="py-2 font-bold">Score</th>
-                        <th className="py-2 font-bold">Durée</th>
-                        <th className="py-2 font-bold text-end">Date</th>
+                        <th className="py-2 font-bold">{copy.subject}</th>
+                        <th className="py-2 font-bold">{copy.type}</th>
+                        <th className="py-2 font-bold">{copy.score}</th>
+                        <th className="py-2 font-bold">{copy.duration}</th>
+                        <th className="py-2 font-bold text-end">{copy.date}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-surface-container">
@@ -845,7 +845,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
           <div className="lg:col-span-5 bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-base font-bold text-on-surface">Accomplissements &amp; Jalons</h2>
+                <h2 className="text-base font-bold text-on-surface">{copy.accomplishments}</h2>
                 <span className="text-xs text-on-surface-variant">
                   {unlockedAchievements}/{achievements.length} badges débloqués
                 </span>
