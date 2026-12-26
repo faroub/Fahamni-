@@ -1,7 +1,6 @@
 import { createD1Db, authenticateRequest, authenticateRequestWithDb, jsonResponse, errorResponse, parseJsonBody } from '../_shared.ts';
 import { learningActivityEvents } from '../../../src/db/schema.d1.ts';
 import { insertIdempotentActivity, normalizeIdempotencyKey, payloadHash } from './study-goal/idempotency.ts';
-import { eq } from 'drizzle-orm';
 
 export const onRequestPost = async (context: any) => {
   try {

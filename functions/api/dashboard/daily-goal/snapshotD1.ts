@@ -18,7 +18,7 @@ export async function getDailyStudyGoalSnapshotD1(
   db: any,
   uid: string,
   now: Date = new Date()
-): Promise<DailyStudyGoalSnapshot> {
+): Promise<DailyStudyGoalSnapshot & { streakDays: number }> {
   const today = now.toISOString().slice(0, 10);
 
   const [profile] = await db
@@ -148,6 +148,7 @@ export async function getDailyStudyGoalSnapshotD1(
     completedTaskMinutes: taskMinutes,
     breakdown,
     recentSessionsToday,
+    streakDays,
     updatedAt: now.toISOString(),
   };
 }

@@ -88,7 +88,7 @@ export const WeeklyLeaderboardCard: React.FC<WeeklyLeaderboardCardProps> = ({
       const payload = await fetchWeeklyLeaderboard({ scope, sortBy });
       setData(payload);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load weekly rankings.');
+      setError(err instanceof Error ? err.message : translate(uiLang, 'components.weeklyleaderboard.loadError'));
     } finally {
       setLoading(false);
     }
@@ -172,7 +172,7 @@ export const WeeklyLeaderboardCard: React.FC<WeeklyLeaderboardCardProps> = ({
           </span>
           <span className="text-[10px] text-on-surface-variant font-code-formula tabular-nums">
             {entry.weeklyQuizzesCount}{' '}
-            {entry.weeklyQuizzesCount === 1 ? 'quiz' : 'quizzes'}
+            {entry.weeklyQuizzesCount === 1 ? translate(uiLang, 'components.weeklyleaderboard.quizOne') : translate(uiLang, 'components.weeklyleaderboard.quizMany')}
           </span>
         </div>
 

@@ -208,21 +208,63 @@ class CapturingStatement {
     if (this.sql.includes('favorites')) return 'favorites';
     return '';
   }
+  taskRowsForQuery(): unknown[][] {
+    if (/^\s*update/i.test(this.sql)) {
+      const id = this.params[5];
+      const profileUid = this.params[6];
+      return this.taskRows.filter((row) => String(row[0]) === String(id) && row[1] === profileUid);
+    }
+    if (/^\s*insert/i.test(this.sql)) return this.taskRows;
+    if (/"daily_study_tasks"\."id"\s*=\s*\?/i.test(this.sql)) {
+      const id = this.params[0];
+      const profileUid = this.params[1];
+      return this.taskRows.filter((row) => String(row[0]) === String(id) && row[1] === profileUid);
+    }
+    if (this.sql.includes('"task_date"') && this.sql.includes('"profile_uid"')) {
+      const profileUid = this.params[0];
+      const taskDate = this.params[1];
+      return this.taskRows.filter((row) => row[1] === profileUid && row[2] === taskDate);
+    }
+    return this.taskRows;
+  }
   async all() {
+    this.applyDailyTaskUpdate();
     if (this.sql.includes('exercises')) return { results: this.exerciseRows };
-    if (this.sql.includes('daily_study_tasks')) return { results: this.taskRows };
+    if (this.sql.includes('daily_study_tasks')) return { results: this.taskRowsForQuery() };
     return { results: this.positional(this.table()) };
   }
   async raw() {
+    this.applyDailyTaskUpdate();
     if (this.sql.includes('exercises')) return this.exerciseRows;
-    if (this.sql.includes('daily_study_tasks')) return this.taskRows;
+    if (this.sql.includes('daily_study_tasks')) return this.taskRowsForQuery();
     return this.positional(this.table());
   }
   async first() {
     const rows = await this.raw();
     return rows[0] ?? null;
   }
+  applyDailyTaskUpdate() {
+    // Simulate the returning row for daily_study_tasks updates: the test fake
+    // does not execute SQL, so apply the handler's credited fields to the
+    // in-memory row. The SET order follows the handler (creditedMinutes,
+    // creditedExerciseDelta, isCompleted, completedAt, updatedAt), and the row
+    // columns are id, profileUid, taskDate, title, category, estimatedMinutes,
+    // creditedMinutes, creditedExerciseDelta, isCompleted, completedAt, ...
+    if (!/update\s+"?daily_study_tasks"?/i.test(this.sql) || this.params.length < 7) return;
+    const [creditedMinutes, creditedExerciseDelta, isCompleted, completedAt, , id, profileUid] = this.params;
+    const index = this.taskRows.findIndex(
+      (row) => String(row[0]) === String(id) && row[1] === profileUid
+    );
+    if (index < 0) return;
+    const row = [...this.taskRows[index]];
+    row[6] = creditedMinutes;
+    row[7] = creditedExerciseDelta;
+    row[8] = isCompleted ? 1 : 0;
+    row[9] = isCompleted ? completedAt : null;
+    this.taskRows[index] = row;
+  }
   async run() {
+    this.applyDailyTaskUpdate();
     return { success: true, meta: { changes: 1 } };
   }
 }
@@ -514,6 +556,36 @@ async function main() {
     assert(updateQ !== undefined, 'tasks PATCH: revert issues an UPDATE');
     assert(updateQ !== undefined && updateQ.sql.includes('credited_minutes'), 'tasks PATCH: revert updates credited_minutes');
     assert(updateQ !== undefined && updateQ.params.includes(0), 'tasks PATCH: revert zeroes creditedMinutes');
+
+    const idemBody = await idemRes.json();
+    assert(
+      idemBody.dailyGoalProgress && typeof idemBody.streakDays === 'number' && typeof idemBody.newlyReachedGoal === 'boolean',
+      'tasks PATCH: completion response includes daily goal progress/streak contract'
+    );
+    const revertBody = await revertRes.json();
+    assert(
+      revertBody.dailyGoalProgress && typeof revertBody.streakDays === 'number',
+      'tasks PATCH: revert response includes daily goal progress/streak contract'
+    );
+    assert(revertBody.creditedMinutes === 0, 'tasks PATCH: revert response credits zero minutes');
+
+    // Completing tasks that together cross the daily goal reports the milestone.
+    db0.taskRows = [
+      ['2', 'student', today, 'Long exercise', 'EXERCISE', 60, 0, 0, 0, null, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'],
+      ['3', 'student', today, 'Second task', 'LESSON', 60, 0, 0, 0, null, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'],
+    ];
+    const firstRes = await taskItemHandler.onRequestPatch(mkTask('PATCH', { isCompleted: true }, { taskId: '2' }));
+    assert(firstRes.status === 200, `tasks PATCH: first goal-task completion returns 200 (got ${firstRes.status})`);
+    const firstBody = await firstRes.json();
+    assert(firstBody.newlyReachedGoal === false, 'tasks PATCH: first completion alone does not report a new goal');
+
+    const goalRes = await taskItemHandler.onRequestPatch(mkTask('PATCH', { isCompleted: true }, { taskId: '3' }));
+    assert(goalRes.status === 200, `tasks PATCH: goal-crossing completion returns 200 (got ${goalRes.status})`);
+    const goalBody = await goalRes.json();
+    assert(goalBody.newlyReachedGoal === true, 'tasks PATCH: goal-crossing completion reports newlyReachedGoal');
+    assert(goalBody.dailyGoalProgress?.goalReached === true, 'tasks PATCH: goal-crossing completion reports goalReached');
+    assert((goalBody.dailyGoalProgress?.loggedMinutesToday ?? 0) >= 90, 'tasks PATCH: goal-crossing completion reflects the credited minutes');
+    assert(typeof goalBody.streakDays === 'number', 'tasks PATCH: goal-crossing completion includes streakDays');
 
     // Missing/owned-scoped task returns 404 (no existence leak).
     db0.taskRows = [];

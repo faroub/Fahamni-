@@ -124,6 +124,28 @@ function main() {
   const schemaPath = path.join(ROOT, 'src', 'db', 'schema.d1.ts');
   assert(fs.existsSync(schemaPath), 'D1 schema exists');
 
+  // 19. Cloudflare functions must not implicitly use the Express/Postgres base.
+  const functionsDir = path.join(ROOT, 'functions', 'api');
+  const walk = (dir: string): string[] =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+      entry.isDirectory() ? walk(path.join(dir, entry.name)) : [path.join(dir, entry.name)]
+    );
+  const functionFiles = fs.existsSync(functionsDir)
+    ? walk(functionsDir).filter((file) => /\.(ts|tsx)$/.test(file))
+    : [];
+  assert(functionFiles.length > 0, 'Cloudflare function modules discovered');
+  const violations: string[] = [];
+  for (const file of functionFiles) {
+    const source = fs.readFileSync(file, 'utf8');
+    if (/(?:from\s+|require\(\s*)['"](?:express|\.\.?\/*server\.ts)['"]/.test(source)) {
+      violations.push(path.relative(ROOT, file));
+    }
+  }
+  assert(violations.length === 0, `Cloudflare functions do not import Express/server.ts (${violations.length} violations)`);
+  const wranglerContents = fs.readFileSync(wranglerPath, 'utf8');
+  assert(!wranglerContents.includes('server.ts'), 'wrangler.toml does not target the Express server');
+  assert(!/:4000|:3000/.test(wranglerContents), 'wrangler.toml does not proxy to the Express port');
+
   console.log(`\nDeployment Config Tests: ${passed} passed, ${failed} failed out of ${passed + failed}`);
   if (failed > 0) process.exit(1);
 }

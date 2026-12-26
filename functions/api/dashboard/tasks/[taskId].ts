@@ -1,6 +1,7 @@
 import { createD1Db, authenticateRequestWithDb, jsonResponse, errorResponse, parseJsonBody } from '../../_shared.ts';
 import { dailyStudyTasks } from '../../../../src/db/schema.d1.ts';
 import { and, eq } from 'drizzle-orm';
+import { getDailyStudyGoalSnapshotD1 } from '../daily-goal/snapshotD1.ts';
 
 function bad(message: string, code: string) {
   const err = new Error(message) as Error & { code?: string; status?: number };
@@ -33,12 +34,26 @@ export const onRequestPatch = async (context: any) => {
       return errorResponse('Daily study task not found.', 404, 'TASK_NOT_FOUND');
     }
 
+    const now = new Date();
+
     // Idempotent: a repeated completion/revert writes nothing and double-counts nothing.
     if (existing.isCompleted === body.isCompleted) {
-      return jsonResponse(existing);
+      const dailyGoalProgress = await getDailyStudyGoalSnapshotD1(db, token.uid, now);
+      return jsonResponse({
+        ...existing,
+        dailyGoalProgress,
+        newlyReachedGoal: false,
+        streakDays: dailyGoalProgress.streakDays,
+      });
     }
 
-    const updatedAt = new Date().toISOString();
+    // Capture the pre-change goal state so the response can report whether this
+    // mutation (not another activity) is what reached the daily goal.
+    const previous = body.isCompleted
+      ? await getDailyStudyGoalSnapshotD1(db, token.uid, now)
+      : null;
+
+    const updatedAt = now.toISOString();
     const creditsMinutes = body.isCompleted ? Math.min(60, existing.estimatedMinutes) : 0;
     const creditsExercise = body.isCompleted && existing.category === 'EXERCISE' ? 1 : 0;
 
@@ -54,7 +69,22 @@ export const onRequestPatch = async (context: any) => {
       .where(and(eq(dailyStudyTasks.id, taskId), eq(dailyStudyTasks.profileUid, token.uid)))
       .returning();
 
-    return jsonResponse(updated ?? existing);
+    const dailyGoalProgress = await getDailyStudyGoalSnapshotD1(db, token.uid, now);
+    const newlyReachedGoal = Boolean(
+      body.isCompleted && previous && dailyGoalProgress.goalReached && !previous.goalReached
+    );
+
+    return jsonResponse({
+      ...(updated ?? existing),
+      isCompleted: body.isCompleted,
+      completedAt: body.isCompleted ? updatedAt : null,
+      creditedMinutes: creditsMinutes,
+      creditedExerciseDelta: creditsExercise,
+      updatedAt,
+      dailyGoalProgress,
+      newlyReachedGoal,
+      streakDays: dailyGoalProgress.streakDays,
+    });
   } catch (err: any) {
     if (err.status) return errorResponse(err.message, err.status, err.code || 'ERROR');
     return errorResponse('Internal server error.', 500, 'INTERNAL_ERROR');
