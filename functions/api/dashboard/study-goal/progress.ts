@@ -1,6 +1,7 @@
 import { createD1Db, authenticateRequest, authenticateRequestWithDb, jsonResponse, errorResponse } from '../../_shared.ts';
 import { learningActivityEvents } from '../../../../src/db/schema.d1.ts';
 import { insertIdempotentActivity, normalizeIdempotencyKey, payloadHash } from './idempotency.ts';
+import { getDailyStudyGoalSnapshotD1 } from '../daily-goal/snapshotD1.ts';
 
 export const onRequestPost = async (context: any) => {
   try {
@@ -47,6 +48,8 @@ export const onRequestPost = async (context: any) => {
       subjectName: (body as any).subjectName ?? null,
     });
 
+    const preSnapshot = await getDailyStudyGoalSnapshotD1(db, token.uid, new Date());
+
     const result = await insertIdempotentActivity(
       db,
       learningActivityEvents,
@@ -75,7 +78,16 @@ export const onRequestPost = async (context: any) => {
       }
     );
 
-    return jsonResponse({ ok: true, idempotentReplay: !result.created }, result.created ? 201 : 200);
+    const postSnapshot = await getDailyStudyGoalSnapshotD1(db, token.uid, new Date());
+
+    return jsonResponse(
+      {
+        dailyGoalProgress: postSnapshot,
+        newlyReachedGoal: postSnapshot.goalReached && !preSnapshot.goalReached,
+        idempotentReplay: !result.created,
+      },
+      result.created ? 201 : 200
+    );
   } catch (err: any) {
     if (err.status) {
       return errorResponse(err.message, err.status, err.code || 'ERROR');
