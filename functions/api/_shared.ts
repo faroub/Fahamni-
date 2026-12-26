@@ -49,14 +49,18 @@ const PUBLIC_KEYS_CACHE_TTL_MS = 60 * 60 * 1000;
  * cache (if any) so already-verified tokens continue to work briefly during
  * transient outages rather than failing closed on every request.
  */
-async function fetchGooglePublicKeys(): Promise<{ [kid: string]: string }> {
+const GOOGLE_KEYS_FETCH_TIMEOUT_MS = 5000;
+
+async function fetchGooglePublicKeys(force = false): Promise<{ [kid: string]: string }> {
   const now = Date.now();
-  if (publicKeysCache && now - publicKeysFetchedAt < PUBLIC_KEYS_CACHE_TTL_MS) {
+  if (!force && publicKeysCache && now - publicKeysFetchedAt < PUBLIC_KEYS_CACHE_TTL_MS) {
     return publicKeysCache;
   }
 
   try {
-    const response = await fetch(GOOGLE_X509_URL as string);
+    const response = await fetch(GOOGLE_X509_URL as string, {
+      signal: AbortSignal.timeout(GOOGLE_KEYS_FETCH_TIMEOUT_MS),
+    });
     if (!response.ok) {
       throw new Error(`Failed to fetch Google public keys: HTTP ${response.status}`);
     }
@@ -287,8 +291,13 @@ export async function verifyFirebaseIdToken(token: string): Promise<FirebaseDeco
   }
 
   // --- Verify RS256 signature FIRST (before trusting any claims) ---
-  const keys = await fetchGooglePublicKeys();
-  const certPem = keys[kid];
+  let keys = await fetchGooglePublicKeys();
+  let certPem = keys[kid];
+  if (!certPem) {
+    // Key rotation: force one refresh before rejecting an unknown kid.
+    keys = await fetchGooglePublicKeys(true);
+    certPem = keys[kid];
+  }
   if (!certPem) {
     const err = new Error('Invalid ID token') as Error & { code?: string };
     err.code = 'auth/invalid-id-token';
