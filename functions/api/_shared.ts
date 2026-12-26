@@ -501,25 +501,56 @@ export async function authenticateRequestWithDb(
     }
 
     const displayName = token.name?.trim() || email.split('@')[0] || 'Student';
-    await db.insert(schema.profiles).values({
-      uid: token.uid,
-      email,
-      fullName: displayName,
-      arabicName: '',
-      avatarUrl: token.picture ?? null,
-      role: 'STUDENT',
-      preferredLang: 'ar',
-      isActive: true,
-    });
-    await db.insert(schema.studentProfiles).values({
-      profileUid: token.uid,
-    });
+    try {
+      await db.transaction(async (tx) => {
+        // Insert profile without overwriting an existing account.
+        await tx.insert(schema.profiles).values({
+          uid: token.uid,
+          email,
+          fullName: displayName,
+          arabicName: '',
+          avatarUrl: token.picture ?? null,
+          role: 'STUDENT',
+          preferredLang: 'ar',
+          isActive: true,
+        }).onConflictDoNothing({ target: schema.profiles.uid });
+
+        // Insert student profile in the same transaction; idempotent on retry.
+        await tx.insert(schema.studentProfiles).values({
+          profileUid: token.uid,
+        }).onConflictDoNothing({ target: schema.studentProfiles.profileUid });
+      });
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      if (msg.includes('UNIQUE') || msg.includes('constraint')) {
+        const [emailOwnerNow] = await db
+          .select({ uid: schema.profiles.uid })
+          .from(schema.profiles)
+          .where(eq(schema.profiles.email, email))
+          .limit(1);
+        if (emailOwnerNow && emailOwnerNow.uid !== token.uid) {
+          const err2 = new Error('Authentication failed') as Error & { code?: string; status?: number };
+          err2.code = 'IDENTITY_EMAIL_CONFLICT';
+          err2.status = 409;
+          throw err2;
+        }
+      } else {
+        throw err;
+      }
+    }
 
     [profile] = await db
       .select()
       .from(schema.profiles)
       .where(eq(schema.profiles.uid, token.uid))
       .limit(1);
+
+    if (!profile) {
+      const err = new Error('Authentication failed') as Error & { code?: string; status?: number };
+      err.code = 'ACCOUNT_PROVISION_FAILED';
+      err.status = 500;
+      throw err;
+    }
   }
 
   const [studentProfile] = await db
@@ -531,7 +562,7 @@ export async function authenticateRequestWithDb(
   if (!studentProfile) {
     await db.insert(schema.studentProfiles).values({
       profileUid: token.uid,
-    });
+    }).onConflictDoNothing({ target: schema.studentProfiles.profileUid });
   }
 
   if (!profile.isActive) {
