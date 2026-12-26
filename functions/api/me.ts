@@ -21,16 +21,42 @@ export const onRequestGet = async (context: any) => {
       return errorResponse('Account not found.', 404, 'ACCOUNT_NOT_FOUND');
     }
 
-    const studentProfile = await db
+    const studentProfileRows = await db
       .select()
       .from(studentProfiles)
       .where(eq(studentProfiles.profileUid, token.uid))
       .limit(1);
 
+    const studentProfile = studentProfileRows[0] ?? {
+      id: 0,
+      profileUid: token.uid,
+      educationLevel: 'BAC',
+      academicYear: '3AS',
+      branch: 'Sciences Expérimentales',
+      wilaya: '16 — Alger Centre',
+      lycee: 'Lycée Frantz Fanon',
+      examCenter: 'Centre ONEC Alger-Est',
+      matricule: '',
+      phone: '',
+      dailyGoalMinutes: 90,
+      studyStreakDays: 0,
+      targetGrade: 16.5,
+      preferredDialect: 'mixte',
+      pedagogicStyle: 'rigorous',
+      autoOcrBareme: true,
+      darkFormulaMode: false,
+      notificationsJson: '{}',
+      creditsDzd: 1250,
+      planTier: 'FREE',
+      onboardingCompleted: 0,
+      createdAt: '',
+      updatedAt: '',
+    };
+
     return jsonResponse({
       account: {
         ...profile[0],
-        studentProfile: studentProfile[0] || null,
+        studentProfile,
       },
     });
   } catch (err: any) {

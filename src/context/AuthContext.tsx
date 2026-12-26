@@ -93,10 +93,33 @@ export function accountToStudentProfile(
   aiUsage: LiveAiUsage | null = null,
   uiLang: UiLang = 'fr'
 ): StudentProfile {
+  // Defensive: /api/me must always carry a student profile, but a stale or
+  // partial response must not crash the app (e.g. on language change).
+  const sp = account.studentProfile ?? {
+    phone: '',
+    wilaya: '',
+    lycee: '',
+    examCenter: '',
+    matricule: '',
+    branch: '',
+    creditsDzd: 0,
+    targetGrade: 0,
+    preferredDialect: 'mixte',
+    pedagogicStyle: 'rigorous',
+    autoOcrBareme: true,
+    darkFormulaMode: false,
+    notifications: {},
+    educationLevel: 'BAC',
+    academicYear: '3AS',
+    dailyGoalMinutes: 90,
+    studyStreakDays: 0,
+    planTier: 'FREE',
+    onboardingCompleted: false,
+  } as unknown as StudentProfile;
   const parts = account.fullName.trim().split(/\s+/);
   const shortName =
     parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : parts[0] || 'Étudiant';
-  const planMeta = localizePlanMeta(account.studentProfile.planTier, uiLang);
+  const planMeta = localizePlanMeta(sp.planTier, uiLang);
   const aiQuotaPercent = aiUsage
     ? computeAiQuotaPercent(aiUsage.usedToday, aiUsage.dailyLimit, aiUsage.isUnlimited)
     : 0;
@@ -106,32 +129,32 @@ export function accountToStudentProfile(
     arabicName: account.arabicName,
     shortName,
     email: account.email,
-    phone: account.studentProfile.phone,
-    wilaya: account.studentProfile.wilaya,
-    lycee: account.studentProfile.lycee,
-    examCenter: account.studentProfile.examCenter,
-    matricule: account.studentProfile.matricule,
-    branch: account.studentProfile.branch,
-    creditsDzd: account.studentProfile.creditsDzd,
+    phone: sp.phone,
+    wilaya: sp.wilaya,
+    lycee: sp.lycee,
+    examCenter: sp.examCenter,
+    matricule: sp.matricule,
+    branch: sp.branch,
+    creditsDzd: sp.creditsDzd,
     planName: planMeta.planName,
     planPrice: planMeta.planPrice,
     aiQuotaPercent,
     aiUsedToday: aiUsage?.usedToday,
     aiDailyLimit: aiUsage?.dailyLimit,
     aiIsUnlimited: aiUsage?.isUnlimited,
-    targetGrade: account.studentProfile.targetGrade,
-    preferredDialect: account.studentProfile.preferredDialect,
-    pedagogicStyle: account.studentProfile.pedagogicStyle,
-    autoOcrBareme: account.studentProfile.autoOcrBareme,
-    darkFormulaMode: account.studentProfile.darkFormulaMode,
-    notifications: account.studentProfile.notifications,
+    targetGrade: sp.targetGrade,
+    preferredDialect: sp.preferredDialect,
+    pedagogicStyle: sp.pedagogicStyle,
+    autoOcrBareme: sp.autoOcrBareme,
+    darkFormulaMode: sp.darkFormulaMode,
+    notifications: sp.notifications,
     role: account.role,
-    educationLevel: account.studentProfile.educationLevel,
-    academicYear: account.studentProfile.academicYear,
-    dailyGoalMinutes: account.studentProfile.dailyGoalMinutes,
-    studyStreakDays: account.studentProfile.studyStreakDays,
-    planTier: account.studentProfile.planTier,
-    onboardingCompleted: account.studentProfile.onboardingCompleted,
+    educationLevel: sp.educationLevel,
+    academicYear: sp.academicYear,
+    dailyGoalMinutes: sp.dailyGoalMinutes,
+    studyStreakDays: sp.studyStreakDays,
+    planTier: sp.planTier,
+    onboardingCompleted: sp.onboardingCompleted,
     avatarUrl: account.avatarUrl ?? undefined,
   };
 }
