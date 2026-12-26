@@ -5,6 +5,68 @@ import { verifyAndParsePaymentWebhook } from '../../../src/services/paymentGatew
 
 const CURRENCY = 'DZD';
 
+type ClaimResult = { acquired: true; isNew: boolean } | { acquired: false; status: string; referenceCode: string | null };
+
+const EVENT_CLAIM_TIMEOUT_MS = 120_000;
+
+async function claimEvent(env: any, event: any): Promise<ClaimResult> {
+  const now = new Date().toISOString();
+  const insert = env.DB.prepare(
+    `INSERT INTO payment_webhook_events
+       (provider, event_id, event_type, reference_code, signature_hash, payload_sha256, processing_status, received_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'PROCESSING', ?)`
+  ).bind(
+    event.provider,
+    event.eventId,
+    event.eventType,
+    event.referenceCode ?? null,
+    event.signatureHash,
+    event.payloadSha256,
+    now
+  );
+
+  try {
+    const res = await insert.run();
+    return { acquired: true, isNew: true };
+  } catch (err: any) {
+    const msg = String(err?.message || '');
+    if (!msg.includes('UNIQUE') && !msg.includes('constraint')) {
+      throw err;
+    }
+    const existing = await env.DB
+      .prepare('SELECT processing_status, reference_code, received_at FROM payment_webhook_events WHERE provider = ? AND event_id = ?')
+      .bind(event.provider, event.eventId)
+      .first() as { processing_status: string; reference_code: string | null; received_at: string } | undefined;
+
+    if (!existing) {
+      // Insert lost a race to a concurrent delete/recreate; retry claim once.
+      const retry = await insert.run();
+      if (retry) return { acquired: true, isNew: false };
+      throw err;
+    }
+
+    if (existing.processing_status === 'PROCESSED' || existing.processing_status === 'IGNORED_DUPLICATE') {
+      return { acquired: false, status: existing.processing_status, referenceCode: existing.reference_code };
+    }
+    if (existing.processing_status === 'REJECTED') {
+      return { acquired: false, status: existing.processing_status, referenceCode: existing.reference_code };
+    }
+    if (existing.processing_status === 'PROCESSING' || existing.processing_status === 'RECEIVED') {
+      const ageMs = Date.now() - new Date(existing.received_at).getTime();
+      if (Number.isFinite(ageMs) && ageMs < EVENT_CLAIM_TIMEOUT_MS) {
+        return { acquired: false, status: existing.processing_status, referenceCode: existing.reference_code };
+      }
+      // Recover stale in-flight/processing event.
+      await env.DB
+        .prepare("UPDATE payment_webhook_events SET processing_status = 'PROCESSING', received_at = ? WHERE provider = ? AND event_id = ?")
+        .bind(now, event.provider, event.eventId)
+        .run();
+      return { acquired: true, isNew: false };
+    }
+    return { acquired: false, status: existing.processing_status, referenceCode: existing.reference_code };
+  }
+}
+
 export const onRequestPost = async (context: any) => {
   try {
     // Read raw body for signature verification
@@ -63,16 +125,22 @@ export const onRequestPost = async (context: any) => {
       }
     }
 
-    // Record the webhook event as RECEIVED
-    await db.insert(paymentWebhookEvents).values({
-      provider: event.provider,
-      eventId: event.eventId,
-      eventType: event.eventType,
-      referenceCode: event.referenceCode,
-      signatureHash: event.signatureHash,
-      payloadSha256: event.payloadSha256,
-      processingStatus: 'RECEIVED',
-    });
+    // Atomic claim: insert with PROCESSING; concurrent duplicates cannot both acquire.
+    const claim = await claimEvent(context.env, event);
+    if (!claim.acquired) {
+      const claimStatus = (claim as { acquired: false; status: string; referenceCode: string | null }).status;
+      const claimRef = (claim as { acquired: false; status: string; referenceCode: string | null }).referenceCode;
+      if (claimStatus === 'PROCESSED') {
+        return jsonResponse({ ok: true, idempotentReplay: true, referenceCode: event.referenceCode, status: 'COMPLETED' });
+      }
+      if (claimStatus === 'IGNORED_DUPLICATE') {
+        return jsonResponse({ ok: true, idempotentReplay: true, referenceCode: event.referenceCode, status: 'COMPLETED' });
+      }
+      if (claimStatus === 'REJECTED') {
+        return errorResponse('Webhook event previously rejected.', 400, 'WEBHOOK_EVENT_REJECTED');
+      }
+      return jsonResponse({ ok: true, processing: true, status: claimStatus, referenceCode: event.referenceCode }, 202);
+    }
 
     // Match payment to existing server-created pending transaction
     const [existingPayment] = await db
