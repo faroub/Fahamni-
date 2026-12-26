@@ -263,7 +263,7 @@ test.describe('FAHAMNI critical browser workflows', () => {
     await expect(bemExam).toBeVisible();
 
     // Filtering by program narrows the list to BAC only.
-    await page.getByRole('button', { name: 'BAC (البكالوريا)' }).click();
+    await page.getByRole('button', { name: 'BAC', exact: true }).click();
     await expect(mathExam).toBeVisible();
     await expect(bemExam).toBeHidden();
 
@@ -333,7 +333,7 @@ test.describe('FAHAMNI critical browser workflows', () => {
     await expect(page).toHaveURL(/\/exams\/qa-bac-math-suites-2024$/);
 
     const downloadPromise = page.waitForEvent('download', { timeout: 30_000 });
-    await page.getByRole('button', { name: 'Télécharger Sujet PDF' }).click();
+    await page.getByRole('button', { name: /Download Exam PDF|Télécharger Sujet PDF/ }).click();
     const download = await downloadPromise;
 
     expect(download.suggestedFilename()).toContain('.pdf');
@@ -350,11 +350,11 @@ test.describe('FAHAMNI critical browser workflows', () => {
     await signInAndOnboard(page, isMobile);
 
     // The sidebar entry carries a "24/7 AI" badge, so its accessible name is
-    // "AI Tutor 24/7 AI".
-    await navigateViaSidebar(page, isMobile, /^AI Tutor/);
+    // "Ask AI Tutor 24/7 AI".
+    await navigateViaSidebar(page, isMobile, /Ask AI Tutor/);
     await expect(page).toHaveURL(/\/tutor$/);
 
-    const prompt = page.getByPlaceholder(/Posez votre question/);
+    const prompt = page.getByPlaceholder(/Ask in English|Posez votre question/);
     await expect(prompt).toBeVisible();
     await prompt.fill('Montrons que la suite (u_n) definie par u_{n+1} = sqrt(u_n + 3) converge.');
     await prompt.press('Enter');
@@ -365,7 +365,7 @@ test.describe('FAHAMNI critical browser workflows', () => {
     ).toBeVisible({ timeout: 30_000 });
 
     const downloadPromise = page.waitForEvent('download', { timeout: 30_000 });
-    await page.getByRole('button', { name: 'Exporter PDF' }).click();
+    await page.getByRole('button', { name: /Export PDF|Exporter PDF/ }).click();
     const download = await downloadPromise;
 
     expect(download.suggestedFilename()).toContain('.pdf');
@@ -383,26 +383,26 @@ test.describe('FAHAMNI critical browser workflows', () => {
     await navigateViaSidebar(page, isMobile, 'Practice Center');
     await expect(page).toHaveURL(/\/practice$/);
 
-    await page.getByRole('button', { name: 'Simulateur Wilaya ONEC' }).click();
+    await page.getByRole('button', { name: /BAC Timed Simulation/ }).click();
 
     const simulator = page.getByRole('dialog');
     await expect(simulator).toBeVisible();
-    await simulator.getByRole('button', { name: /Lancer l'Épreuve/ }).click();
+    await simulator.getByRole('button', { name: /Start Exam Under Real Conditions|Lancer l.Épreuve/ }).click();
 
     await expect(page).toHaveURL(/\/practice\/active-exam$/);
-    await expect(page.getByRole('button', { name: 'Quitter' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Exit|Quitter/ })).toBeVisible();
 
-    const answerBox = page.getByPlaceholder(/Rédigez votre démonstration/);
+    const answerBox = page.getByPlaceholder(/Write your proof|Rédigez votre démonstration/);
     await expect(answerBox).toBeVisible();
     await answerBox.fill('Soit u_{n+1} = sqrt(u_n + 3). La suite est croissante et majorée par 3.');
 
     // Reloading mid-exam must restore the running session.
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(page).toHaveURL(/\/practice\/active-exam$/);
-    await expect(page.getByRole('button', { name: 'Quitter' })).toBeVisible();
-    await expect(page.getByText(/Temps Restant ONEC/)).toBeVisible();
+    await expect(page.getByRole('button', { name: /Exit|Quitter/ })).toBeVisible();
+    await expect(page.getByText(/Time remaining.*ONEC|Temps Restant ONEC/)).toBeVisible();
 
-    await page.getByRole('button', { name: 'Quitter' }).click();
+    await page.getByRole('button', { name: /Exit|Quitter/ }).click();
     await expect(page).toHaveURL(/\/practice$/);
   });
 
@@ -415,7 +415,7 @@ test.describe('FAHAMNI critical browser workflows', () => {
     await signInAndOnboard(page, isMobile);
 
     await openMobileNavigation(page, isMobile);
-    await appSidebar(page).getByRole('button', { name: 'Upgrade Plan' }).click();
+    await appSidebar(page).getByRole('button', { name: 'Upgrade Subscription' }).click();
 
     const modal = page.getByRole('dialog');
     await expect(modal).toBeVisible();
@@ -437,11 +437,11 @@ test.describe('FAHAMNI critical browser workflows', () => {
     await navigateViaSidebar(page, isMobile, 'Profile Settings');
     await expect(page).toHaveURL(/\/profile$/);
 
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
+    await page.getByRole('button', { name: /Save|Enregistrer/ }).click();
     await expect(
-      page.getByRole('status').filter({ hasText: 'Profile saved successfully' })
+      page.getByRole('status').filter({ hasText: /Profile saved successfully/ })
     ).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText(/Modifications enregistrées dans votre profil FAHAMNI/)).toBeVisible();
+    await expect(page.getByText(/Changes saved to your FAHAMNI profile|Modifications enregistrées dans votre profil FAHAMNI/)).toBeVisible();
   });
 
   test('rejects the admin route for a student account', async ({ page, request, isMobile }) => {
