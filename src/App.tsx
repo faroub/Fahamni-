@@ -350,7 +350,7 @@ function FahamniWorkspace() {
     );
   }
 
-  if (!account.studentProfile.onboardingCompleted) {
+  if (!account.studentProfile?.onboardingCompleted) {
     return (
       <>
         <SkipToContent uiLang={uiLang} />
