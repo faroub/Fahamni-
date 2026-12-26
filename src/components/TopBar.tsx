@@ -401,7 +401,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 className="absolute start-0 end-0 top-12 bg-surface-container-lowest rounded-xl shadow-xl border border-outline-variant/40 p-2 z-50"
               >
                 {searchResults.length > 0 ? (
-                  <div className="flex flex-col gap-1" role="listbox" aria-label="Résultats de recherche">
+                  <div className="flex flex-col gap-1" role="listbox" aria-label={translate(uiLang, 'components.topbar.text.searchResults')}>
                     {searchResults.map((r) => (
                       <button
                         key={r.id}

@@ -402,7 +402,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
       {/* Mode Tabs */}
       <div
         role="group"
-        aria-label="Modes d'entraînement"
+        aria-label={t(uiLang, 'practice.modesAria')}
         className="flex items-center gap-2 overflow-x-auto bg-surface-container-low p-1.5 rounded-xl shadow-sm no-scrollbar"
       >
         <button
@@ -425,7 +425,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
           className="flex items-center gap-2 px-5 py-2.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container text-xs font-semibold whitespace-nowrap transition-all cursor-pointer"
         >
           <Timer className="w-4 h-4 text-tertiary" aria-hidden="true" />
-          <span>BAC Timed Simulation (محاكاة البكالوريا)</span>
+          <span>{t(uiLang, 'practice.simulationTitle')}</span>
         </button>
 
         <button
@@ -439,7 +439,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
           }`}
         >
           <Target className="w-4 h-4" aria-hidden="true" />
-          <span>Historique &amp; Points Faibles</span>
+          <span>{t(uiLang, 'practice.historyWeakPoints')}</span>
           {detectedWeakTopics.length > 0 && (
             <span className="px-1.5 py-0.5 rounded text-[10px] bg-error-container text-on-error-container font-bold">
               {detectedWeakTopics.length}
@@ -654,15 +654,15 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
               <div className="bg-surface-container-lowest rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
                 <div
                   role="group"
-                  aria-label="Filtrer les exercices par format"
+                  aria-label={t(uiLang, 'practice.filterAria')}
                   className="flex items-center gap-1.5 flex-wrap"
                 >
                   {(
                     [
-                      { id: 'ALL', label: 'Tous les Formats' },
-                      { id: 'MCQ', label: 'QCM (Choix Multiples)' },
-                      { id: 'TRUE_FALSE', label: 'Vrai / Faux' },
-                      { id: 'PROBLEM_SOLVING', label: 'Rédaction & Barème IA' },
+                      { id: 'ALL', label: t(uiLang, 'practice.allFormats') },
+                      { id: 'MCQ', label: t(uiLang, 'practice.mcqLabel') },
+                      { id: 'TRUE_FALSE', label: t(uiLang, 'practice.trueFalseLabel') },
+                      { id: 'PROBLEM_SOLVING', label: t(uiLang, 'practice.problemSolvingLabel') },
                     ] as const
                   ).map((f) => (
                     <button
@@ -983,7 +983,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                           }}
                           className="flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-surface-container-high text-on-surface text-xs sm:text-sm font-bold hover:bg-surface-container-highest transition-all cursor-pointer"
                         >
-                          <span>Suivant</span>
+                          <span>{t(uiLang, 'practice.nextExercise')}</span>
                           <ArrowRight className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
                         </button>
                       </div>
@@ -1132,7 +1132,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
 
                       {currentOutcome.trapTip && (
                         <div className="p-3 rounded-xl bg-tertiary-fixed/70 text-on-tertiary-fixed text-xs font-medium">
-                          <strong>Piège d&apos;examen :</strong> {currentOutcome.trapTip}
+                          <strong>{t(uiLang, 'practice.trapTip')}</strong> {currentOutcome.trapTip}
                         </div>
                       )}
                     </div>
@@ -1145,7 +1145,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
 
         {/* RIGHT 4 COLS: Live Session Telemetry Sidebar */}
         <aside
-          aria-label="Télémétrie de session et recommandations"
+          aria-label={t(uiLang, 'practice.sessionTelemetryAria')}
           className="lg:col-span-4 flex flex-col gap-6"
         >
           <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col gap-4">
@@ -1192,7 +1192,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
           <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col gap-3">
             <h3 className="text-sm font-bold text-on-surface">{copy.recommendations}</h3>
             <p className="text-xs text-on-surface-variant leading-relaxed">
-              Alternez entre <strong>QCM rapides</strong>, <strong>Vrai/Faux</strong> pour sécuriser les définitions du cours, et <strong>Rédaction IA</strong> pour maîtriser le barème officiel au 0.25 pt.
+              {t(uiLang, 'practice.instruction')}
             </p>
             <button
               type="button"

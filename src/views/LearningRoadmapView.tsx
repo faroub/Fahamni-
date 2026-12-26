@@ -515,7 +515,7 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
                     step={15}
                     value={goalMinutesDraft}
                     onChange={(e) => setGoalMinutesDraft(Number(e.target.value))}
-                    aria-label="Objectif quotidien d'étude en minutes par jour"
+                    aria-label={translate(uiLang, 'learningRoadmap.dailyGoalAria')}
                     aria-valuetext={`${goalMinutesDraft} minutes par jour`}
                     className="w-full accent-primary cursor-pointer"
                   />
