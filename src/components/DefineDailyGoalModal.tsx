@@ -13,6 +13,8 @@ import {
   X,
 } from 'lucide-react';
 import { saveDailyStudyGoalConfig } from '../services/studyGoalClientService';
+import { t as translate } from '../lib/i18n';
+import type { UiLang } from '../types';
 import { useBodyScrollLock, useModalFocusTrap } from '../lib/a11y';
 import type {
   DailyStudyGoalSnapshot,
@@ -27,6 +29,7 @@ export interface DefineDailyGoalResult {
 
 export interface DefineDailyGoalModalProps {
   open: boolean;
+  uiLang?: UiLang;
   snapshot: DailyStudyGoalSnapshot;
   onClose: () => void;
   onSaved: (result: DefineDailyGoalResult) => void;
@@ -41,19 +44,19 @@ const MAX_EXERCISES = 50;
 const SLIDER_MAX_EXERCISES = 30;
 
 const TIME_PRESETS = [
-  { minutes: 30, label: '30m', note: 'Light daily momentum' },
-  { minutes: 60, label: '60m', note: 'Steady weekday rhythm' },
-  { minutes: 90, label: '90m', note: 'Recommended BAC / BEM pace' },
-  { minutes: 120, label: '120m', note: 'Intensive exam preparation' },
-  { minutes: 180, label: '180m', note: 'Deep revision sprint' },
+  { minutes: 30, label: '30m', noteKey: 'components.dailygoalmodal.presets.time.30m' },
+  { minutes: 60, label: '60m', noteKey: 'components.dailygoalmodal.presets.time.60m' },
+  { minutes: 90, label: '90m', noteKey: 'components.dailygoalmodal.presets.time.90m' },
+  { minutes: 120, label: '120m', noteKey: 'components.dailygoalmodal.presets.time.120m' },
+  { minutes: 180, label: '180m', noteKey: 'components.dailygoalmodal.presets.time.180m' },
 ];
 
 const EXERCISE_PRESETS = [
-  { count: 3, label: '3', note: 'Quick daily warm-up' },
-  { count: 5, label: '5', note: 'Recommended daily drill' },
-  { count: 8, label: '8', note: 'Strong mastery volume' },
-  { count: 10, label: '10', note: 'High-volume practice' },
-  { count: 15, label: '15', note: 'Intensive exam sprint' },
+  { count: 3, label: '3', noteKey: 'components.dailygoalmodal.presets.exercises.3' },
+  { count: 5, label: '5', noteKey: 'components.dailygoalmodal.presets.exercises.5' },
+  { count: 8, label: '8', noteKey: 'components.dailygoalmodal.presets.exercises.8' },
+  { count: 10, label: '10', noteKey: 'components.dailygoalmodal.presets.exercises.10' },
+  { count: 15, label: '15', noteKey: 'components.dailygoalmodal.presets.exercises.15' },
 ];
 
 function formatMinutesReadable(minutes: number): string {
@@ -66,6 +69,7 @@ function formatMinutesReadable(minutes: number): string {
 
 export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
   open,
+  uiLang = 'ar',
   snapshot,
   onClose,
   onSaved,
@@ -101,16 +105,16 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
   const activePaceNote = useMemo(() => {
     if (goalType === 'TIME') {
       const exact = TIME_PRESETS.find((p) => p.minutes === targetMinutes);
-      if (exact) return exact.note;
-      if (targetMinutes < 45) return 'Light daily review';
-      if (targetMinutes <= 105) return 'Balanced revision pace';
-      return 'High-intensity preparation';
+      if (exact) return translate(uiLang, exact.noteKey);
+      if (targetMinutes < 45) return translate(uiLang, 'components.dailygoalmodal.pace.light');
+      if (targetMinutes <= 105) return translate(uiLang, 'components.dailygoalmodal.pace.balanced');
+      return translate(uiLang, 'components.dailygoalmodal.pace.high');
     }
     const exact = EXERCISE_PRESETS.find((p) => p.count === targetExercises);
-    if (exact) return exact.note;
-    if (targetExercises <= 4) return 'Focused problem warm-up';
-    if (targetExercises <= 9) return 'Consistent daily practice';
-    return 'High-volume drill target';
+    if (exact) return translate(uiLang, exact.noteKey);
+    if (targetExercises <= 4) return translate(uiLang, 'components.dailygoalmodal.pace.warmup');
+    if (targetExercises <= 9) return translate(uiLang, 'components.dailygoalmodal.pace.consistent');
+    return translate(uiLang, 'components.dailygoalmodal.pace.highVolume');
   }, [goalType, targetMinutes, targetExercises]);
 
   if (!open) return null;
@@ -160,7 +164,7 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
       setError(
         err instanceof Error
           ? err.message
-          : 'Unable to save your daily goal preference. Please try again.'
+          : translate(uiLang, 'components.dailygoalmodal.saveError')
       );
     } finally {
       setSaving(false);
@@ -200,15 +204,14 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
                   Define Daily Goal
                 </h2>
                 <span className="text-xs font-arabic font-semibold text-primary" dir="rtl">
-                  تحديد الهدف اليومي
+                  {translate(uiLang, 'components.dailygoalmodal.arabicTitle')}
                 </span>
               </div>
               <p
                 id="define-daily-goal-modal-desc"
                 className="text-xs text-on-surface-variant leading-relaxed"
               >
-                Choose your primary daily target by study time or completed exercises. Changes take
-                effect starting the next UTC day so today&apos;s target and past streaks stay intact.
+                {translate(uiLang, 'components.dailygoalmodal.desc')}
               </p>
             </div>
           </div>
@@ -217,7 +220,7 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
             type="button"
             onClick={onClose}
             disabled={saving}
-            aria-label="Close Define Daily Goal dialog"
+            aria-label={translate(uiLang, 'components.dailygoalmodal.closeAria')}
             className="w-10 h-10 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors flex items-center justify-center cursor-pointer disabled:opacity-50 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <X className="w-4 h-4" aria-hidden="true" />
@@ -228,10 +231,10 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
         <form onSubmit={handleSubmit} className="p-6 flex flex-col gap-6 overflow-y-auto">
           {/* Tracking Metric Selector */}
           <div className="flex flex-col gap-2.5">
-            <span className="text-xs font-bold text-on-surface">Tracking Metric</span>
+            <span className="text-xs font-bold text-on-surface">{translate(uiLang, 'components.dailygoalmodal.trackingMetric')}</span>
             <div
               role="radiogroup"
-              aria-label="Daily goal tracking metric"
+              aria-label={translate(uiLang, 'components.dailygoalmodal.metricAria')}
               className="grid grid-cols-1 sm:grid-cols-2 gap-3"
             >
               <button
@@ -248,14 +251,14 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-2 text-sm font-bold text-on-surface whitespace-nowrap">
                     <Clock className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
-                    <span>Study Time</span>
+                    <span>{translate(uiLang, 'components.dailygoalmodal.timeTitle')}</span>
                   </span>
                   {goalType === 'TIME' && (
                     <CheckCircle2 className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
                   )}
                 </div>
                 <span className="text-xs text-on-surface-variant leading-relaxed">
-                  Target daily focused minutes across lessons, drills, and sessions.
+                  {translate(uiLang, 'components.dailygoalmodal.timeDesc')}
                 </span>
               </button>
 
@@ -273,14 +276,14 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-2 text-sm font-bold text-on-surface whitespace-nowrap">
                     <ListChecks className="w-4 h-4 text-secondary shrink-0" aria-hidden="true" />
-                    <span>Exercises</span>
+                    <span>{translate(uiLang, 'components.dailygoalmodal.exercisesTitle')}</span>
                   </span>
                   {goalType === 'EXERCISES' && (
                     <CheckCircle2 className="w-4 h-4 text-secondary shrink-0" aria-hidden="true" />
                   )}
                 </div>
                 <span className="text-xs text-on-surface-variant leading-relaxed">
-                  Target number of practice exercises, quizzes, and mock problems per day.
+                  {translate(uiLang, 'components.dailygoalmodal.exercisesDesc')}
                 </span>
               </button>
             </div>
@@ -307,7 +310,7 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
                     key={preset.minutes}
                     type="button"
                     onClick={() => setTargetMinutes(preset.minutes)}
-                    title={preset.note}
+                    title={translate(uiLang, preset.noteKey)}
                     className={`min-h-[40px] px-3.5 py-2 rounded-lg text-xs font-code-formula tabular-nums font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                       targetMinutes === preset.minutes
                         ? 'bg-primary-container text-on-primary shadow-xs'
@@ -337,7 +340,7 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
                       type="button"
                       onClick={() => stepMinutes(-5)}
                       disabled={targetMinutes <= MIN_MINUTES}
-                      aria-label="Decrease study time by 5 minutes"
+                      aria-label={translate(uiLang, 'components.dailygoalmodal.decreaseMinutes')}
                       className="w-9 h-9 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface flex items-center justify-center cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
                       <Minus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -352,14 +355,14 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
                           Math.max(MIN_MINUTES, Math.min(MAX_MINUTES, Number(e.target.value) || MIN_MINUTES))
                         )
                       }
-                      aria-label="Daily study target in minutes"
+                      aria-label={translate(uiLang, 'components.dailygoalmodal.targetMinutesAria')}
                       className="w-16 h-9 px-2 rounded-lg bg-surface-container-low text-xs font-code-formula tabular-nums font-bold text-on-surface text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     />
                     <button
                       type="button"
                       onClick={() => stepMinutes(5)}
                       disabled={targetMinutes >= MAX_MINUTES}
-                      aria-label="Increase study time by 5 minutes"
+                      aria-label={translate(uiLang, 'components.dailygoalmodal.increaseMinutes')}
                       className="w-9 h-9 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface flex items-center justify-center cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
                       <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -369,9 +372,9 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
                 </div>
 
                 <div className="flex items-center justify-between text-[11px] text-on-surface-variant font-code-formula tabular-nums">
-                  <span>15m min</span>
+                  <span>{translate(uiLang, 'components.dailygoalmodal.minMinutes')}</span>
                   <span className="font-sans text-on-surface-variant">{activePaceNote}</span>
-                  <span>300m+ max</span>
+                  <span>{translate(uiLang, 'components.dailygoalmodal.maxMinutes')}</span>
                 </div>
               </div>
             </div>
@@ -395,7 +398,7 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
                     key={preset.count}
                     type="button"
                     onClick={() => setTargetExercises(preset.count)}
-                    title={preset.note}
+                    title={translate(uiLang, preset.noteKey)}
                     className={`min-h-[40px] px-3.5 py-2 rounded-lg text-xs font-code-formula tabular-nums font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                       targetExercises === preset.count
                         ? 'bg-secondary text-on-secondary shadow-xs'
@@ -425,7 +428,7 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
                       type="button"
                       onClick={() => stepExercises(-1)}
                       disabled={targetExercises <= MIN_EXERCISES}
-                      aria-label="Decrease exercises target by 1"
+                      aria-label={translate(uiLang, 'components.dailygoalmodal.decreaseExercises')}
                       className="w-9 h-9 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface flex items-center justify-center cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
                       <Minus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -443,14 +446,14 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
                           )
                         )
                       }
-                      aria-label="Daily exercises count target"
+                      aria-label={translate(uiLang, 'components.dailygoalmodal.targetExercisesAria')}
                       className="w-16 h-9 px-2 rounded-lg bg-surface-container-low text-xs font-code-formula tabular-nums font-bold text-on-surface text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     />
                     <button
                       type="button"
                       onClick={() => stepExercises(1)}
                       disabled={targetExercises >= MAX_EXERCISES}
-                      aria-label="Increase exercises target by 1"
+                      aria-label={translate(uiLang, 'components.dailygoalmodal.increaseExercises')}
                       className="w-9 h-9 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface flex items-center justify-center cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
                       <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -460,9 +463,9 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
                 </div>
 
                 <div className="flex items-center justify-between text-[11px] text-on-surface-variant font-code-formula tabular-nums">
-                  <span>1 min</span>
+                  <span>{translate(uiLang, 'components.dailygoalmodal.minExercise')}</span>
                   <span className="font-sans text-on-surface-variant">{activePaceNote}</span>
-                  <span>30+ max</span>
+                  <span>{translate(uiLang, 'components.dailygoalmodal.maxExercise')}</span>
                 </div>
               </div>
             </div>
@@ -471,7 +474,7 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
           {/* Live Impact Preview */}
           <div className="p-4 rounded-xl bg-surface-container-low flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-on-surface-variant">Today&apos;s Progress Preview</span>
+              <span className="font-semibold text-on-surface-variant">{translate(uiLang, 'components.dailygoalmodal.previewTitle')}</span>
               <span className="font-code-formula tabular-nums font-bold text-on-surface">
                 {isExercises
                   ? `${loggedToday} / ${targetExercises} ex · ${previewPercent}%`
@@ -493,7 +496,7 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
                 {previewReached ? (
                   <>
                     <CheckCircle2 className="w-3.5 h-3.5 text-secondary shrink-0" aria-hidden="true" />
-                    <span className="text-secondary font-semibold">Goal already reached today</span>
+                    <span className="text-secondary font-semibold">{translate(uiLang, 'components.dailygoalmodal.goalReached')}</span>
                   </>
                 ) : (
                   <>
@@ -542,7 +545,7 @@ export const DefineDailyGoalModal: React.FC<DefineDailyGoalModalProps> = ({
               ) : (
                 <Check className="w-4 h-4" aria-hidden="true" />
               )}
-              <span>{saving ? 'Saving...' : 'Save Daily Goal'}</span>
+              <span>{saving ? translate(uiLang, 'components.dailygoalmodal.saving') : translate(uiLang, 'components.dailygoalmodal.save')}</span>
             </button>
           </div>
         </form>

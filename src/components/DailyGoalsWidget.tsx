@@ -491,6 +491,7 @@ export const DailyGoalsWidget: React.FC<DailyGoalsWidgetProps> = ({
 
       <DefineDailyGoalModal
         open={goalModalOpen}
+        uiLang={uiLang}
         snapshot={snapshot}
         onClose={() => setGoalModalOpen(false)}
         onSaved={(result) => {

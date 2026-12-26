@@ -933,6 +933,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
 
       <DefineDailyGoalModal
         open={goalModalOpen}
+        uiLang={uiLang}
         snapshot={snapshot}
         onClose={() => setGoalModalOpen(false)}
         onSaved={(result) => {

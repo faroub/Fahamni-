@@ -787,6 +787,62 @@
         "notificationsValueUnread": "الإشعارات، {value1} غير مقروء",
         "learnedFromValueSessions": "حسب {value1} نشاطاً"
       }
+    },
+    "dailygoalmodal": {
+      "title": "Define Daily Goal",
+      "arabicTitle": "تحديد الهدف اليومي",
+      "desc": "Choose your primary daily target by study time or completed exercises. Changes take effect starting the next UTC day so today's target and past streaks stay intact.",
+      "closeAria": "Close Define Daily Goal dialog",
+      "trackingMetric": "Tracking Metric",
+      "metricAria": "Daily goal tracking metric",
+      "timeTitle": "Study Time",
+      "timeDesc": "Target daily focused minutes across lessons, drills, and sessions.",
+      "exercisesTitle": "Exercises",
+      "exercisesDesc": "Target number of practice exercises, quizzes, and mock problems per day.",
+      "dailyTimeTarget": "Daily Study Time Target",
+      "dailyExercisesTarget": "Daily Exercises Target",
+      "minMinutes": "15m min",
+      "maxMinutes": "300m+ max",
+      "minExercise": "1 min",
+      "maxExercise": "30+ max",
+      "previewTitle": "Today's Progress Preview",
+      "goalReached": "Goal already reached today",
+      "remainingExercise": "{count} {count, plural, one {exercise} other {exercises}} left today",
+      "remainingTime": "{count}m remaining today",
+      "cancel": "Cancel",
+      "save": "Save Daily Goal",
+      "saving": "Saving...",
+      "decreaseMinutes": "Decrease study time by 5 minutes",
+      "increaseMinutes": "Increase study time by 5 minutes",
+      "decreaseExercises": "Decrease exercises target by 1",
+      "increaseExercises": "Increase exercises target by 1",
+      "targetMinutesAria": "Daily study target in minutes",
+      "targetExercisesAria": "Daily exercises count target",
+      "saveError": "Unable to save your daily goal preference. Please try again.",
+      "presets": {
+        "time": {
+          "30m": "Light daily momentum",
+          "60m": "Steady weekday rhythm",
+          "90m": "Recommended BAC / BEM pace",
+          "120m": "Intensive exam preparation",
+          "180m": "Deep revision sprint"
+        },
+        "exercises": {
+          "3": "Quick daily warm-up",
+          "5": "Recommended daily drill",
+          "8": "Strong mastery volume",
+          "10": "High-volume practice",
+          "15": "Intensive exam sprint"
+        }
+      },
+      "pace": {
+        "light": "Light daily review",
+        "balanced": "Balanced revision pace",
+        "high": "High-intensity preparation",
+        "warmup": "Focused problem warm-up",
+        "consistent": "Consistent daily practice",
+        "highVolume": "High-volume drill target"
+      }
     }
   },
   "context": {
