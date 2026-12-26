@@ -136,6 +136,9 @@ jobs:
           npm run db:migrate
           npm run db:migrate
 
+      - name: "[Migration Verification] Verify D1/SQLite migrations (fresh, upgrade, drift)"
+        run: npm run verify:d1-migrations
+
       - name: "[Build Verification] Build production frontend bundle for static/SPA tests"
         run: npm run build
 

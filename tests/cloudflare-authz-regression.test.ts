@@ -10,6 +10,8 @@ import * as exercisesListHandler from '../functions/api/practice/exercises.ts';
 import * as favoriteHandler from '../functions/api/exams/[examId]/favorite.ts';
 import * as uploadPdfHandler from '../functions/api/admin/exams/[examId]/upload-pdf.ts';
 import * as telemetryHandler from '../functions/api/telemetry/performance.ts';
+import * as tasksHandler from '../functions/api/dashboard/tasks.ts';
+import * as taskItemHandler from '../functions/api/dashboard/tasks/[taskId].ts';
 
 let passed = 0;
 let failed = 0;
@@ -156,7 +158,7 @@ class CapturingStatement {
   sql: string;
   params: unknown[] = [];
   profileRole: string;
-  constructor(sql: string, profileRole: string, private exerciseRows: unknown[][] = [], private profileActive: number = 1, private profileRevokedAt: string | null = null) {
+  constructor(sql: string, profileRole: string, private exerciseRows: unknown[][] = [], private profileActive: number = 1, private profileRevokedAt: string | null = null, private taskRows: unknown[][] = []) {
     this.sql = sql;
     this.profileRole = profileRole;
   }
@@ -208,10 +210,12 @@ class CapturingStatement {
   }
   async all() {
     if (this.sql.includes('exercises')) return { results: this.exerciseRows };
+    if (this.sql.includes('daily_study_tasks')) return { results: this.taskRows };
     return { results: this.positional(this.table()) };
   }
   async raw() {
     if (this.sql.includes('exercises')) return this.exerciseRows;
+    if (this.sql.includes('daily_study_tasks')) return this.taskRows;
     return this.positional(this.table());
   }
   async first() {
@@ -229,8 +233,9 @@ class CapturingD1 {
   profileActive: number = 1;
   profileRevokedAt: string | null = null;
   exerciseRows: unknown[][] = [];
+  taskRows: unknown[][] = [];
   prepare(sql: string) {
-    const stmt = new CapturingStatement(sql, this.profileRole, this.exerciseRows, this.profileActive, this.profileRevokedAt);
+    const stmt = new CapturingStatement(sql, this.profileRole, this.exerciseRows, this.profileActive, this.profileRevokedAt, this.taskRows);
     this.queries.push({ sql, params: [] });
     // Wrap bind to record params on the captured entry.
     const originalBind = stmt.bind.bind(stmt);
@@ -477,6 +482,66 @@ async function main() {
     assert(revRes.status === 401, `favorite: revoked session rejected with 401 (got ${revRes.status})`);
     assert((await revRes.json() as any).code === 'SESSION_REVOKED', 'favorite: returns SESSION_REVOKED');
     assert(!revDb.queries.some((q) => /insert\s+into\s+favorites/i.test(q.sql)), 'favorite: revoked session wrote no favorites row');
+  }
+
+  // --- daily task CRUD: idempotent completion, revert credits, validation ---
+  {
+    const mkTask = (method: string, body: unknown, params: Record<string, string>) => {
+      const ctx = makeContext(db0, 'student', params, method);
+      ctx.request = new Request(`https://api.fahamni.test/dashboard/tasks/${params.taskId ?? ''}`, {
+        method,
+        headers: { authorization: ctx.request.headers.get('authorization') || '', 'content-type': 'application/json' },
+        body: method === 'GET' ? undefined : JSON.stringify(body),
+      });
+      return ctx;
+    };
+    let db0 = new CapturingD1();
+    db0.profileRole = 'STUDENT';
+    const today = new Date().toISOString().slice(0, 10);
+    const taskRow = ['1', 'student', today, 'Review lesson', 'EXERCISE', 30, 30, 0, 1, null, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'];
+
+    // Completing an already-completed task is a no-op (no double credit).
+    db0.taskRows = [taskRow];
+    const idemRes = await taskItemHandler.onRequestPatch(mkTask('PATCH', { isCompleted: true }, { taskId: '1' }));
+    assert(idemRes.status === 200, `tasks PATCH: idempotent completion returns 200 (got ${idemRes.status})`);
+    assert(!db0.queries.some((q) => /update\s+"?daily_study_tasks"?/i.test(q.sql)), 'tasks PATCH: repeated completion issues no UPDATE');
+
+    // Reverting clears credits (single UPDATE with zeroed credit).
+    db0.taskRows = [taskRow];
+    const revertRes = await taskItemHandler.onRequestPatch(mkTask('PATCH', { isCompleted: false }, { taskId: '1' }));
+    assert(revertRes.status === 200, `tasks PATCH: revert returns 200 (got ${revertRes.status})`);
+    const updateQ = db0.queries.find((q) => /update\s+"?daily_study_tasks"?/i.test(q.sql));
+    assert(updateQ !== undefined, 'tasks PATCH: revert issues an UPDATE');
+    assert(updateQ !== undefined && updateQ.sql.includes('credited_minutes'), 'tasks PATCH: revert updates credited_minutes');
+    assert(updateQ !== undefined && updateQ.params.includes(0), 'tasks PATCH: revert zeroes creditedMinutes');
+
+    // Missing/owned-scoped task returns 404 (no existence leak).
+    db0.taskRows = [];
+    const missingRes = await taskItemHandler.onRequestPatch(mkTask('PATCH', { isCompleted: true }, { taskId: '999' }));
+    assert(missingRes.status === 404, `tasks PATCH: missing task returns 404 (got ${missingRes.status})`);
+
+    // Validation on create.
+    db0 = new CapturingD1();
+    db0.profileRole = 'STUDENT';
+    const createCtx = makeContext(db0, 'student', {}, 'POST');
+    createCtx.request = new Request('https://api.fahamni.test/dashboard/tasks', {
+      method: 'POST',
+      headers: { authorization: createCtx.request.headers.get('authorization') || '', 'content-type': 'application/json' },
+      body: JSON.stringify({ title: '', estimatedMinutes: 30 }),
+    });
+    const invalidRes = await tasksHandler.onRequestPost(createCtx);
+    assert(invalidRes.status === 400, `tasks POST: empty title returns 400 (got ${invalidRes.status})`);
+    assert(!db0.queries.some((q) => /insert\s+into\s+"?daily_study_tasks"?/i.test(q.sql)), 'tasks POST: invalid title writes no task');
+
+    const validCtx = makeContext(db0, 'student', {}, 'POST');
+    validCtx.request = new Request('https://api.fahamni.test/dashboard/tasks', {
+      method: 'POST',
+      headers: { authorization: validCtx.request.headers.get('authorization') || '', 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'New task', category: 'LESSON', estimatedMinutes: 45 }),
+    });
+    const validRes = await tasksHandler.onRequestPost(validCtx);
+    assert(validRes.status === 201, `tasks POST: valid task returns 201 (got ${validRes.status})`);
+    assert(db0.queries.some((q) => /insert\s+into\s+"?daily_study_tasks"?/i.test(q.sql)), 'tasks POST: valid task inserts a row');
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);

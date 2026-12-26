@@ -32,7 +32,8 @@
     "sync:drive": "tsx scripts/sync-google-drive-exams.ts",
     "upload:drive": "tsx scripts/upload-to-google-drive.ts",
     "test:coverage": "tsx scripts/run-qa-suite.ts --suite=all --coverage",
-    "ci": "npm run lint && npm run build && npm run verify:migrations && npm run verify:secrets && npm run verify:bundle-budget && npm run audit:deps && npm run test:coverage && npm run test:browser"
+    "ci": "npm run lint && npm run build && npm run verify:migrations && npm run verify:d1-migrations && npm run verify:secrets && npm run verify:bundle-budget && npm run audit:deps && npm run test:coverage && npm run test:browser",
+    "verify:d1-migrations": "tsx scripts/verify-d1-migrations.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1194.0",
