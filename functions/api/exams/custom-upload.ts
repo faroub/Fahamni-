@@ -28,7 +28,7 @@ export const onRequestPost = async (context: any) => {
   try {
     const token = await authenticateRequestWithDb(context.request, context.env);
     const db = await createD1Db(context.env);
-    const body = await parseJsonBody<{ title?: string; program?: string; year?: number; subjectName?: string; branchName?: string; examPdfBase64?: string; solutionPdfBase64?: string; visibility?: string }>(context.request);
+    const body = await parseJsonBody<{ title?: string; program?: string; year?: number; subjectName?: string; branchName?: string; examPdfBase64?: string; solutionPdfBase64?: string; visibility?: string }>(context.request, { maxBytes: 40 * 1024 * 1024 });
 
     if (!body.title || !body.program || !body.year || !body.subjectName || !body.examPdfBase64) {
       return errorResponse('Invalid custom exam upload payload.', 400, 'INVALID_UPLOAD_PAYLOAD');

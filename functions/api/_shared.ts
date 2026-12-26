@@ -601,21 +601,82 @@ export async function requireAdmin(
 /**
  * Parse JSON body from request.
  */
+export const DEFAULT_JSON_BODY_LIMIT_BYTES = 256 * 1024;
+
+function bodyLimitError(limit: number, message: string): Error & { code?: string; status?: number } {
+  const err = new Error(message) as Error & { code?: string; status?: number };
+  err.code = 'PAYLOAD_TOO_LARGE';
+  err.status = 413;
+  return err;
+}
+
+function jsonTypeError(): Error & { code?: string; status?: number } {
+  const err = new Error('Content-Type must be application/json') as Error & { code?: string; status?: number };
+  err.code = 'INVALID_CONTENT_TYPE';
+  err.status = 415;
+  return err;
+}
+
+/**
+ * Read a request body with a hard byte cap, streaming so large/unknown-length
+ * bodies cannot allocate unbounded memory.
+ */
+async function readBodyLimited(request: Request, limit: number): Promise<string> {
+  const contentLength = request.headers.get('content-length');
+  if (contentLength !== null) {
+    const declared = Number(contentLength);
+    if (!Number.isFinite(declared) || declared < 0) {
+      throw bodyLimitError(limit, 'Invalid Content-Length.');
+    }
+    if (declared > limit) {
+      throw bodyLimitError(limit, `Request body exceeds ${limit} bytes.`);
+    }
+  }
+
+  if (typeof request.body === 'object' && request.body !== null && typeof request.body.getReader === 'function') {
+    const reader = request.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > limit) {
+          try { await reader.cancel(); } catch { /* ignore */ }
+          throw bodyLimitError(limit, `Request body exceeds ${limit} bytes.`);
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock?.();
+    }
+    return new TextDecoder('utf-8').decode(Buffer.concat(chunks.map((c) => Buffer.from(c))));
+  }
+
+  return await request.text();
+}
+
+/**
+ * Parse a bounded JSON body from a Cloudflare request.
+ * Enforces Content-Type (415), declared Content-Length (413), and a streaming
+ * byte cap that also applies when Content-Length is missing or inaccurate.
+ */
 export async function parseJsonBody<T = Record<string, unknown>>(
-  request: Request
+  request: Request,
+  options?: { maxBytes?: number }
 ): Promise<T> {
   const contentType = request.headers.get('content-type') || '';
-  if (!contentType.includes('application/json')) {
-    const err = new Error('Content-Type must be application/json') as Error & {
-      code?: string;
-      status?: number;
-    };
-    err.code = 'INVALID_CONTENT_TYPE';
-    err.status = 400;
-    throw err;
+  const mediaType = contentType.split(';')[0].trim().toLowerCase();
+  if (mediaType !== 'application/json') {
+    throw jsonTypeError();
   }
+
+  const limit = options?.maxBytes ?? DEFAULT_JSON_BODY_LIMIT_BYTES;
+  const raw = await readBodyLimited(request, limit);
+
   try {
-    return (await request.json()) as T;
+    return JSON.parse(raw) as T;
   } catch {
     const err = new Error('Invalid JSON body') as Error & { code?: string; status?: number };
     err.code = 'INVALID_JSON';
@@ -623,7 +684,6 @@ export async function parseJsonBody<T = Record<string, unknown>>(
     throw err;
   }
 }
-
 /**
  * Get a URL query parameter value from the request URL.
  */
