@@ -159,6 +159,42 @@ export function accountToStudentProfile(
   };
 }
 
+const DEFAULT_STUDENT_PROFILE: ServerUserAccount['studentProfile'] = {
+  id: 0,
+  educationLevel: 'BAC',
+  academicYear: '3AS',
+  branch: '',
+  wilaya: '',
+  lycee: '',
+  examCenter: '',
+  matricule: '',
+  phone: '',
+  dailyGoalMinutes: 90,
+  studyStreakDays: 0,
+  targetGrade: 0,
+  preferredDialect: 'mixte',
+  pedagogicStyle: 'rigorous',
+  autoOcrBareme: true,
+  darkFormulaMode: false,
+  notifications: {
+    onecDates: false,
+    weeklyAnalytics: false,
+    ebbinghausReminders: false,
+    wilayaRankings: false,
+  },
+  creditsDzd: 0,
+  planTier: 'FREE',
+  onboardingCompleted: false,
+};
+
+
+function normalizeAccount(account: ServerUserAccount): ServerUserAccount {
+  return {
+    ...account,
+    studentProfile: account.studentProfile ?? DEFAULT_STUDENT_PROFILE,
+  };
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [account, setAccount] = useState<ServerUserAccount | null>(null);
@@ -237,7 +273,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     if (mountedRef.current) {
       setAuthError(null);
-      setAccount(data.account);
+      setAccount(normalizeAccount(data.account));
     }
     void refreshAiQuota();
   }, [refreshAiQuota]);
@@ -372,7 +408,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (errorMessage || !data?.account) {
       throw new Error(errorMessage || 'Failed to save onboarding details.');
     }
-    setAccount(data.account);
+    setAccount(normalizeAccount(data.account));
     void refreshAiQuota();
   }, [refreshAiQuota]);
 
@@ -407,7 +443,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (errorMessage || !data?.account) {
       throw new Error(errorMessage || 'Failed to update profile.');
     }
-    setAccount(data.account);
+    setAccount(normalizeAccount(data.account));
   }, []);
 
   return (
