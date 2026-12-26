@@ -6,6 +6,7 @@ import crypto from 'crypto';
 import { requireAdmin } from '../functions/api/_shared.ts';
 import * as masterHandler from '../functions/api/exams/[examId]/master.ts';
 import * as submitAnswerHandler from '../functions/api/practice/submit-answer.ts';
+import * as exercisesListHandler from '../functions/api/practice/exercises.ts';
 import * as favoriteHandler from '../functions/api/exams/[examId]/favorite.ts';
 import * as uploadPdfHandler from '../functions/api/admin/exams/[examId]/upload-pdf.ts';
 import * as telemetryHandler from '../functions/api/telemetry/performance.ts';
@@ -155,7 +156,7 @@ class CapturingStatement {
   sql: string;
   params: unknown[] = [];
   profileRole: string;
-  constructor(sql: string, profileRole: string) {
+  constructor(sql: string, profileRole: string, private exerciseRows: unknown[][] = []) {
     this.sql = sql;
     this.profileRole = profileRole;
   }
@@ -196,25 +197,22 @@ class CapturingStatement {
   private positional(table: string): unknown[][] {
     return this.rowsFor(table).map((row) => row);
   }
+  private table(): string {
+    const m = this.sql.match(/from\s+"?([a-z_]+)"?/i);
+    if (m) return m[1];
+    if (this.sql.includes('exercises')) return 'exercises';
+    if (this.sql.includes('profiles')) return 'profiles';
+    if (this.sql.includes('student_progress')) return 'student_progress';
+    if (this.sql.includes('favorites')) return 'favorites';
+    return '';
+  }
   async all() {
-    const table = this.sql.includes('profiles')
-      ? 'profiles'
-      : this.sql.includes('student_progress')
-        ? 'student_progress'
-        : this.sql.includes('favorites')
-          ? 'favorites'
-          : '';
-    return { results: this.positional(table) };
+    if (this.sql.includes('exercises')) return { results: this.exerciseRows };
+    return { results: this.positional(this.table()) };
   }
   async raw() {
-    const table = this.sql.includes('profiles')
-      ? 'profiles'
-      : this.sql.includes('student_progress')
-        ? 'student_progress'
-        : this.sql.includes('favorites')
-          ? 'favorites'
-          : '';
-    return this.positional(table);
+    if (this.sql.includes('exercises')) return this.exerciseRows;
+    return this.positional(this.table());
   }
   async first() {
     const rows = await this.raw();
@@ -228,8 +226,9 @@ class CapturingStatement {
 class CapturingD1 {
   queries: CapturedQuery[] = [];
   profileRole: string = 'ADMIN';
+  exerciseRows: unknown[][] = [];
   prepare(sql: string) {
-    const stmt = new CapturingStatement(sql, this.profileRole);
+    const stmt = new CapturingStatement(sql, this.profileRole, this.exerciseRows);
     this.queries.push({ sql, params: [] });
     // Wrap bind to record params on the captured entry.
     const originalBind = stmt.bind.bind(stmt);
@@ -272,6 +271,39 @@ function makeContext(db: CapturingD1, uid: string, params: Record<string, string
 async function main() {
   installMockFetch();
   mockKeys = { 'test-kid-1': testPublicKeyPem };
+  // --- practice/exercises: publication filter must always be present ---
+  {
+    const db = new CapturingD1();
+    db.profileRole = 'STUDENT';
+    db.exerciseRows = [['1', '1', '1', '1', 'MCQ', 'Easy', 'tag', 'prompt', 'latex', JSON.stringify([{ label: 'A', text: 'x' }]), 2, 1, new Date().toISOString()]];
+
+    const mk = (url: string) => {
+      const ctx = makeContext(db, 'student', {}, 'GET');
+      ctx.request = new Request(`https://api.fahamni.test${url}`, {
+        method: 'GET',
+        headers: { authorization: ctx.request.headers.get('authorization') || '' },
+      });
+      return ctx;
+    };
+
+    const resNoFilter = await exercisesListHandler.onRequestGet(mk('/practice/exercises'));
+    assert(resNoFilter.status === 200, `exercises list: no-filter request succeeds (got ${resNoFilter.status})`);
+    const q1 = db.queries.find((q) => /from\s+"?exercises"?/i.test(q.sql));
+    assert(q1 !== undefined, 'exercises list: issued an exercises SELECT');
+    assert(q1!.sql.includes('is_published'), 'exercises list: SELECT includes is_published filter');
+
+    const resWithSubject = await exercisesListHandler.onRequestGet(mk('/practice/exercises?subjectId=1&type=MCQ'));
+    assert(resWithSubject.status === 200, `exercises list: subject/type request succeeds (got ${resWithSubject.status})`);
+    const q2 = db.queries.find((q) => /from\s+"?exercises"?/i.test(q.sql));
+    assert(q2 !== undefined, 'exercises list: subject/type issued an exercises SELECT');
+    assert(q2!.sql.includes('is_published') && q2!.sql.includes('subject_id') && q2!.sql.includes('exercise_type'),
+      'exercises list: filters combine is_published + subject + type');
+
+    const resInvalidType = await exercisesListHandler.onRequestGet(mk('/practice/exercises?type=BOGUS'));
+    assert(resInvalidType.status === 400, `exercises list: invalid type returns 400 (got ${resInvalidType.status})`);
+    assert((await resInvalidType.json() as any).code === 'INVALID_EXERCISE_TYPE', 'exercises list: returns INVALID_EXERCISE_TYPE');
+  }
+
 
   // --- master.ts: ownership scoping ---
   {
