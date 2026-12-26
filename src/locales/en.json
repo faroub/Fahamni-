@@ -663,6 +663,9 @@
     },
     "dailygoalswidget": {
       "text": {
+        "inspectDailyGoalMetric": "Inspect daily goal metric",
+        "open30DayCompletionTrends": "Open 30-day completion trends",
+        "open30DayCompletionTrendsModal": "Open 30-day completion trends modal",
         "dailyGoals": "Daily Goals",
         "time": "Time",
         "exercises": "Exercises",
@@ -682,6 +685,13 @@
     },
     "dailystudygoalbar": {
       "text": {
+        "activeSessionInProgress": "Active session in progress",
+        "sessionDurationMinutes": "Session duration in minutes",
+        "newStudyTaskTitle": "New study task title",
+        "studyTaskCategory": "Study task category",
+        "estimatedMinutes": "Estimated minutes",
+        "cancelAddingTaskEsc": "Cancel adding task (Esc)",
+        "cancelAddingTask": "Cancel adding task",
         "dailyStudyGoal": "Daily Study Goal",
         "mSynced": "m synced",
         "dailyGoalAchieved": "Daily Goal Achieved",
@@ -756,6 +766,8 @@
     },
     "proactivestudyassistant": {
       "text": {
+        "previousStudyMicroTip": "Previous study micro-tip",
+        "nextStudyMicroTip": "Next study micro-tip",
         "proactiveStudyAssistant": "Proactive Study Assistant",
         "youReValueBehindTypicalValuePaceASmallStepGetsYo": "You’re {value1}% behind typical {value2} pace — a small step gets you back on track.",
         "justSlightlyBelowMiddayEveningPaceValueVsValueTa": "Just slightly below midday/evening pace ({value1}% vs {value2}% target). One focused micro-task closes the gap.",
@@ -903,6 +915,21 @@
       "rank3": "Rank 3"
     }
   },
+    "dailygoalremindertoast": {
+      "text": {
+        "dismissDailyGoalReminder": "Dismiss daily goal reminder"
+      }
+    },
+    "globallearningstreakswidget": {
+      "text": {
+        "top5": "Global Learning Streaks Top 5"
+      }
+    },
+    "streakmilestonecelebration": {
+      "text": {
+        "dismiss": "Dismiss milestone celebration"
+      }
+    },
   "context": {
     "authcontext": {
       "text": {

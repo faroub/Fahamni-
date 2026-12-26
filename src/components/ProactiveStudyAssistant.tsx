@@ -446,7 +446,7 @@ export const ProactiveStudyAssistant: React.FC<ProactiveStudyAssistantProps> = (
 
   return (
     <section
-      aria-label="Proactive Study Assistant"
+      aria-label={translate(uiLang, 'components.proactivestudyassistant.text.proactiveStudyAssistant')}
       className={`rounded-xl border p-4 sm:p-5 flex flex-col gap-3.5 relative z-10 transition-colors ${statusMeta.surfaceClass}`}
     >
       {/* Top Diagnostic Header */}
@@ -481,7 +481,7 @@ export const ProactiveStudyAssistant: React.FC<ProactiveStudyAssistantProps> = (
             <button
               type="button"
               onClick={() => setTipIndex((prev) => (prev - 1 + totalTips) % totalTips)}
-              aria-label="Previous study micro-tip"
+              aria-label={translate(uiLang, 'components.proactivestudyassistant.text.previousStudyMicroTip')}
               className="p-1.5 rounded-lg bg-surface-container-lowest text-on-surface hover:bg-surface-container transition-colors cursor-pointer"
             >
               <ChevronLeft className="w-3.5 h-3.5 rtl:rotate-180" />
@@ -489,7 +489,7 @@ export const ProactiveStudyAssistant: React.FC<ProactiveStudyAssistantProps> = (
             <button
               type="button"
               onClick={() => setTipIndex((prev) => (prev + 1) % totalTips)}
-              aria-label="Next study micro-tip"
+              aria-label={translate(uiLang, 'components.proactivestudyassistant.text.nextStudyMicroTip')}
               className="p-1.5 rounded-lg bg-surface-container-lowest text-on-surface hover:bg-surface-container transition-colors cursor-pointer"
             >
               <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />

@@ -6,17 +6,20 @@ import {
   GlobalStreaksResponse,
 } from '../services/leaderboardClientService';
 import { subscribeStudyProgressUpdated } from '../lib/studyProgressEvents';
+import { t as translate } from '../lib/i18n';
+import type { UiLang } from '../types';
 
 interface GlobalLearningStreaksWidgetProps {
   refreshSignal?: string;
   onViewAchievements?: () => void;
+  uiLang?: UiLang;
 }
 
 function renderStreakRankBadge(rank: number) {
   if (rank === 1) {
     return (
       <span
-        aria-label="Rank 1"
+        aria-label={translate(uiLang, 'components.weeklyleaderboard.rank1')}
         className="w-6 h-6 rounded-md bg-tertiary-fixed text-on-tertiary-fixed inline-flex items-center justify-center shrink-0"
       >
         <Crown className="w-3.5 h-3.5" />
@@ -26,7 +29,7 @@ function renderStreakRankBadge(rank: number) {
   if (rank === 2) {
     return (
       <span
-        aria-label="Rank 2"
+        aria-label={translate(uiLang, 'components.weeklyleaderboard.rank2')}
         className="w-6 h-6 rounded-md bg-surface-container-high text-primary inline-flex items-center justify-center shrink-0"
       >
         <Medal className="w-3.5 h-3.5" />
@@ -36,7 +39,7 @@ function renderStreakRankBadge(rank: number) {
   if (rank === 3) {
     return (
       <span
-        aria-label="Rank 3"
+        aria-label={translate(uiLang, 'components.weeklyleaderboard.rank3')}
         className="w-6 h-6 rounded-md bg-secondary-container/50 text-on-secondary-container inline-flex items-center justify-center shrink-0"
       >
         <Award className="w-3.5 h-3.5" />
@@ -53,6 +56,7 @@ function renderStreakRankBadge(rank: number) {
 export const GlobalLearningStreaksWidget: React.FC<GlobalLearningStreaksWidgetProps> = ({
   refreshSignal,
   onViewAchievements,
+  uiLang = 'ar',
 }) => {
   const [data, setData] = useState<GlobalStreaksResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -149,7 +153,7 @@ export const GlobalLearningStreaksWidget: React.FC<GlobalLearningStreaksWidgetPr
 
   return (
     <section
-      aria-label="Global Learning Streaks Top 5"
+      aria-label={translate(uiLang, 'components.globallearningstreakswidget.text.top5')}
       className="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col gap-4"
     >
       {/* Header */}

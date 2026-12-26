@@ -155,7 +155,7 @@ export const DailyGoalsWidget: React.FC<DailyGoalsWidgetProps> = ({
 
   return (
     <section
-      aria-label="Daily Goals"
+      aria-label={translate(uiLang, 'components.dailygoalswidget.text.dailyGoals')}
       className="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col gap-4"
     >
       {/* Header */}
@@ -172,7 +172,7 @@ export const DailyGoalsWidget: React.FC<DailyGoalsWidgetProps> = ({
         {/* Mode Inspect Segmented Control */}
         <div
           role="group"
-          aria-label="Inspect daily goal metric"
+          aria-label={translate(uiLang, 'components.dailygoalswidget.text.inspectDailyGoalMetric')}
           className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-surface-container-low shrink-0"
         >
           <button
@@ -358,9 +358,9 @@ export const DailyGoalsWidget: React.FC<DailyGoalsWidgetProps> = ({
           type="button"
           onClick={() => setTrendsModalOpen(true)}
           aria-haspopup="dialog"
-          title="Open 30-day completion trends"
+          title={translate(uiLang, 'components.dailygoalswidget.text.open30DayCompletionTrends')}
           className="p-2 rounded-lg bg-surface-container-low text-on-surface hover:bg-surface-container transition-colors flex items-center justify-center cursor-pointer shrink-0"
-          aria-label="Open 30-day completion trends modal"
+          aria-label={translate(uiLang, 'components.dailygoalswidget.text.open30DayCompletionTrendsModal')}
         >
           <LineChart className="w-3.5 h-3.5 text-primary" />
         </button>

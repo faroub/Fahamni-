@@ -55,7 +55,7 @@ export const DashboardBadgesWidget: React.FC<DashboardBadgesWidgetProps> = ({
 
   return (
     <section
-      aria-label="Recent Badges"
+      aria-label={translate(uiLang, 'components.dashboardbadgeswidget.text.recentBadges')}
       className="rounded-2xl p-6 bg-surface-container-lowest shadow-sm flex flex-col gap-4"
     >
       {/* Header */}

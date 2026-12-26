@@ -663,6 +663,9 @@
     },
     "dailygoalswidget": {
       "text": {
+        "inspectDailyGoalMetric": "Inspect daily goal metric",
+        "open30DayCompletionTrends": "Open 30-day completion trends",
+        "open30DayCompletionTrendsModal": "Open 30-day completion trends modal",
         "dailyGoals": "Objectif Quotidien",
         "time": "Temps",
         "exercises": "Exercices",
@@ -682,6 +685,13 @@
     },
     "dailystudygoalbar": {
       "text": {
+        "activeSessionInProgress": "Active session in progress",
+        "sessionDurationMinutes": "Session duration in minutes",
+        "newStudyTaskTitle": "New study task title",
+        "studyTaskCategory": "Study task category",
+        "estimatedMinutes": "Estimated minutes",
+        "cancelAddingTaskEsc": "Cancel adding task (Esc)",
+        "cancelAddingTask": "Cancel adding task",
         "dailyStudyGoal": "Objectif d'Étude Quotidien",
         "mSynced": " min synchronisées",
         "dailyGoalAchieved": "Objectif atteint",
@@ -756,6 +766,8 @@
     },
     "proactivestudyassistant": {
       "text": {
+        "previousStudyMicroTip": "Previous study micro-tip",
+        "nextStudyMicroTip": "Next study micro-tip",
         "proactiveStudyAssistant": "Assistant d'Études Proactif",
         "youReValueBehindTypicalValuePaceASmallStepGetsYo": "Vous êtes en retard de {value1}% sur le rythme habituel de {value2}.",
         "justSlightlyBelowMiddayEveningPaceValueVsValueTa": "Légèrement en dessous du rythme ({value1}% vs {value2}%). Une micro-tâche comble le retard.",
@@ -903,6 +915,21 @@
       "rank3": "Rang 3"
     }
   },
+    "dailygoalremindertoast": {
+      "text": {
+        "dismissDailyGoalReminder": "Dismiss daily goal reminder"
+      }
+    },
+    "globallearningstreakswidget": {
+      "text": {
+        "top5": "Global Learning Streaks Top 5"
+      }
+    },
+    "streakmilestonecelebration": {
+      "text": {
+        "dismiss": "Dismiss milestone celebration"
+      }
+    },
   "context": {
     "authcontext": {
       "text": {

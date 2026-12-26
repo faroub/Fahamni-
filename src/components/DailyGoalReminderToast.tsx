@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { Clock, Play, Target, X } from 'lucide-react';
 import type { DailyStudyGoalSnapshot } from './DailyStudyGoalBar';
 import { getParsedStorageItem, setParsedStorageItem } from '../lib/browserStorage';
+import { t as translate } from '../lib/i18n';
+import type { UiLang } from '../types';
 
 export type GoalPaceUrgency = 'none' | 'afternoon' | 'evening' | 'final-hours';
 
@@ -142,6 +144,7 @@ interface DailyGoalReminderToastProps {
   loading: boolean;
   onStartStudySession: () => void;
   onStartExercisePractice: () => void;
+  uiLang?: UiLang;
 }
 
 const toastDismissedSchema = z.string().max(20);
@@ -153,6 +156,7 @@ export const DailyGoalReminderToast: React.FC<DailyGoalReminderToastProps> = ({
   loading,
   onStartStudySession,
   onStartExercisePractice,
+  uiLang = 'ar',
 }) => {
   const [now, setNow] = useState<Date>(() => new Date());
   const [settled, setSettled] = useState(false);
@@ -274,7 +278,7 @@ export const DailyGoalReminderToast: React.FC<DailyGoalReminderToastProps> = ({
         <button
           type="button"
           onClick={handleDismiss}
-          aria-label="Dismiss daily goal reminder"
+          aria-label={translate(uiLang, 'components.dailygoalremindertoast.text.dismissDailyGoalReminder')}
           className="p-1.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           <X className="w-3.5 h-3.5" />

@@ -528,7 +528,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
                 <div
                   className="h-full bg-primary/45 transition-all duration-300 ease-linear"
                   style={{ width: `${activeSessionPct}%` }}
-                  title="Active session in progress"
+                  title={translate(uiLang, 'components.dailystudygoalbar.text.activeSessionInProgress')}
                 />
               )}
             </>
@@ -648,7 +648,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
                 max={240}
                 value={logMinutes}
                 onChange={(e) => setLogMinutes(Math.max(1, Math.min(240, Number(e.target.value) || 1)))}
-                aria-label="Session duration in minutes"
+                aria-label={translate(uiLang, 'components.dailystudygoalbar.text.sessionDurationMinutes')}
                 className="w-full px-3 py-2 rounded-lg bg-surface-container-low text-xs font-code-formula tabular-nums font-bold text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               />
               <span className="text-xs text-on-surface-variant shrink-0">min</span>
@@ -777,7 +777,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
           >
             <input
               type="text"
-              aria-label="New study task title"
+              aria-label={translate(uiLang, 'components.dailystudygoalbar.text.newStudyTaskTitle')}
               value={newTaskTitle}
               onChange={(e) => setNewTaskTitle(e.target.value)}
               maxLength={140}
@@ -790,7 +790,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
             <select
               value={newTaskCategory}
               onChange={(e) => setNewTaskCategory(e.target.value as DailyStudyTaskCategory)}
-              aria-label="Study task category"
+              aria-label={translate(uiLang, 'components.dailystudygoalbar.text.studyTaskCategory')}
               className="sm:col-span-2 px-2.5 py-2 rounded-lg bg-surface-container-low text-xs font-medium text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <option value="EXERCISE">{translate(uiLang, 'components.dailystudygoalbar.text.exercise')}</option>
@@ -807,7 +807,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
                 onChange={(e) =>
                   setNewTaskMinutes(Math.max(5, Math.min(180, Number(e.target.value) || 5)))
                 }
-                aria-label="Estimated minutes"
+                aria-label={translate(uiLang, 'components.dailystudygoalbar.text.estimatedMinutes')}
                 className="w-full px-2.5 py-2 rounded-lg bg-surface-container-low text-xs font-code-formula tabular-nums font-bold text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               />
               <span className="text-xs text-on-surface-variant shrink-0">{translate(uiLang, 'components.dailystudygoalbar.text.min')}</span>
@@ -832,8 +832,8 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
                   setShowAddTask(false);
                   setNewTaskTitle('');
                 }}
-                title="Cancel adding task (Esc)"
-                aria-label="Cancel adding task"
+                title={translate(uiLang, 'components.dailystudygoalbar.text.cancelAddingTaskEsc')}
+                aria-label={translate(uiLang, 'components.dailystudygoalbar.text.cancelAddingTask')}
                 className="py-2 px-2.5 rounded-lg bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest hover:text-on-surface text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
               >
                 <X className="w-3.5 h-3.5" />

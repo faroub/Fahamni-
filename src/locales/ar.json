@@ -663,6 +663,9 @@
     },
     "dailygoalswidget": {
       "text": {
+        "inspectDailyGoalMetric": "Inspect daily goal metric",
+        "open30DayCompletionTrends": "Open 30-day completion trends",
+        "open30DayCompletionTrendsModal": "Open 30-day completion trends modal",
         "dailyGoals": "الهدف اليومي",
         "time": "الوقت",
         "exercises": "التمارين",
@@ -682,6 +685,13 @@
     },
     "dailystudygoalbar": {
       "text": {
+        "activeSessionInProgress": "Active session in progress",
+        "sessionDurationMinutes": "Session duration in minutes",
+        "newStudyTaskTitle": "New study task title",
+        "studyTaskCategory": "Study task category",
+        "estimatedMinutes": "Estimated minutes",
+        "cancelAddingTaskEsc": "Cancel adding task (Esc)",
+        "cancelAddingTask": "Cancel adding task",
         "dailyStudyGoal": "الهدف الدراسي اليومي",
         "mSynced": "د تمت مزامنتها",
         "dailyGoalAchieved": "الهدف اليومي محقق",
@@ -756,6 +766,8 @@
     },
     "proactivestudyassistant": {
       "text": {
+        "previousStudyMicroTip": "Previous study micro-tip",
+        "nextStudyMicroTip": "Next study micro-tip",
         "proactiveStudyAssistant": "مساعد الدراسة الذكي",
         "youReValueBehindTypicalValuePaceASmallStepGetsYo": "أنت متأخر بنسبة {value1}% عن معدل الإنجاز المتوقع عند الساعة {value2} — خطوة بسيطة تعيدك للمسار.",
         "justSlightlyBelowMiddayEveningPaceValueVsValueTa": "أقل بقليل من المعدل المستهدف ({value1}% مقابل {value2}%). مهمة واحدة مركزة تغلق الفجوة.",
@@ -903,6 +915,21 @@
       "rank3": "المركز 3"
     }
   },
+    "dailygoalremindertoast": {
+      "text": {
+        "dismissDailyGoalReminder": "Dismiss daily goal reminder"
+      }
+    },
+    "globallearningstreakswidget": {
+      "text": {
+        "top5": "Global Learning Streaks Top 5"
+      }
+    },
+    "streakmilestonecelebration": {
+      "text": {
+        "dismiss": "Dismiss milestone celebration"
+      }
+    },
   "context": {
     "authcontext": {
       "text": {

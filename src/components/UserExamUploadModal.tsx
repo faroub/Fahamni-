@@ -67,6 +67,7 @@ export const UserExamUploadModal: React.FC<UserExamUploadModalProps> = ({
       errTitle: 'يرجى إدخال عنوان الإختبار.',
       errFile: 'يرجى اختيار ملف PDF لموضوع الإختبار (أقل من 12 ميغابايت).',
       errType: 'الملف يجب أن يكون بصيغة PDF فقط.',
+      closeModal: 'إغلاق',
     },
     fr: {
       modalTitle: 'Ajouter une épreuve & corrigé personnalisé',
@@ -90,6 +91,7 @@ export const UserExamUploadModal: React.FC<UserExamUploadModalProps> = ({
       errTitle: 'Veuillez saisir un titre pour l’épreuve.',
       errFile: 'Veuillez choisir un fichier PDF pour le sujet (max 12 Mo).',
       errType: 'Le fichier doit être impérativement au format PDF.',
+      closeModal: 'Fermer',
     },
     en: {
       modalTitle: 'Upload Custom Exam & Solution',
@@ -113,6 +115,7 @@ export const UserExamUploadModal: React.FC<UserExamUploadModalProps> = ({
       errTitle: 'Please enter an exam title.',
       errFile: 'Please select a valid PDF file for the exam paper (under 12 MB).',
       errType: 'File must be in PDF format.',
+      closeModal: 'Close modal',
     },
   }[uiLang];
 
@@ -232,7 +235,7 @@ export const UserExamUploadModal: React.FC<UserExamUploadModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close modal"
+            aria-label={t.closeModal}
             className="p-2 text-on-surface-variant hover:text-on-surface rounded-xl hover:bg-surface-container-high transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />

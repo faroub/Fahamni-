@@ -1,4 +1,6 @@
 import React from 'react';
+import { t as translate } from '../lib/i18n';
+import type { UiLang } from '../types';
 import { Award, Flame, Sparkles, Trophy, X } from 'lucide-react';
 
 export interface StreakMilestone {
@@ -91,12 +93,14 @@ interface StreakMilestoneCelebrationProps {
   milestone: StreakMilestone;
   streakDays: number;
   onDismiss: () => void;
+  uiLang?: UiLang;
 }
 
 export const StreakMilestoneCelebration: React.FC<StreakMilestoneCelebrationProps> = ({
   milestone,
   streakDays,
   onDismiss,
+  uiLang = 'ar',
 }) => {
   return (
     <div
@@ -179,7 +183,7 @@ export const StreakMilestoneCelebration: React.FC<StreakMilestoneCelebrationProp
           <button
             type="button"
             onClick={onDismiss}
-            aria-label="Dismiss milestone celebration"
+            aria-label={translate(uiLang, 'components.streakmilestonecelebration.text.dismiss')}
             className="p-2 rounded-xl bg-on-primary/15 hover:bg-on-primary/25 text-on-primary transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
