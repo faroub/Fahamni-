@@ -15,7 +15,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { SimulationConfig, StudentProfile } from '../types';
+import { SimulationConfig, StudentProfile, UiLang } from '../types';
 import { MathText } from '../components/MathText';
 import { apiFetch, parseApiJson } from '../lib/api';
 import { useBodyScrollLock, useModalFocusTrap } from '../lib/a11y';
@@ -23,10 +23,98 @@ import { createIdempotencyKey } from '../lib/i18n';
 import { notifyStudyProgressUpdated } from '../lib/studyProgressEvents';
 
 interface ActiveExamSessionViewProps {
+  uiLang?: UiLang;
   config: SimulationConfig;
   profile?: StudentProfile | null;
   onExitSession: () => void;
 }
+
+const UI_COPY = {
+  ar: {
+    mode: 'وضع الامتحان الرسمي نشط',
+    monitoring: 'مراقبة فهمني الذكية نشطة',
+    subjectCode: 'رمز الموضوع:',
+    chooseSubject: 'اختيار الموضوع حسب القواعد',
+    timeRemaining: 'الوقت المتبقي',
+    exit: 'خروج',
+    submit: 'إرسال الإجابة',
+    lockedSubject: 'الموضوع {number} مقفل رسمياً',
+    lockSubject: 'تثبيت الموضوع {number}',
+    compareTitle: 'مقارنة الموضوعين:',
+    compareDescription: 'قارن توزيع المحاور ومعاملات التمارين قبل تثبيت اختيارك النهائي لهذه الدورة.',
+    progress: 'تقدم الإجابة • الموضوع {number}',
+    writtenExercises: 'تمارين مكتوبة',
+    latexDraft: 'مسودة LaTeX / رياضيات',
+    scan: 'مسح ورقة الإجابة (OCR)',
+    rubric: 'سلم التنقيط:',
+    ready: 'جاهز للتصحيح الرسمي',
+    uploadPrompt: 'ارفع صورة لورقتك المكتوبة بخط اليد لتصحيحها آلياً باستخدام تحليل الصور بالذكاء الاصطناعي.',
+    officialRubric: 'سلم التنقيط الرسمي (0.25 نقطة)',
+    gradeWithAi: 'التصحيح بالذكاء الاصطناعي (سلم التنقيط الرسمي)',
+    gradingGrid: 'شبكة التصحيح الرسمية —',
+    report: 'محضر الامتحان التجريبي الرسمي',
+    correctedScore: 'العلامة المصححة ({count} تمارين تم تصحيحها)',
+    duration: 'المدة المسجلة:',
+    confirmation: 'بتأكيدك، ستُحفظ هذه المحاكاة في سجل تقدمك الدراسي لتحديث علامتك المقدرة والمحاور ذات الأولوية.',
+    continue: 'متابعة الامتحان',
+  },
+  fr: {
+    mode: 'Mode officiel ONEC actif',
+    monitoring: 'Surveillance Fahamni IA active',
+    subjectCode: 'Code du sujet :',
+    chooseSubject: 'Choix réglementaire du sujet',
+    timeRemaining: 'Temps restant',
+    exit: 'Quitter',
+    submit: 'Soumettre l’épreuve',
+    lockedSubject: 'Sujet {number} officiellement verrouillé',
+    lockSubject: 'Verrouiller le sujet {number}',
+    compareTitle: 'Comparaison des deux sujets :',
+    compareDescription: 'Comparez la répartition des thèmes et les coefficients avant de verrouiller votre choix définitif.',
+    progress: 'Avancement de la copie • Sujet {number}',
+    writtenExercises: 'exercices rédigés',
+    latexDraft: 'Brouillon LaTeX / Mathématiques',
+    scan: 'Scanner la copie (OCR)',
+    rubric: 'Barème :',
+    ready: 'prête pour la correction ONEC',
+    uploadPrompt: 'Importez une photo de votre copie manuscrite pour une correction automatique par analyse IA.',
+    officialRubric: 'Barème officiel ONEC (0,25 pt)',
+    gradeWithAi: 'Vérifier avec l’IA (barème ONEC)',
+    gradingGrid: 'Grille d’évaluation ONEC —',
+    report: 'Procès-verbal du BAC blanc ONEC',
+    correctedScore: 'Note corrigée ({count} exercices évalués)',
+    duration: 'Durée enregistrée :',
+    confirmation: 'En confirmant, cette simulation sera enregistrée dans votre progression afin d’actualiser votre note estimée et vos thèmes prioritaires.',
+    continue: 'Continuer l’épreuve',
+  },
+  en: {
+    mode: 'Official ONEC mode active',
+    monitoring: 'Fahamni AI monitoring active',
+    subjectCode: 'Subject code:',
+    chooseSubject: 'Official subject selection',
+    timeRemaining: 'Time remaining',
+    exit: 'Exit',
+    submit: 'Submit exam',
+    lockedSubject: 'Subject {number} officially locked',
+    lockSubject: 'Lock subject {number}',
+    compareTitle: 'Compare the two subjects:',
+    compareDescription: 'Compare topic coverage and exercise coefficients before locking in your final choice.',
+    progress: 'Answer progress • Subject {number}',
+    writtenExercises: 'exercises written',
+    latexDraft: 'LaTeX / Math draft',
+    scan: 'Scan answer sheet (OCR)',
+    rubric: 'Rubric:',
+    ready: 'ready for ONEC grading',
+    uploadPrompt: 'Upload a photo of your handwritten answer sheet for automatic AI image-analysis grading.',
+    officialRubric: 'Official ONEC rubric (0.25 pt)',
+    gradeWithAi: 'Grade with AI (ONEC rubric)',
+    gradingGrid: 'ONEC grading rubric —',
+    report: 'Official BAC mock exam report',
+    correctedScore: 'Graded score ({count} exercises graded)',
+    duration: 'Recorded duration:',
+    confirmation: 'When confirmed, this mock exam is saved to your progress history to update your estimated grade and priority topics.',
+    continue: 'Continue exam',
+  },
+} as const;
 
 interface GradedResult {
   score: number;
@@ -110,10 +198,12 @@ const SUJET_EXERCISES = {
 const MATH_KEYS = ['∀', '∃', '∈', '⇒', '⇔', '√', '∫', '∑', 'π', '∞', 'Δ', '≤', '≥', '≠'];
 
 export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
+  uiLang = 'ar',
   config,
   profile,
   onExitSession,
 }) => {
+  const copy = UI_COPY[uiLang];
   const initialDuration = config.durationSeconds || 3 * 3600 + 30 * 60;
   const [choiceSeconds, setChoiceSeconds] = useState(15 * 60);
   const [examSeconds, setExamSeconds] = useState(initialDuration);
@@ -399,11 +489,11 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
           <div className="flex items-center gap-3 flex-wrap">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-error text-on-error text-[11px] font-bold uppercase tracking-wider animate-pulse">
               <Radio className="w-3.5 h-3.5" aria-hidden="true" />
-              Mode Verrouillé ONEC Actif
+              {copy.mode}
             </span>
             <div className="flex items-center gap-1.5 text-secondary-fixed text-xs font-semibold">
               <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-              <span>Surveillance Fahamni AI Active</span>
+              <span>{copy.monitoring}</span>
             </div>
           </div>
         </div>
@@ -428,7 +518,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                 </span>
               </div>
               <p className="text-xs text-on-surface-variant flex flex-wrap items-center gap-2 mt-0.5">
-                <span className="font-code-formula">Code Sujet: {config.wilaya.sujetCode}</span>
+                <span className="font-code-formula">{copy.subjectCode} {config.wilaya.sujetCode}</span>
                 <span>•</span>
                 <span>{config.wilaya.lycee}</span>
                 <span>•</span>
@@ -446,7 +536,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
               <div>
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-[10px] uppercase text-on-surface-variant tracking-wider font-bold">
-                    Choix Réglementaire Sujet
+                    {copy.chooseSubject}
                   </span>
                   <span className="text-error font-code-formula text-xs font-bold">
                     {lockedSujet ? 'Verrouillé' : formatMS(choiceSeconds)}
@@ -476,7 +566,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
             <div className="bg-inverse-surface text-inverse-on-surface px-5 py-2.5 rounded-xl shadow-lg flex items-center gap-4">
               <div className="text-end">
                 <span className="block text-[10px] text-secondary-fixed uppercase tracking-wider font-semibold">
-                  Temps Restant ONEC
+                  {copy.timeRemaining}
                 </span>
                 <span
                   role="timer"
@@ -504,7 +594,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
               onClick={onExitSession}
               className="px-3.5 py-2.5 rounded-xl bg-surface-container-highest hover:bg-surface-container-high text-on-surface text-xs font-semibold cursor-pointer"
             >
-              Quitter
+              {copy.exit}
             </button>
             <button
               type="button"
@@ -512,7 +602,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
               className="px-4 py-2.5 rounded-xl bg-secondary text-on-secondary hover:bg-secondary/90 text-xs font-bold flex items-center gap-2 shadow-sm cursor-pointer"
             >
               <Send className="w-4 h-4" aria-hidden="true" />
-              <span>Soumettre l&apos;Épreuve</span>
+              <span>{copy.submit}</span>
             </button>
           </div>
         </div>
@@ -565,7 +655,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
             {lockedSujet ? (
               <span className="px-3 py-1.5 rounded-lg bg-secondary-container text-on-secondary-container text-xs font-bold flex items-center gap-1.5">
                 <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                Sujet {lockedSujet} Verrouillé Officiellement
+                {copy.lockedSubject.replace('{number}', String(lockedSujet))}
               </span>
             ) : (
               <button
@@ -584,7 +674,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                 className="px-3.5 py-1.5 rounded-lg bg-primary-container text-on-primary text-xs font-bold hover:bg-primary flex items-center gap-1.5 cursor-pointer"
               >
                 <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                Verrouiller Sujet {sujetTab === 2 ? '2' : '1'}
+                {copy.lockSubject.replace('{number}', String(sujetTab === 2 ? '2' : '1'))}
               </button>
             )}
           </div>
@@ -594,8 +684,8 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
               <div className="p-4 rounded-xl bg-primary-fixed/30 text-xs text-on-surface flex items-start gap-2.5">
                 <Sparkles className="w-4 h-4 text-primary shrink-0 mt-0.5" aria-hidden="true" />
                 <div>
-                  <strong className="block mb-1">Analyse Comparative des Deux Sujets :</strong>
-                  Comparez la répartition des thèmes et les coefficients par exercice avant de verrouiller votre choix définitif pour la session.
+                  <strong className="block mb-1">{copy.compareTitle}</strong>
+                  {copy.compareDescription}
                 </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -664,14 +754,14 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <span className="text-[11px] uppercase tracking-wider text-on-surface-variant font-bold">
-                Avancement de la Copie • Sujet {activeSujetNum}
+                {copy.progress.replace('{number}', String(activeSujetNum))}
               </span>
               <div className="flex items-baseline gap-3 mt-0.5">
                 <span className="font-code-formula text-2xl font-extrabold text-primary">
                   {totalEarnedScore.toFixed(2)} <span className="text-sm text-on-surface-variant font-normal">/ 20.00 pts</span>
                 </span>
                 <span className="text-xs text-secondary font-semibold">
-                  {completedCount}/{exercises.length} exercices rédigés
+                  {completedCount}/{exercises.length} {copy.writtenExercises}
                 </span>
               </div>
             </div>
@@ -691,7 +781,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                     : 'text-on-surface-variant'
                 }`}
               >
-                Brouillon LaTeX / Math
+                {copy.latexDraft}
               </button>
               <button
                 type="button"
@@ -704,7 +794,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                 }`}
               >
                 <Camera className="w-3.5 h-3.5" aria-hidden="true" />
-                Scanner Copie (OCR)
+                {copy.scan}
               </button>
             </div>
           </div>
@@ -712,7 +802,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
           <div className="p-4 rounded-xl bg-surface-container-low flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-on-surface font-arabic">{activeEx.title}</span>
-              <span className="font-code-formula text-xs font-bold text-primary">Barème: {activeEx.pts}.00 pts</span>
+              <span className="font-code-formula text-xs font-bold text-primary">{copy.rubric} {activeEx.pts}.00 pts</span>
             </div>
 
             {inputMode === 'latex' ? (
@@ -761,12 +851,12 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                       className="max-h-48 rounded-lg object-contain"
                     />
                     <span className="text-xs font-semibold text-secondary">
-                      {ocrImages[activeEx.id].name} prêt pour évaluation ONEC
+                      {ocrImages[activeEx.id].name} {copy.ready}
                     </span>
                   </div>
                 ) : (
                   <p className="text-xs text-on-surface-variant text-center">
-                    Importez une photo de votre feuille double manuscrite pour correction automatique par analyse optique IA.
+                    {copy.uploadPrompt}
                   </p>
                 )}
                 <button
@@ -782,7 +872,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
 
             <div className="flex items-center justify-between gap-3 pt-1">
               <span className="text-[11px] text-on-surface-variant">
-                Barème officiel ONEC (0.25 pt)
+                {copy.officialRubric}
               </span>
               <button
                 type="button"
@@ -795,7 +885,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                 ) : (
                   <Sparkles className="w-4 h-4" aria-hidden="true" />
                 )}
-                <span>Vérifier avec IA (Barème ONEC)</span>
+                <span>{copy.gradeWithAi}</span>
               </button>
             </div>
           </div>
@@ -815,7 +905,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-secondary flex items-center gap-1.5">
                   <FileCheck2 className="w-4 h-4" aria-hidden="true" />
-                  Grille d&apos;Évaluation ONEC — {activeEx.title.split('—')[0]}
+                  {copy.gradingGrid} {activeEx.title.split('—')[0]}
                 </span>
                 <span className="font-code-formula text-sm font-extrabold text-primary">
                   {gradingResults[activeEx.id].score.toFixed(2)} / {gradingResults[activeEx.id].maxScore.toFixed(2)} pts
@@ -870,7 +960,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
               <div className="flex items-center gap-2.5">
                 <CheckCircle2 className="w-6 h-6 text-secondary" aria-hidden="true" />
                 <h2 id="onec-submit-modal-title" className="text-lg font-bold text-on-surface">
-                  Procès-Verbal BAC Blanc ONEC
+                  {copy.report}
                 </h2>
               </div>
               <button
@@ -889,13 +979,13 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
             <div className="p-4 rounded-2xl bg-surface-container-low flex items-center justify-between gap-3">
               <div>
                 <span className="text-xs text-on-surface-variant block">
-                  Note Corrigée ({gradedCount}/{exercises.length} exercices évalués)
+                  {copy.correctedScore.replace('{count}', String(gradedCount))} / {exercises.length}
                 </span>
                 <span className="font-code-formula text-3xl font-extrabold text-primary">
                   {totalEarnedScore.toFixed(2)} / 20.00
                 </span>
                 <span className="block text-[11px] text-on-surface-variant font-code-formula mt-1">
-                  Durée enregistrée : {formatHMS(elapsedSeconds)}
+                  {copy.duration} {formatHMS(elapsedSeconds)}
                 </span>
               </div>
               <span className="px-3 py-1 rounded-full bg-secondary-container text-on-secondary-container text-xs font-bold shrink-0">
@@ -903,8 +993,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
               </span>
             </div>
             <p id="onec-submit-modal-desc" className="text-xs text-on-surface-variant leading-relaxed">
-              En confirmant, cette simulation BAC Blanc sera enregistrée dans votre base de progression{' '}
-              <strong>My Progress Analytics</strong> afin d&apos;actualiser votre note estimée et vos thèmes prioritaires.
+              {copy.confirmation}
             </p>
             {submitError && (
               <div className="p-3 rounded-xl bg-error-container text-on-error-container text-xs flex items-center gap-2">
@@ -922,7 +1011,7 @@ export const ActiveExamSessionView: React.FC<ActiveExamSessionViewProps> = ({
                 }}
                 className="px-4 py-2 rounded-xl bg-surface-container-low text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
-                Continuer l&apos;épreuve
+                {copy.continue}
               </button>
               <button
                 type="button"

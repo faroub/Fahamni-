@@ -91,5 +91,38 @@
       "roadmapDesc": "Leçons condensées et programmes de révision priorisés par les coefficients officiels.",
       "roadmapButton": "Voir le Plan"
     }
+  },
+  "practice": {
+    "title": "Centre d’entraînement et simulateur BAC",
+    "engine": "Moteur d’entraînement",
+    "history": "Historique ({count})",
+    "simulator": "Simulateur ONEC par wilaya",
+    "quizzes": "Exercices et quiz ({count})",
+    "flashcards": "Fiches et formules",
+    "flip": "Cliquez pour retourner la carte",
+    "method": "Règle et méthode ONEC",
+    "previous": "← Carte précédente",
+    "flipButton": "Retourner",
+    "next": "Carte suivante →",
+    "weakPoints": "Points faibles détectés",
+    "noWeakPoints": "Aucun point faible enregistré. Soumettez quelques exercices pour obtenir votre diagnostic personnalisé.",
+    "remediate": "Corriger avec l’IA",
+    "recentHistory": "Historique récent des sessions",
+    "loading": "Chargement de la banque d’exercices...",
+    "noExercises": "Aucun exercice trouvé pour ce filtre.",
+    "officialPrompt": "Sujet officiel algérien",
+    "answerPrompt": "Rédigez votre démonstration étape par étape selon le barème ONEC :",
+    "aiHint": "Indice IA (sans révéler la solution)",
+    "draft": "Brouillon",
+    "socraticHint": "Indice socratique FAHAMNI",
+    "avoid": "Piège à éviter :",
+    "quickDraft": "Brouillon rapide",
+    "detailedReview": "Correction détaillée et enregistrement",
+    "score": "Score obtenu :",
+    "aiReview": "Évaluation IA de votre réponse (barème ONEC) :",
+    "accuracy": "Précision réelle",
+    "startExam": "Lancer un examen blanc chronométré",
+    "recommendations": "Recommandations personnalisées",
+    "coach": "Demander un coaching au tuteur IA →"
   }
 }

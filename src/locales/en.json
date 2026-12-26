@@ -91,5 +91,38 @@
       "roadmapDesc": "Structured digital lessons and revision schedules prioritized by official Algerian coefficients.",
       "roadmapButton": "View Study Plan"
     }
+  },
+  "practice": {
+    "title": "Practice Center & BAC Simulator",
+    "engine": "PostgreSQL Practice Engine",
+    "history": "History ({count})",
+    "simulator": "ONEC Wilaya Simulator",
+    "quizzes": "Exercises & Quizzes ({count})",
+    "flashcards": "Flashcards & Formulas",
+    "flip": "Click to flip the card",
+    "method": "ONEC Rules & Methods",
+    "previous": "← Previous card",
+    "flipButton": "Flip",
+    "next": "Next card →",
+    "weakPoints": "Detected Weak Points",
+    "noWeakPoints": "No weak points recorded yet. Submit a few exercises to generate your personalized diagnosis.",
+    "remediate": "Review with AI",
+    "recentHistory": "Recent Session History",
+    "loading": "Loading the exercise bank...",
+    "noExercises": "No exercises found for this filter.",
+    "officialPrompt": "Official Algerian prompt",
+    "answerPrompt": "Write your solution step by step using the official rubric:",
+    "aiHint": "AI hint (without revealing the solution)",
+    "draft": "Draft",
+    "socraticHint": "FAHAMNI Socratic Hint",
+    "avoid": "Avoid this trap:",
+    "quickDraft": "Quick Draft",
+    "detailedReview": "Detailed Review & Save",
+    "score": "Score:",
+    "aiReview": "AI evaluation of your answer (ONEC rubric):",
+    "accuracy": "Actual Accuracy",
+    "startExam": "Start Timed Mock Exam",
+    "recommendations": "Personalized Recommendations",
+    "coach": "Ask the AI tutor for coaching →"
   }
 }

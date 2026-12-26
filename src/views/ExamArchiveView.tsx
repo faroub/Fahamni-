@@ -32,6 +32,171 @@ interface ExamArchiveViewProps {
   uiLang?: UiLang;
 }
 
+const UI_COPY = {
+  ar: {
+    brand: 'المركز الدراسي لفهمني',
+    archive: 'أرشيف الامتحانات',
+    upload: 'رفع موضوع خاص',
+    matching: 'مواضيع مطابقة',
+    verified: 'تمييز الرسمي عن المدعوم بالذكاء الاصطناعي',
+    repository: 'مستودع الامتحانات الوطنية والجامعية الجزائرية',
+    title: 'أرشيف امتحانات البكالوريا والبيام والجامعة',
+    description: 'ابحث في المواضيع الرسمية للثانوي والمتوسط والجامعات الجزائرية، واحفظ المفضلة، وقارن التصحيحات الرسمية مع شروحات فهمني الذكية.',
+    searchLabel: 'ابحث حسب العنوان أو المادة أو المحور أو التخصص أو الجامعة',
+    searchPlaceholder: 'ابحث بالعنوان أو المادة أو المحور أو التخصص أو الجامعة...',
+    saved: 'المحفوظة',
+    favorites: 'المفضلة',
+    reset: 'إعادة ضبط',
+    allUniversities: 'كل الجامعات',
+    allFaculties: 'كل الكليات',
+    allDepartments: 'كل الأقسام',
+    allSemesters: 'كل الفصول',
+    semester1: 'الفصل الأول (S1)',
+    semester2: 'الفصل الثاني (S2)',
+    annual: 'سنوي (BAC / BEM)',
+    year: 'السنة:',
+    officialOnly: 'التصحيح الرسمي فقط',
+    newestYear: 'الأحدث',
+    newest: 'الأحدث',
+    highestCoeff: 'أعلى معامل',
+    mostViewed: 'الأكثر مشاهدة',
+    noResults: 'لا توجد امتحانات تطابق عوامل التصفية الحالية.',
+    emptyHint: 'أزل بعض عوامل التصفية لاستعراض جميع مواضيع البكالوريا والبيام والجامعة المنشورة.',
+    resetAll: 'إزالة جميع عوامل التصفية',
+    official: 'رسمي موثق',
+    aiAssisted: 'مدعوم بالذكاء الاصطناعي',
+    views: 'مشاهدة',
+    preview: 'معاينة',
+    solve: 'حل مع الأستاذ الذكي',
+    universityFilters: 'عوامل تصفية الجامعة (الجامعة · الكلية · القسم · التخصص · الفصل)',
+    allLevels: 'كل المستويات',
+    bac: 'البكالوريا (BAC)',
+    bem: 'التعليم المتوسط (BEM)',
+    university: 'الجامعة (LMD)',
+    filterBranch: 'تصفية حسب الشعبة',
+    filterSubject: 'تصفية حسب المادة',
+    filterUniversity: 'تصفية حسب الجامعة',
+    filterFaculty: 'تصفية حسب الكلية',
+    filterDepartment: 'تصفية حسب القسم',
+    filterSpecialty: 'تصفية حسب التخصص',
+    filterSemester: 'تصفية حسب الفصل',
+    filterSession: 'تصفية حسب الدورة',
+    allSessions: 'كل الدورات',
+    normalSession: 'الدورة العادية',
+    retakeSession: 'دورة الاستدراك',
+    sort: 'ترتيب الامتحانات',
+    querying: 'جارٍ البحث في أرشيف الامتحانات...',
+  },
+  fr: {
+    brand: 'Espace académique FAHAMNI',
+    archive: 'Archives des examens',
+    upload: 'Importer un sujet personnalisé',
+    matching: 'sujets correspondants',
+    verified: 'Distinction entre sujets officiels et assistés par IA',
+    repository: 'Répertoire national et universitaire des examens algériens',
+    title: 'Archives des examens BAC, BEM et universitaires',
+    description: 'Recherchez les sujets officiels du secondaire, du collège et des universités algériennes, enregistrez vos favoris et comparez les corrigés officiels aux explications de FAHAMNI AI.',
+    searchLabel: 'Rechercher par titre, matière, thème, spécialité ou université',
+    searchPlaceholder: 'Rechercher par titre, matière, thème, spécialité ou université...',
+    saved: 'Enregistrés',
+    favorites: 'Favoris',
+    reset: 'Réinitialiser',
+    allUniversities: 'Toutes les universités',
+    allFaculties: 'Toutes les facultés',
+    allDepartments: 'Tous les départements',
+    allSemesters: 'Tous les semestres',
+    semester1: 'Semestre 1 (S1)',
+    semester2: 'Semestre 2 (S2)',
+    annual: 'Annuel (BAC / BEM)',
+    year: 'Année :',
+    officialOnly: 'Corrigé officiel uniquement',
+    newestYear: 'Année la plus récente',
+    newest: 'Plus récent',
+    highestCoeff: 'Coefficient le plus élevé',
+    mostViewed: 'Plus consultés',
+    noResults: 'Aucun examen ne correspond aux filtres sélectionnés.',
+    emptyHint: 'Supprimez certains filtres pour parcourir les sujets BAC, BEM et universitaires publiés.',
+    resetAll: 'Réinitialiser tous les filtres',
+    official: 'Officiel vérifié',
+    aiAssisted: 'Assisté par IA',
+    views: 'consultations',
+    preview: 'Aperçu',
+    solve: 'Résoudre avec le tuteur IA',
+    universityFilters: 'Filtres universitaires (université · faculté · département · spécialité · semestre)',
+    allLevels: 'Tous les niveaux',
+    bac: 'BAC (baccalauréat)',
+    bem: 'BEM (enseignement moyen)',
+    university: 'Université (LMD)',
+    filterBranch: 'Filtrer par filière',
+    filterSubject: 'Filtrer par matière',
+    filterUniversity: 'Filtrer par université',
+    filterFaculty: 'Filtrer par faculté',
+    filterDepartment: 'Filtrer par département',
+    filterSpecialty: 'Filtrer par spécialité',
+    filterSemester: 'Filtrer par semestre',
+    filterSession: 'Filtrer par session',
+    allSessions: 'Toutes les sessions',
+    normalSession: 'Session normale',
+    retakeSession: 'Session de rattrapage',
+    sort: 'Trier les examens',
+    querying: 'Recherche dans les archives d’examens...',
+  },
+  en: {
+    brand: 'FAHAMNI Academic Core',
+    archive: 'Exam Archive',
+    upload: 'Upload Custom Exam',
+    matching: 'Matching Papers',
+    verified: 'Official and AI-assisted papers clearly distinguished',
+    repository: 'Algerian National & University Exam Repository',
+    title: 'BAC, BEM & University Exam Archive',
+    description: 'Search official secondary, middle-school, and Algerian university papers, save favorites, and compare ministry corrections with FAHAMNI AI explanations.',
+    searchLabel: 'Search exams by title, subject, topic, specialty, or university',
+    searchPlaceholder: 'Search by title, subject, topic, specialty, or university...',
+    saved: 'Saved',
+    favorites: 'Favorites',
+    reset: 'Reset',
+    allUniversities: 'All Universities',
+    allFaculties: 'All Faculties',
+    allDepartments: 'All Departments',
+    allSemesters: 'All Semesters',
+    semester1: 'Semester 1 (S1)',
+    semester2: 'Semester 2 (S2)',
+    annual: 'Annual (BAC / BEM)',
+    year: 'Year:',
+    officialOnly: 'Official correction only',
+    newestYear: 'Newest Year',
+    newest: 'Newest',
+    highestCoeff: 'Highest Coefficient',
+    mostViewed: 'Most Viewed',
+    noResults: 'No exams match the selected filters.',
+    emptyHint: 'Remove some filters to browse all published BAC, BEM, and university papers.',
+    resetAll: 'Reset All Filters',
+    official: 'Official Verified',
+    aiAssisted: 'AI-Assisted',
+    views: 'views',
+    preview: 'Preview',
+    solve: 'Solve with AI Tutor',
+    universityFilters: 'University LMD Filters (University · Faculty · Department · Specialty · Semester)',
+    allLevels: 'All Levels',
+    bac: 'BAC',
+    bem: 'BEM',
+    university: 'University (LMD)',
+    filterBranch: 'Filter by branch',
+    filterSubject: 'Filter by subject',
+    filterUniversity: 'Filter by university',
+    filterFaculty: 'Filter by faculty',
+    filterDepartment: 'Filter by department',
+    filterSpecialty: 'Filter by specialty',
+    filterSemester: 'Filter by semester',
+    filterSession: 'Filter by session',
+    allSessions: 'All Sessions',
+    normalSession: 'Regular session',
+    retakeSession: 'Resit session',
+    sort: 'Sort exams',
+    querying: 'Searching the exam archive...',
+  },
+} as const;
+
 interface TaxonomyData {
   educationLevels: { id: number; code: string; name: string; arabicName: string }[];
   academicYears: { id: number; levelId: number; code: string; label: string }[];
@@ -87,6 +252,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
   masteredPaperIds,
   uiLang = 'ar',
 }) => {
+  const copy = UI_COPY[uiLang];
   const [taxonomy, setTaxonomy] = useState<TaxonomyData | null>(null);
   const [exams, setExams] = useState<DbExamItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -307,10 +473,10 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
       <div className="px-4 sm:px-6 lg:px-8 py-3.5 sm:py-4 bg-surface-container-low flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
         <div className="flex items-center gap-2 text-on-surface-variant text-xs font-medium flex-wrap">
           <FolderOpen className="w-4 h-4 text-primary" aria-hidden="true" />
-          <span>FAHAMNI Academic Core</span>
+          <span>{copy.brand}</span>
           <span className="text-outline-variant">/</span>
           <span className="text-on-surface font-bold">
-            Exam Archive (<span className="font-arabic">أرشيف BAC · BEM · الجامعة</span>)
+            {copy.archive} (<span className="font-arabic">أرشيف BAC · BEM · الجامعة</span>)
           </span>
         </div>
         <div className="flex items-center gap-4 text-xs">
@@ -320,14 +486,14 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
             className="px-3.5 py-1.5 bg-primary text-on-primary text-xs font-bold rounded-xl shadow-xs hover:bg-primary/90 transition-all flex items-center gap-2 cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5" />
-            <span>Upload Custom Exam (<span className="font-arabic">إختبار خاص</span>)</span>
+            <span>{copy.upload} (<span className="font-arabic">إختبار خاص</span>)</span>
           </button>
           <span className="text-on-surface-variant">
-            <strong className="text-on-surface font-code-formula">{exams.length}</strong> Matching Papers
+            <strong className="text-on-surface font-code-formula">{exams.length}</strong> {copy.matching}
           </span>
           <span className="hidden sm:inline-flex items-center gap-1 text-primary font-semibold">
             <Verified className="w-4 h-4" aria-hidden="true" />
-            Official &amp; AI-Assisted Distinction
+            {copy.verified}
           </span>
         </div>
       </div>
@@ -337,16 +503,16 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
         <div className="max-w-6xl relative z-10">
           <div className="flex items-center gap-2 text-primary text-xs font-semibold mb-3">
             <Database className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Algerian National &amp; University Exam Repository · الجمهورية الجزائرية الديمقراطية الشعبية</span>
+            <span>{copy.repository} · الجمهورية الجزائرية الديمقراطية الشعبية</span>
           </div>
           <h1 className="font-display-heading text-3xl sm:text-4xl font-extrabold text-on-surface tracking-tight mb-2">
-            BAC, BEM &amp; University Exam Archive
+            {copy.title}
             <span className="block text-xl text-on-surface-variant font-medium mt-1.5 font-arabic">
               بنك مواضيع البكالوريا، البيام والامتحانات الجامعية مع الحلول النموذجية
             </span>
           </h1>
           <p className="text-sm text-on-surface-variant max-w-3xl leading-relaxed mb-6">
-            Search verified official papers across secondary, middle school, and Algerian universities (USTHB, Oran 1, Constantine 1, Sétif 1), save favorites, and compare official ministry corrections with FAHAMNI AI breakdowns.
+            {copy.description}
           </p>
 
           <div className="bg-surface-container-low p-2 rounded-2xl shadow-sm flex flex-col md:flex-row items-center gap-2">
@@ -356,8 +522,8 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                aria-label="Search exams by title, subject, topic, specialty, or university"
-                placeholder="Search by title, subject, topic, specialty, or university..."
+                aria-label={copy.searchLabel}
+                placeholder={copy.searchPlaceholder}
                 className="w-full h-12 ps-12 pe-4 rounded-xl bg-surface-container-lowest text-on-surface text-sm placeholder:text-on-surface-variant focus:outline-none focus:ring-2 focus:ring-primary/20 shadow-xs transition-all"
               />
             </div>
@@ -373,7 +539,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
                 }`}
               >
                 <Bookmark className={`w-4 h-4 ${bookmarkedOnly ? 'fill-current' : ''}`} />
-                <span>Saved</span>
+                <span>{copy.saved}</span>
               </button>
               <button
                 type="button"
@@ -386,7 +552,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
                 }`}
               >
                 <Heart className={`w-4 h-4 ${favoritesOnly ? 'fill-current' : ''}`} />
-                <span>Favorites</span>
+                <span>{copy.favorites}</span>
               </button>
               <button
                 type="button"
@@ -394,7 +560,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
                 className="flex-1 md:flex-initial h-11 px-4 rounded-xl bg-surface-container-highest text-on-surface text-xs font-semibold hover:bg-surface-container-high transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
               >
                 <Filter className="w-4 h-4" aria-hidden="true" />
-                <span>Reset</span>
+                <span>{copy.reset}</span>
               </button>
             </div>
           </div>
@@ -407,10 +573,10 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
           <div className="inline-flex p-1 rounded-xl bg-surface-container-high shadow-inner overflow-x-auto max-w-full">
             {(
               [
-                { id: 'ALL', label: 'All Levels / الكل' },
-                { id: 'BAC', label: 'BAC (البكالوريا)' },
-                { id: 'BEM', label: 'BEM (المتوسط)' },
-                { id: 'UNIVERSITY', label: 'University (الجامعة LMD)' },
+                { id: 'ALL', label: copy.allLevels },
+                { id: 'BAC', label: copy.bac },
+                { id: 'BEM', label: copy.bem },
+                { id: 'UNIVERSITY', label: copy.university },
               ] as const
             ).map((tab) => (
               <button
@@ -438,7 +604,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
             <select
               value={branchId}
               onChange={(e) => setBranchId(e.target.value)}
-              aria-label="Filter by branch"
+              aria-label={copy.filterBranch}
               className="bg-surface-container-lowest text-on-surface text-xs font-semibold px-3.5 py-2.5 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer"
             >
               <option value="">{uiLang === 'ar' ? 'جميع الشعب' : uiLang === 'fr' ? 'Toutes les filières' : 'All Branches'}</option>
@@ -452,7 +618,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
             <select
               value={subjectId}
               onChange={(e) => setSubjectId(e.target.value)}
-              aria-label="Filter by subject"
+              aria-label={copy.filterSubject}
               className="bg-surface-container-lowest text-on-surface text-xs font-semibold px-3.5 py-2.5 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer"
             >
               <option value="">{uiLang === 'ar' ? 'جميع المواد' : uiLang === 'fr' ? 'Toutes les matières' : 'All Subjects'}</option>
@@ -470,12 +636,12 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
           <div className="p-4 rounded-2xl bg-surface-container-lowest shadow-xs flex flex-col gap-3">
             <div className="flex items-center gap-2 text-xs font-bold text-primary">
               <Building2 className="w-4 h-4" aria-hidden="true" />
-              <span>University LMD Filters (Université · Faculté · Département · Spécialité · Semestre)</span>
+              <span>{copy.universityFilters}</span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               <select
                 value={universityId}
-                aria-label="Filter by university"
+                aria-label={copy.filterUniversity}
                 onChange={(e) => {
                   setUniversityId(e.target.value);
                   setFacultyId('');
@@ -483,7 +649,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
                 }}
                 className="h-10 px-3 rounded-xl bg-surface-container-low text-xs font-medium text-on-surface focus:outline-none"
               >
-                <option value="">All Universities</option>
+                <option value="">{copy.allUniversities}</option>
                 {(taxonomy?.universities ?? []).map((u) => (
                   <option key={u.id} value={String(u.id)}>
                     {u.code} — {u.name.split('—')[0].trim()}
@@ -493,14 +659,14 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
 
               <select
                 value={facultyId}
-                aria-label="Filter by faculty"
+                aria-label={copy.filterFaculty}
                 onChange={(e) => {
                   setFacultyId(e.target.value);
                   setDepartmentId('');
                 }}
                 className="h-10 px-3 rounded-xl bg-surface-container-low text-xs font-medium text-on-surface focus:outline-none"
               >
-                <option value="">All Faculties</option>
+                <option value="">{copy.allFaculties}</option>
                 {filteredFaculties.map((f) => (
                   <option key={f.id} value={String(f.id)}>
                     {f.name}
@@ -510,11 +676,11 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
 
               <select
                 value={departmentId}
-                aria-label="Filter by department"
+                aria-label={copy.filterDepartment}
                 onChange={(e) => setDepartmentId(e.target.value)}
                 className="h-10 px-3 rounded-xl bg-surface-container-low text-xs font-medium text-on-surface focus:outline-none"
               >
-                <option value="">All Departments</option>
+                <option value="">{copy.allDepartments}</option>
                 {filteredDepartments.map((d) => (
                   <option key={d.id} value={String(d.id)}>
                     {d.name}
@@ -525,22 +691,22 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
               <input
                 type="text"
                 value={specialtyQuery}
-                aria-label="Filter by specialty"
+                aria-label={copy.filterSpecialty}
                 onChange={(e) => setSpecialtyQuery(e.target.value)}
-                placeholder="Specialty (e.g. ISIL, Médecine)"
+                placeholder={uiLang === 'ar' ? 'التخصص (مثال: إعلام آلي، طب)' : uiLang === 'fr' ? 'Spécialité (ex. ISIL, médecine)' : 'Specialty (e.g. ISIL, Medicine)'}
                 className="h-10 px-3 rounded-xl bg-surface-container-low text-xs text-on-surface placeholder:text-on-surface-variant focus:outline-none"
               />
 
               <select
                 value={semesterFilter}
-                aria-label="Filter by semester"
+                aria-label={copy.filterSemester}
                 onChange={(e) => setSemesterFilter(e.target.value as 'ALL' | 'S1' | 'S2' | 'Annuel')}
                 className="h-10 px-3 rounded-xl bg-surface-container-low text-xs font-medium text-on-surface focus:outline-none"
               >
-                <option value="ALL">All Semesters</option>
-                <option value="S1">Semester 1 (S1)</option>
-                <option value="S2">Semester 2 (S2)</option>
-                <option value="Annuel">Annual (BAC / BEM)</option>
+                <option value="ALL">{copy.allSemesters}</option>
+                <option value="S1">{copy.semester1}</option>
+                <option value="S2">{copy.semester2}</option>
+                <option value="Annuel">{copy.annual}</option>
               </select>
             </div>
           </div>
@@ -550,10 +716,10 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
         <div className="p-4 rounded-2xl bg-surface-container-lowest shadow-xs flex flex-col xl:flex-row xl:items-center justify-between gap-4">
           <div
             role="group"
-            aria-label="Filtrer par année"
+            aria-label={copy.year}
             className="flex items-center gap-2 overflow-x-auto"
           >
-            <span className="text-xs text-on-surface-variant whitespace-nowrap font-semibold">Year:</span>
+            <span className="text-xs text-on-surface-variant whitespace-nowrap font-semibold">{copy.year}</span>
             <button
               type="button"
               aria-pressed={yearFilter === ''}
@@ -586,14 +752,14 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
           <div className="flex flex-wrap items-center gap-3">
             <div
               role="group"
-              aria-label="Filtrer par session"
+              aria-label={copy.filterSession}
               className="flex items-center rounded-lg bg-surface-container-low p-0.5 text-xs"
             >
               {(
                 [
-                  { id: 'ALL', label: 'All Sessions' },
-                  { id: 'Session Normale', label: 'Normale' },
-                  { id: 'Session Rattrapage', label: 'Rattrapage' },
+                  { id: 'ALL', label: copy.allSessions },
+                  { id: 'Session Normale', label: copy.normalSession },
+                  { id: 'Session Rattrapage', label: copy.retakeSession },
                 ] as const
               ).map((s) => (
                 <button
@@ -619,18 +785,18 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
                 onChange={(e) => setOfficialOnly(e.target.checked)}
                 className="rounded text-primary w-3.5 h-3.5"
               />
-              <span>Official Correction Only</span>
+              <span>{copy.officialOnly}</span>
             </label>
 
             <select
               value={sortBy}
-              aria-label="Sort exams"
+              aria-label={copy.sort}
               onChange={(e) => setSortBy(e.target.value as 'newest' | 'coeff' | 'popular')}
               className="bg-surface-container-low px-3 py-1.5 rounded-lg text-xs font-bold text-on-surface focus:outline-none cursor-pointer"
             >
-              <option value="newest">Newest Year</option>
-              <option value="coeff">Highest Coeff</option>
-              <option value="popular">Most Viewed</option>
+              <option value="newest">{copy.newestYear}</option>
+              <option value="coeff">{copy.highestCoeff}</option>
+              <option value="popular">{copy.mostViewed}</option>
             </select>
           </div>
         </div>
@@ -664,22 +830,22 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
         {loading ? (
           <div className="rounded-2xl bg-surface-container-lowest p-12 flex items-center justify-center gap-2 text-sm text-on-surface-variant">
             <Loader2 className="w-5 h-5 animate-spin text-primary" aria-hidden="true" />
-            <span>Querying PostgreSQL exam archive...</span>
+            <span>{copy.querying}</span>
           </div>
         ) : exams.length === 0 ? (
           <div className="rounded-2xl bg-surface-container-lowest p-10 text-center shadow-sm flex flex-col items-center gap-3">
             <p className="text-base font-bold text-on-surface">
-              No exams matched your active filters.
+              {copy.noResults}
             </p>
             <p className="text-xs text-on-surface-variant">
-              Reset filters to explore all published BAC, BEM, and Algerian university papers.
+              {copy.emptyHint}
             </p>
             <button
               type="button"
               onClick={handleClearFilters}
               className="px-4 py-2 rounded-xl bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary cursor-pointer"
             >
-              Reset All Filters
+              {copy.resetAll}
             </button>
           </div>
         ) : (
@@ -797,11 +963,11 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
                       >
                         {paper.verificationStatus === 'VERIFIED' ? (
                           <>
-                            <Verified className="w-3.5 h-3.5" aria-hidden="true" /> Official Verified
+                            <Verified className="w-3.5 h-3.5" aria-hidden="true" /> {copy.official}
                           </>
                         ) : (
                           <>
-                            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> AI-Assisted
+                            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> {copy.aiAssisted}
                           </>
                         )}
                       </span>
@@ -821,7 +987,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
                     )}
 
                     <div className="flex items-center justify-between text-[11px] text-on-surface-variant font-code-formula">
-                      <span>{paper.viewCount} views</span>
+                      <span>{paper.viewCount} {copy.views}</span>
                       <span className="flex items-center gap-1">
                         <Download className="w-3 h-3" aria-hidden="true" /> {paper.downloadCount}
                       </span>
@@ -838,7 +1004,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
                       className="py-2.5 px-3 rounded-xl bg-surface-container-low text-on-surface hover:bg-surface-container-high text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <Eye className="w-4 h-4 text-primary" aria-hidden="true" />
-                      <span>Preview</span>
+                      <span>{copy.preview}</span>
                     </button>
                     <button
                       type="button"
@@ -846,7 +1012,7 @@ export const ExamArchiveView: React.FC<ExamArchiveViewProps> = ({
                       className="py-2.5 px-3 rounded-xl bg-primary-container text-on-primary hover:bg-primary text-xs font-semibold transition-all flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
                     >
                       <Bot className="w-4 h-4" aria-hidden="true" />
-                      <span>Solve with AI</span>
+                      <span>{copy.solve}</span>
                     </button>
                   </div>
                 </div>

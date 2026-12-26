@@ -29,7 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import { EXAM_ARCHIVE_PAPERS } from '../data/curriculumData';
-import { TutorStructuredResponse } from '../types';
+import { TutorStructuredResponse, UiLang } from '../types';
 import { MathText } from '../components/MathText';
 import { PdfCanvasViewer } from '../components/PdfCanvasViewer';
 import { z } from 'zod';
@@ -94,6 +94,7 @@ interface LiveExamDetail {
 }
 
 interface SideBySideViewerViewProps {
+  uiLang?: UiLang;
   paperId: string;
   initialMode?: 'split' | 'pdf' | 'ai';
   isMastered: boolean;
@@ -103,6 +104,72 @@ interface SideBySideViewerViewProps {
   onSelectRelatedExam?: (slug: string) => void;
   onOpenSimulatorForSubject: (subject: string) => void;
 }
+
+const UI_COPY = {
+  ar: {
+    archive: 'أرشيف الامتحانات', coefficient: 'المعامل:', duration: 'المدة:',
+    uploadAdmin: 'رفع ملف PDF (للمشرف)', retry: 'إعادة المحاولة', back: 'العودة إلى الأرشيف',
+    loading: 'جارٍ تحميل الوثيقة الرسمية من الأرشيف...', subjectPdf: 'موضوع الامتحان PDF',
+    solutionPdf: 'التصحيح الرسمي PDF', interactive: 'أسئلة تفاعلية', verified: 'التصحيح الرسمي موثق',
+    loadingPdf: 'جارٍ تحميل ملف PDF بشكل آمن...', previewError: 'تعذرت معاينة ملف PDF',
+    retryLoad: 'إعادة تحميل الملف', download: 'تنزيل (.pdf)', fullscreen: 'فتح بملء الشاشة',
+    officialSolution: 'ملخص التصحيح الرسمي الموثق', focus: 'تركيز نشط لفهمني',
+    myNote: 'ملاحظات مراجعتي:', aiExplanation: 'شرح الأستاذ الذكي (مستقل عن التصحيح الرسمي)',
+    aiGuide: 'الدليل الذكي (.pdf)', tutor: 'الأستاذ الذكي', context: 'السياق الحالي:',
+    simulate: 'محاكاة امتحان تجريبي ←', aiAnswer: 'إجابة فهمني الذكية (محتوى مولّد بالذكاء الاصطناعي)',
+    reset: 'إعادة ضبط', teachingNotes: 'ملاحظات تعليمية من فهمني',
+    keyTopics: 'المفاهيم الأساسية في هذا الامتحان:', analyze: 'تحليل',
+    related: 'امتحانات مشابهة', uploadExam: 'رفع ملف الامتحان PDF (للمشرف)',
+    target: 'الوثيقة المطلوبة', original: 'ملف موضوع الامتحان الأصلي',
+    official: 'ملف التصحيح الرسمي', ai: 'ملف حل الأستاذ الذكي',
+    pdfLimit: 'ملف PDF (حد أقصى 12 MB، ترويسة %PDF- موثقة)',
+    close: 'إغلاق', uploadLink: 'رفع وربط ملف PDF',
+    zoomOut: 'تصغير', zoomIn: 'تكبير', resetZoom: 'إعادة ضبط التكبير إلى 100%',
+    revisionNote: 'ملاحظة المراجعة', hideNote: 'إخفاء ملاحظة المراجعة',
+  },
+  fr: {
+    archive: 'Archives des examens', coefficient: 'Coeff. :', duration: 'Durée :',
+    uploadAdmin: 'Importer un PDF (administrateur)', retry: 'Réessayer', back: 'Retour aux archives',
+    loading: 'Chargement du document officiel depuis les archives...', subjectPdf: 'Sujet PDF',
+    solutionPdf: 'Corrigé officiel PDF', interactive: 'Questions interactives', verified: 'Corrigé officiel vérifié',
+    loadingPdf: 'Chargement sécurisé du fichier PDF...', previewError: 'Impossible d’afficher le PDF',
+    retryLoad: 'Recharger le fichier', download: 'Télécharger (.pdf)', fullscreen: 'Ouvrir en plein écran',
+    officialSolution: 'Résumé du corrigé officiel vérifié', focus: 'Focus FAHAMNI actif',
+    myNote: 'Mes notes de révision :', aiExplanation: 'Explication IA (distincte du corrigé officiel)',
+    aiGuide: 'Guide IA (.pdf)', tutor: 'Tuteur pédagogique FAHAMNI AI', context: 'Contexte actif :',
+    simulate: 'Simuler un BAC blanc →', aiAnswer: 'Réponse FAHAMNI AI (contenu généré par IA)',
+    reset: 'Réinitialiser', teachingNotes: 'Notes pédagogiques IA (FAHAMNI)',
+    keyTopics: 'Notions clés de cette épreuve :', analyze: 'Analyser',
+    related: 'Épreuves similaires', uploadExam: 'Importer le PDF d’examen (administrateur)',
+    target: 'Document à ajouter', original: 'PDF original du sujet',
+    official: 'PDF du corrigé officiel', ai: 'PDF du corrigé pédagogique IA',
+    pdfLimit: 'Fichier PDF (12 Mo maximum, signature %PDF- vérifiée)',
+    close: 'Fermer', uploadLink: 'Importer et associer le PDF',
+    zoomOut: 'Dézoomer', zoomIn: 'Zoomer', resetZoom: 'Réinitialiser le zoom à 100 %',
+    revisionNote: 'Note de révision', hideNote: 'Masquer la note de révision',
+  },
+  en: {
+    archive: 'Exam Archive', coefficient: 'Coeff:', duration: 'Duration:',
+    uploadAdmin: 'Upload PDF (Admin)', retry: 'Retry', back: 'Back to Archive',
+    loading: 'Loading the official document from the archive...', subjectPdf: 'Exam Paper PDF',
+    solutionPdf: 'Official Solution PDF', interactive: 'Interactive Questions', verified: 'Verified Official Solution',
+    loadingPdf: 'Securely loading PDF...', previewError: 'Could not preview the PDF',
+    retryLoad: 'Retry Loading', download: 'Download (.pdf)', fullscreen: 'Open Full Screen',
+    officialSolution: 'Verified Official Solution Summary', focus: 'FAHAMNI Focus Active',
+    myNote: 'My revision notes:', aiExplanation: 'AI explanation (separate from official solution)',
+    aiGuide: 'AI Guide (.pdf)', tutor: 'FAHAMNI AI Tutor', context: 'Active context:',
+    simulate: 'Simulate a BAC mock exam →', aiAnswer: 'FAHAMNI AI Response (AI-generated content)',
+    reset: 'Reset', teachingNotes: 'FAHAMNI AI Teaching Notes',
+    keyTopics: 'Key concepts in this exam:', analyze: 'Analyze',
+    related: 'Related Exams', uploadExam: 'Upload Exam PDF (Admin)',
+    target: 'Document Target', original: 'Original Exam Paper PDF',
+    official: 'Official Ministry Solution PDF', ai: 'AI Teaching Solution PDF',
+    pdfLimit: 'PDF file (12 MB max; verified %PDF- header)',
+    close: 'Close', uploadLink: 'Upload & Link PDF',
+    zoomOut: 'Zoom out', zoomIn: 'Zoom in', resetZoom: 'Reset zoom to 100%',
+    revisionNote: 'Revision note', hideNote: 'Hide revision note',
+  },
+} as const;
 
 function formatDuration(minutes: number): string {
   const h = Math.floor(minutes / 60);
@@ -118,6 +185,7 @@ function formatBytes(bytes: number | null): string {
 }
 
 export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
+  uiLang = 'ar',
   paperId,
   initialMode = 'split',
   isMastered: fallbackMastered,
@@ -127,6 +195,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
   onSelectRelatedExam,
   onOpenSimulatorForSubject,
 }) => {
+  const copy = UI_COPY[uiLang];
   const interactivePaper = useMemo(
     () => EXAM_ARCHIVE_PAPERS.find((p) => p.id === paperId) ?? null,
     [paperId]
@@ -580,11 +649,11 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
               </div>
               <div className="flex items-center gap-3 text-xs text-on-surface-variant flex-wrap">
                 <span className="flex items-center gap-1">
-                  <Sliders className="w-3 h-3" aria-hidden="true" /> Coeff: <strong>{displayCoeff}</strong>
+                  <Sliders className="w-3 h-3" aria-hidden="true" /> {copy.coefficient} <strong>{displayCoeff}</strong>
                 </span>
                 <span>•</span>
                 <span className="flex items-center gap-1">
-                  <Timer className="w-3 h-3" aria-hidden="true" /> Durée: <strong>{displayDuration}</strong>
+                  <Timer className="w-3 h-3" aria-hidden="true" /> {copy.duration} <strong>{displayDuration}</strong>
                 </span>
                 {examDetail?.universityName && (
                   <>
@@ -646,7 +715,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                 className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary-fixed text-primary text-xs font-bold hover:bg-primary-fixed-dim transition-all cursor-pointer whitespace-nowrap"
               >
                 <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Upload PDF (Admin)</span>
+                <span>{copy.uploadAdmin}</span>
               </button>
             )}
 
@@ -685,7 +754,9 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                 <Download className="w-4 h-4 text-primary" aria-hidden="true" />
               )}
               <span>
-                {activeDownloadKind === 'official_solution' ? 'Télécharger Corrigé PDF' : 'Télécharger Sujet PDF'}
+                {activeDownloadKind === 'official_solution'
+                  ? uiLang === 'ar' ? 'تنزيل التصحيح PDF' : uiLang === 'fr' ? 'Télécharger le corrigé PDF' : 'Download Solution PDF'
+                  : uiLang === 'ar' ? 'تنزيل الموضوع PDF' : uiLang === 'fr' ? 'Télécharger le sujet PDF' : 'Download Exam PDF'}
               </span>
             </button>
 
@@ -721,7 +792,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                 onClick={loadExamDetail}
                 className="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface text-xs font-bold cursor-pointer hover:bg-surface-container-low transition-colors"
               >
-                Réessayer
+                {copy.retry}
               </button>
               <button
                 type="button"
@@ -729,7 +800,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                 className="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-bold cursor-pointer hover:bg-primary/90 transition-colors flex items-center gap-1.5"
               >
                 <Archive className="w-3.5 h-3.5" />
-                <span>Retour aux Archives</span>
+                <span>{copy.back}</span>
               </button>
             </div>
           </div>
@@ -738,7 +809,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
         {loadingDetail && !examDetail ? (
           <div className="bg-surface-container-lowest rounded-2xl p-12 flex items-center justify-center gap-2.5 text-sm text-on-surface-variant">
             <Loader2 className="w-5 h-5 animate-spin text-primary" aria-hidden="true" />
-            <span>Chargement du document officiel depuis l&apos;archive PostgreSQL...</span>
+            <span>{copy.loading}</span>
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -761,7 +832,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                       }`}
                     >
                       <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Sujet PDF</span>
+                      <span>{copy.subjectPdf}</span>
                     </button>
 
                     <button
@@ -775,7 +846,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                       }`}
                     >
                       <FileCheck2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Corrigé Officiel PDF</span>
+                      <span>{copy.solutionPdf}</span>
                     </button>
 
                     {interactivePaper && (
@@ -790,7 +861,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                         }`}
                       >
                         <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Questions Interactives</span>
+                        <span>{copy.interactive}</span>
                       </button>
                     )}
                   </div>
@@ -800,8 +871,8 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setZoom((z) => Math.max(80, z - 10))}
-                        aria-label="Réduire le zoom"
-                        title="Zoom Out"
+                        aria-label={copy.zoomOut}
+                        title={copy.zoomOut}
                         className="p-1 text-on-surface-variant hover:text-on-surface rounded cursor-pointer"
                       >
                         <Minus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -812,8 +883,8 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setZoom((z) => Math.min(130, z + 10))}
-                        aria-label="Augmenter le zoom"
-                        title="Zoom In"
+                        aria-label={copy.zoomIn}
+                        title={copy.zoomIn}
                         className="p-1 text-on-surface-variant hover:text-on-surface rounded cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -821,8 +892,8 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setZoom(100)}
-                        aria-label="Réinitialiser le zoom à 100 %"
-                        title="Reset Zoom"
+                        aria-label={copy.resetZoom}
+                        title={copy.resetZoom}
                         className="p-1 text-on-surface-variant hover:text-on-surface rounded cursor-pointer"
                       >
                         <Maximize2 className="w-3 h-3" aria-hidden="true" />
@@ -849,7 +920,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="text-xs font-bold flex items-center gap-1.5">
                         <ShieldCheck className="w-4 h-4 text-secondary shrink-0" aria-hidden="true" />
-                        CORRIGÉ OFFICIEL MINISTÈRE / ONEC — VÉRIFIÉ
+                        {copy.verified}
                       </span>
                       {officialSolution?.documentFilename && (
                         <span className="font-code-formula text-[10px] font-semibold">
@@ -869,19 +940,19 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                     {pdfLoading ? (
                       <div className="h-[740px] flex flex-col items-center justify-center gap-2.5 text-on-surface-variant text-xs">
                         <Loader2 className="w-6 h-6 animate-spin text-primary" aria-hidden="true" />
-                        <span>Chargement sécurisé du fichier PDF...</span>
+                        <span>{copy.loadingPdf}</span>
                       </div>
                     ) : pdfError ? (
                       <div className="h-[420px] flex flex-col items-center justify-center gap-3 p-6 text-center">
                         <AlertCircle className="w-8 h-8 text-error" aria-hidden="true" />
-                        <p className="text-sm font-bold text-on-surface">Impossible de prévisualiser le PDF</p>
+                        <p className="text-sm font-bold text-on-surface">{copy.previewError}</p>
                         <p className="text-xs text-on-surface-variant max-w-md">{pdfError}</p>
                         <button
                           type="button"
                           onClick={() => setPdfRefreshNonce((n) => n + 1)}
                           className="px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold cursor-pointer"
                         >
-                          Réessayer le chargement
+                          {copy.retryLoad}
                         </button>
                       </div>
                     ) : pdfBytes ? (
@@ -904,7 +975,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                               className="font-bold text-primary hover:underline flex items-center gap-1 cursor-pointer"
                             >
                               <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                              Télécharger (.pdf)
+                              {copy.download}
                             </button>
                             {pdfBlobUrl && (
                               <a
@@ -914,7 +985,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                                 className="font-semibold text-on-surface-variant hover:text-primary flex items-center gap-1"
                               >
                                 <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                                Ouvrir plein écran
+                                {copy.fullscreen}
                               </a>
                             )}
                           </div>
@@ -1060,10 +1131,10 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                                         >
                                           <StickyNote className="w-4 h-4 text-tertiary mt-0.5 shrink-0" aria-hidden="true" />
                                           <div className="flex-1 flex flex-col gap-1">
-                                            <span className="font-bold">Ma Note de révision:</span>
+                                            <span className="font-bold">{copy.myNote}</span>
                                             <textarea
                                               rows={2}
-                                              aria-label="Note de révision"
+                                              aria-label={copy.revisionNote}
                                               value={stickyNote}
                                               onChange={(e) => handleUpdateStickyNote(e.target.value)}
                                               className="w-full bg-surface-container-lowest/70 rounded p-1.5 text-xs text-on-tertiary-fixed focus:outline-none"
@@ -1071,7 +1142,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                                           </div>
                                           <button
                                             type="button"
-                                            aria-label="Masquer la note de révision"
+                                            aria-label={copy.hideNote}
                                             onClick={() => setShowStickyNote(false)}
                                             className="text-tertiary hover:text-on-tertiary-fixed cursor-pointer"
                                           >
@@ -1103,7 +1174,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                   <div className="px-3.5 py-2.5 rounded-xl bg-indigo-50 text-indigo-900 border border-indigo-200/80 flex items-center justify-between gap-2 flex-wrap text-[11px]">
                     <span className="font-bold flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5 text-indigo-600 shrink-0" aria-hidden="true" />
-                      Explication Pédagogique IA (Distincte du Corrigé Officiel Ministériel)
+                      {copy.aiExplanation}
                     </span>
                     <button
                       type="button"
@@ -1111,7 +1182,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                       className="font-bold text-indigo-700 hover:underline flex items-center gap-1 cursor-pointer"
                     >
                       <Download className="w-3 h-3" aria-hidden="true" />
-                      Guide IA (.pdf)
+                      {copy.aiGuide}
                     </button>
                   </div>
 
@@ -1122,7 +1193,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                       </div>
                       <div>
                         <h2 className="text-base font-bold text-on-surface">
-                          Tuteur Pédagogique FAHAMNI AI
+                          {copy.tutor}
                         </h2>
                         <p className="text-xs text-on-surface-variant">
                           {selectedEntry ? (
@@ -1135,7 +1206,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                             </>
                           ) : (
                             <>
-                              Contexte actif : <strong className="text-primary">{displaySubject}</strong> ·{' '}
+                              {copy.context} <strong className="text-primary">{displaySubject}</strong> ·{' '}
                               {displayProgram} {displayYear}
                             </>
                           )}
@@ -1147,7 +1218,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                       onClick={() => onOpenSimulatorForSubject(displaySubject)}
                       className="px-3 py-1.5 rounded-lg bg-primary-fixed text-primary text-xs font-bold hover:bg-primary-fixed-dim transition-colors cursor-pointer"
                     >
-                      Simuler en BAC Blanc →
+                      {copy.simulate}
                     </button>
                   </div>
 
@@ -1183,14 +1254,14 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-bold text-indigo-800 flex items-center gap-1.5">
                             <Sparkles className="w-4 h-4" aria-hidden="true" />
-                            Réponse Live FAHAMNI AI (Contenu Généré par IA)
+                            {copy.aiAnswer}
                           </span>
                           <button
                             type="button"
                             onClick={() => setAiFollowUp(null)}
                             className="text-xs text-primary font-semibold hover:underline cursor-pointer"
                           >
-                            Réinitialiser
+                            {copy.reset}
                           </button>
                         </div>
                         <p className="text-xs sm:text-sm text-on-surface leading-relaxed">
@@ -1264,7 +1335,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                               <Lightbulb className="w-4 h-4 text-secondary shrink-0 mt-0.5" aria-hidden="true" />
                               <div className="text-on-surface-variant leading-relaxed">
                                 <strong className="text-on-surface block mb-0.5">
-                                  Note Pédagogique :
+                                  {copy.teachingNotes}:
                                 </strong>
                                 <MathText text={selectedEntry.q.inspectorNote} />
                               </div>
@@ -1306,7 +1377,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                           <div className="p-4 rounded-xl bg-secondary-container/50 border border-secondary/20 flex flex-col gap-1.5">
                             <span className="text-xs font-bold text-on-secondary-container flex items-center gap-1.5">
                               <ShieldCheck className="w-4 h-4 text-secondary" aria-hidden="true" />
-                              Synthèse du Corrigé Officiel (Vérifié)
+                              {copy.officialSolution}
                             </span>
                             <p className="text-xs text-on-surface leading-relaxed">
                               {officialSolution.summaryText}
@@ -1329,7 +1400,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                         {examDetail?.topicsJson && examDetail.topicsJson.length > 0 && (
                           <div className="p-4 rounded-xl bg-surface-container-low flex flex-col gap-2">
                             <span className="text-xs font-bold text-on-surface">
-                              Notions clés couvertes dans cette épreuve :
+                              {copy.keyTopics}
                             </span>
                             <div className="flex flex-wrap gap-1.5">
                               {examDetail.topicsJson.map((topic) => (
@@ -1415,7 +1486,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                         ) : (
                           <SendHorizontal className="w-4 h-4" aria-hidden="true" />
                         )}
-                        <span>Analyser</span>
+                        <span>{copy.analyze}</span>
                       </button>
                     </div>
                   </div>
@@ -1429,7 +1500,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
         {relatedExams.length > 0 && (
           <section className="bg-surface-container-lowest rounded-2xl p-5 shadow-xs flex flex-col gap-3">
             <h3 className="text-sm font-bold text-on-surface">
-              Épreuves Similaires ({displayProgram})
+              {copy.related} ({displayProgram})
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               {relatedExams.map((rel) => (
@@ -1476,7 +1547,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
               </div>
               <button
                 type="button"
-                aria-label="Close modal"
+                aria-label={copy.close}
                 onClick={() => setUploadModalOpen(false)}
                 className="p-1.5 rounded-lg hover:bg-surface-container cursor-pointer"
               >
@@ -1486,7 +1557,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
 
             <form onSubmit={handleAdminUploadSubmit} className="flex flex-col gap-4">
               <label className="flex flex-col gap-1.5 text-xs font-semibold text-on-surface">
-                Document Target
+                {copy.target}
                 <select
                   value={uploadTarget}
                   onChange={(e) =>
@@ -1496,14 +1567,14 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                   }
                   className="h-10 px-3 rounded-xl bg-surface-container-low text-xs text-on-surface focus:outline-none"
                 >
-                  <option value="ORIGINAL_EXAM">Original Exam Subject PDF (Sujet)</option>
-                  <option value="OFFICIAL_SOLUTION">Official Ministry Solution PDF (Corrigé Officiel)</option>
-                  <option value="AI_SOLUTION">AI Pedagogical Solution PDF (Guide IA)</option>
+                  <option value="ORIGINAL_EXAM">{copy.original}</option>
+                  <option value="OFFICIAL_SOLUTION">{copy.official}</option>
+                  <option value="AI_SOLUTION">{copy.ai}</option>
                 </select>
               </label>
 
               <label className="flex flex-col gap-1.5 text-xs font-semibold text-on-surface">
-                PDF File (Max 12 MB · Verified %PDF- header)
+                {copy.pdfLimit}
                 <input
                   type="file"
                   accept="application/pdf,.pdf"
@@ -1544,7 +1615,7 @@ export const SideBySideViewerView: React.FC<SideBySideViewerViewProps> = ({
                   className="px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
                 >
                   {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Upload className="w-3.5 h-3.5" aria-hidden="true" />}
-                  <span>Upload & Link PDF</span>
+                  <span>{copy.uploadLink}</span>
                 </button>
               </div>
             </form>

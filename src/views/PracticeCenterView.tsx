@@ -28,9 +28,12 @@ import {
 import { FLASHCARDS_DATA } from '../data/curriculumData';
 import { MathText } from '../components/MathText';
 import { apiFetch, parseApiJson } from '../lib/api';
+import { t } from '../lib/i18n';
 import { notifyStudyProgressUpdated } from '../lib/studyProgressEvents';
+import { UiLang } from '../types';
 
 interface PracticeCenterViewProps {
+  uiLang?: UiLang;
   onLaunchSimulatorModal: () => void;
   onAskTutorTopic: (prompt: string, subject: string) => void;
 }
@@ -79,9 +82,43 @@ interface RecentAttemptRow {
 }
 
 export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
+  uiLang = 'ar',
   onLaunchSimulatorModal,
   onAskTutorTopic,
 }) => {
+  const copy = {
+    title: t(uiLang, 'practice.title'),
+    engine: t(uiLang, 'practice.engine'),
+    history: (count: number) => t(uiLang, 'practice.history', { count }),
+    simulator: t(uiLang, 'practice.simulator'),
+    quizzes: (count: number) => t(uiLang, 'practice.quizzes', { count }),
+    flashcards: t(uiLang, 'practice.flashcards'),
+    flip: t(uiLang, 'practice.flip'),
+    method: t(uiLang, 'practice.method'),
+    previous: t(uiLang, 'practice.previous'),
+    flipButton: t(uiLang, 'practice.flipButton'),
+    next: t(uiLang, 'practice.next'),
+    weakPoints: t(uiLang, 'practice.weakPoints'),
+    noWeakPoints: t(uiLang, 'practice.noWeakPoints'),
+    remediate: t(uiLang, 'practice.remediate'),
+    recentHistory: t(uiLang, 'practice.recentHistory'),
+    loading: t(uiLang, 'practice.loading'),
+    noExercises: t(uiLang, 'practice.noExercises'),
+    officialPrompt: t(uiLang, 'practice.officialPrompt'),
+    answerPrompt: t(uiLang, 'practice.answerPrompt'),
+    aiHint: t(uiLang, 'practice.aiHint'),
+    draft: t(uiLang, 'practice.draft'),
+    socraticHint: t(uiLang, 'practice.socraticHint'),
+    avoid: t(uiLang, 'practice.avoid'),
+    quickDraft: t(uiLang, 'practice.quickDraft'),
+    detailedReview: t(uiLang, 'practice.detailedReview'),
+    score: t(uiLang, 'practice.score'),
+    aiReview: t(uiLang, 'practice.aiReview'),
+    accuracy: t(uiLang, 'practice.accuracy'),
+    startExam: t(uiLang, 'practice.startExam'),
+    recommendations: t(uiLang, 'practice.recommendations'),
+    coach: t(uiLang, 'practice.coach'),
+  };
   const [activeTab, setActiveTab] = useState<'diagnostic' | 'weakpoints' | 'flashcards'>('diagnostic');
   const [exerciseTypeFilter, setExerciseTypeFilter] = useState<'ALL' | 'MCQ' | 'TRUE_FALSE' | 'PROBLEM_SOLVING'>('ALL');
 
@@ -323,7 +360,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
           <div className="flex items-center gap-3 flex-wrap">
             <span className="px-3 py-1 rounded-full bg-primary-container text-on-primary text-xs font-bold uppercase tracking-wider shadow-sm flex items-center gap-1.5">
               <Bolt className="w-3.5 h-3.5" aria-hidden="true" />
-              PostgreSQL Practice Engine
+              {copy.engine}
             </span>
             <span className="text-xs text-on-surface-variant font-semibold">
               QCM · Vrai/Faux · Rédaction · Examens Blancs
@@ -332,7 +369,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
             <span className="text-xs text-secondary font-bold">Auto-Correction &amp; Barème ONEC</span>
           </div>
           <h1 className="font-display-heading text-3xl font-extrabold text-on-surface tracking-tight">
-            Practice Center &amp; BAC Simulator{' '}
+            {copy.title}{' '}
             <span className="text-primary font-arabic font-semibold text-2xl lg:text-3xl">
               (مركز التدريب الذكي)
             </span>
@@ -349,7 +386,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
             className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-on-surface-variant hover:text-on-surface text-xs font-semibold transition-colors cursor-pointer"
           >
             <History className="w-4 h-4" aria-hidden="true" />
-            Historique ({recentAttempts.length})
+            {copy.history(recentAttempts.length)}
           </button>
           <button
             type="button"
@@ -357,7 +394,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
             className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-surface-container-lowest text-primary text-xs font-bold shadow-sm transition-all cursor-pointer"
           >
             <Sliders className="w-4 h-4 text-secondary" aria-hidden="true" />
-            Simulateur Wilaya ONEC
+            {copy.simulator}
           </button>
         </div>
       </div>
@@ -379,7 +416,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
           }`}
         >
           <BarChart2 className="w-4 h-4 text-primary" aria-hidden="true" />
-          <span>Exercices &amp; Quiz ({exercises.length})</span>
+          <span>{copy.quizzes(exercises.length)}</span>
         </button>
 
         <button
@@ -421,7 +458,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
           }`}
         >
           <Layers className="w-4 h-4" aria-hidden="true" />
-          <span>Flashcards &amp; Formules (حفظ القوانين)</span>
+          <span>{copy.flashcards}</span>
         </button>
       </div>
 
@@ -454,7 +491,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                 {!cardFlipped ? (
                   <>
                     <span className="text-[11px] uppercase tracking-wider text-on-surface-variant font-bold">
-                      Cliquez pour retourner la carte
+                      {copy.flip}
                     </span>
                     <div className="text-2xl font-bold text-primary">
                       <MathText text={FLASHCARDS_DATA[cardIndex].frontLatex} pureLatex displayMode />
@@ -463,7 +500,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                 ) : (
                   <>
                     <span className="text-[11px] uppercase tracking-wider text-secondary font-bold">
-                      Règle &amp; Méthode ONEC
+                      {copy.method}
                     </span>
                     <p className="text-sm sm:text-base text-on-surface max-w-xl leading-relaxed">
                       <MathText text={FLASHCARDS_DATA[cardIndex].backExplanation} />
@@ -484,7 +521,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                   }}
                   className="px-4 py-2 rounded-lg bg-surface-container-low text-xs font-semibold hover:bg-surface-container cursor-pointer"
                 >
-                  ← Carte précédente
+                  {copy.previous}
                 </button>
                 <button
                   type="button"
@@ -493,7 +530,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                   className="px-4 py-2 rounded-lg bg-primary-fixed text-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 >
                   <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
-                  Retourner
+                  {copy.flipButton}
                 </button>
                 <button
                   type="button"
@@ -503,7 +540,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                   }}
                   className="px-4 py-2 rounded-lg bg-primary-container text-on-primary text-xs font-bold hover:bg-primary cursor-pointer"
                 >
-                  Carte suivante →
+                  {copy.next}
                 </button>
               </div>
             </div>
@@ -514,7 +551,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <div>
                     <h2 className="text-lg font-bold text-on-surface">
-                      Points Faibles Détectés (معالجة نقاط الضعف)
+                      {copy.weakPoints}
                     </h2>
                     <p className="text-xs text-on-surface-variant mt-0.5">
                       Notions issues de vos erreurs enregistrées dans PostgreSQL.
@@ -527,7 +564,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
 
                 {detectedWeakTopics.length === 0 ? (
                   <div className="p-5 rounded-xl bg-surface-container-low text-xs text-on-surface-variant">
-                    Aucun point faible enregistré pour le moment. Soumettez quelques exercices dans l&apos;onglet <strong>Exercices &amp; Quiz</strong> pour générer votre diagnostic personnalisé.
+                    {copy.noWeakPoints}
                   </div>
                 ) : (
                   <div className="flex flex-col gap-3">
@@ -556,7 +593,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                           className="px-4 py-2 rounded-lg bg-primary-container text-on-primary text-xs font-bold hover:bg-primary flex items-center gap-1.5 cursor-pointer shrink-0"
                         >
                           <Play className="w-3.5 h-3.5" aria-hidden="true" />
-                          Remédier avec IA
+                          {copy.remediate}
                         </button>
                       </div>
                     ))}
@@ -568,7 +605,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
               <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col gap-4">
                 <h2 className="text-lg font-bold text-on-surface flex items-center gap-2">
                   <History className="w-4 h-4 text-primary" aria-hidden="true" />
-                  Historique Récent des Sessions (PostgreSQL)
+                  {copy.recentHistory}
                 </h2>
                 {recentAttempts.length === 0 ? (
                   <p className="text-xs text-on-surface-variant">
@@ -667,11 +704,11 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                   className="bg-surface-container-lowest rounded-2xl p-12 flex items-center justify-center gap-2 text-sm text-on-surface-variant"
                 >
                   <Loader2 className="w-5 h-5 animate-spin text-primary" aria-hidden="true" />
-                  <span>Chargement de la banque d&apos;exercices PostgreSQL...</span>
+                  <span>{copy.loading}</span>
                 </div>
               ) : !currentExercise ? (
                 <div className="bg-surface-container-lowest rounded-2xl p-10 text-center text-sm text-on-surface-variant">
-                  Aucun exercice trouvé pour ce filtre.
+                  {copy.noExercises}
                 </div>
               ) : (
                 <>
@@ -746,7 +783,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                     <div className="flex flex-col gap-3">
                       <div className="flex items-center justify-between flex-wrap gap-2">
                         <span className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
-                          Énoncé Officiel Algérien
+                          {copy.officialPrompt}
                         </span>
                         <span className="text-xs font-code-formula text-secondary font-semibold bg-secondary-container/40 px-2.5 py-0.5 rounded-full">
                           {currentExercise.sourceTag}
@@ -778,7 +815,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                           className="text-xs font-bold text-on-surface-variant uppercase tracking-wider flex items-center gap-1.5"
                         >
                           <PenTool className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
-                          Rédigez votre démonstration étape par étape (Correction IA Barème ONEC) :
+                          {copy.answerPrompt}
                         </label>
                         <textarea
                           id="practice-written-answer"
@@ -886,7 +923,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                           ) : (
                             <Lightbulb className="w-4 h-4 text-secondary" aria-hidden="true" />
                           )}
-                          <span>Indice IA (sans révéler la solution)</span>
+                          <span>{copy.aiHint}</span>
                         </button>
 
                         {currentExercise.exerciseType !== 'PROBLEM_SOLVING' && (
@@ -897,7 +934,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                             className="flex items-center gap-1.5 px-3 py-2.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface-variant text-xs font-semibold transition-all cursor-pointer"
                           >
                             <Edit3 className="w-4 h-4" aria-hidden="true" />
-                            <span>Brouillon</span>
+                            <span>{copy.draft}</span>
                           </button>
                         )}
 
@@ -972,7 +1009,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                         <div className="flex items-center justify-between">
                           <span className="font-bold text-secondary flex items-center gap-1.5">
                             <Sparkles className="w-4 h-4" aria-hidden="true" />
-                            Indice Socratique FAHAMNI
+                            {copy.socraticHint}
                           </span>
                           <span className="px-2 py-0.5 rounded bg-surface-container-lowest text-primary font-bold">
                             {hintData.keyConcept}
@@ -982,7 +1019,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                           <MathText text={hintData.hint} />
                         </p>
                         <p className="text-tertiary font-semibold">
-                          Piège à éviter : <MathText text={hintData.trapToAvoid} />
+                          {copy.avoid} <MathText text={hintData.trapToAvoid} />
                         </p>
                       </div>
                     )}
@@ -1003,7 +1040,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                           htmlFor="practice-scratchpad"
                           className="text-xs font-bold text-on-surface"
                         >
-                          Brouillon Rapide (المسوّدة)
+                          {copy.quickDraft}
                         </label>
                         <textarea
                           id="practice-scratchpad"
@@ -1025,10 +1062,10 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                           <FileCheck2 className="w-5 h-5 text-secondary" aria-hidden="true" />
                           <div>
                             <h3 className="text-sm sm:text-base font-bold text-on-surface">
-                              Correction Détaillée &amp; Enregistrement PostgreSQL
+                              {copy.detailedReview}
                             </h3>
                             <span className="text-xs text-on-surface-variant">
-                              Score obtenu :{' '}
+                              {copy.score}{' '}
                               <strong className="font-code-formula text-primary">
                                 {currentOutcome.earnedPoints} / {currentOutcome.maxPoints} pts ({currentOutcome.accuracyPercent}%)
                               </strong>
@@ -1051,7 +1088,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
                       {currentOutcome.aiFeedback && (
                         <div className="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-950 leading-relaxed">
                           <strong className="block mb-1 text-indigo-800">
-                            Évaluation IA sur votre rédaction (Barème ONEC) :
+                            {copy.aiReview}
                           </strong>
                           <MathText text={currentOutcome.aiFeedback} />
                         </div>
@@ -1114,7 +1151,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
           <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-on-surface-variant">
-                Précision Réelle (PostgreSQL)
+                {copy.accuracy}
               </span>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[10px] font-bold">
                 <Verified className="w-3 h-3" aria-hidden="true" /> Live
@@ -1148,12 +1185,12 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
               className="w-full py-2.5 px-4 rounded-xl bg-primary-container text-on-primary text-xs font-bold hover:bg-primary transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
             >
               <Timer className="w-4 h-4" aria-hidden="true" />
-              Lancer Examen Blanc (Chronométré)
+              {copy.startExam}
             </button>
           </div>
 
           <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col gap-3">
-            <h3 className="text-sm font-bold text-on-surface">Recommandations Personnalisées</h3>
+            <h3 className="text-sm font-bold text-on-surface">{copy.recommendations}</h3>
             <p className="text-xs text-on-surface-variant leading-relaxed">
               Alternez entre <strong>QCM rapides</strong>, <strong>Vrai/Faux</strong> pour sécuriser les définitions du cours, et <strong>Rédaction IA</strong> pour maîtriser le barème officiel au 0.25 pt.
             </p>
@@ -1167,7 +1204,7 @@ export const PracticeCenterView: React.FC<PracticeCenterViewProps> = ({
               }
               className="w-full py-2.5 px-4 rounded-xl bg-surface-container-low hover:bg-primary-fixed text-primary text-xs font-bold transition-colors cursor-pointer"
             >
-              Demander un Coaching au Tuteur IA →
+              {copy.coach}
             </button>
           </div>
         </aside>

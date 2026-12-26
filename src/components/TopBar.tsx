@@ -199,7 +199,14 @@ export const TopBar: React.FC<TopBarProps> = ({
         notifications?: NotificationRow[];
         unreadCount?: number;
         insight?: PeakWindowInsight;
-      }>(res, uiLang === 'ar' ? 'تعذر تحديث التذكيرات.' : 'Unable to evaluate reminders.');
+      }>(
+        res,
+        uiLang === 'ar'
+          ? 'تعذر تحديث التذكيرات.'
+          : uiLang === 'fr'
+            ? 'Impossible de vérifier les rappels.'
+            : 'Unable to evaluate reminders.'
+      );
       if (errorMessage || !data) {
         setNotifError(errorMessage);
         return;
@@ -214,7 +221,13 @@ export const TopBar: React.FC<TopBarProps> = ({
         setPeakInsight(data.insight);
       }
     } catch {
-      setNotifError(uiLang === 'ar' ? 'تعذر تحديث التذكيرات.' : 'Unable to evaluate reminders.');
+      setNotifError(
+        uiLang === 'ar'
+          ? 'تعذر تحديث التذكيرات.'
+          : uiLang === 'fr'
+            ? 'Impossible de vérifier les rappels.'
+            : 'Unable to evaluate reminders.'
+      );
     } finally {
       setSyncingSmart(false);
     }

@@ -21,7 +21,7 @@ import {
   Verified,
   Wand2,
 } from 'lucide-react';
-import { PageId } from '../types';
+import { PageId, UiLang } from '../types';
 import { MathText } from '../components/MathText';
 import { apiFetch, parseApiJson } from '../lib/api';
 import {
@@ -30,10 +30,155 @@ import {
 } from '../lib/studyProgressEvents';
 
 interface LearningRoadmapViewProps {
+  uiLang?: UiLang;
   onAskTutorTopic: (prompt: string, subject: string) => void;
   onNavigate: (page: PageId) => void;
   onGoalsUpdated?: () => Promise<void> | void;
 }
+
+const UI_COPY = {
+  ar: {
+    loading: 'جارٍ تحميل مسارك والدروس الرقمية...',
+    loadError: 'تعذر تحميل مساري التعليمي',
+    retry: 'إعادة المحاولة',
+    title: 'مساري التعليمي والدروس الرقمية',
+    subtitle: 'دروس تفاعلية منظمة حسب المواد والمعاملات الرسمية. أكمل الدروس لتحديث تقدمك.',
+    personalGoal: 'الهدف الشخصي',
+    globalProgress: 'التقدم العام:',
+    courseTime: 'وقت الدروس المكتملة:',
+    activePath: 'المسار النشط',
+    streak: 'سلسلة الدراسة:',
+    days: 'يوم',
+    completion: 'معدل الإكمال:',
+    lessonProgress: 'تقدم الدروس الرقمية',
+    completedLessons: 'دروس مكتملة',
+    nextLesson: 'الدرس التالي المقترح',
+    readLesson: 'اقرأ الدرس',
+    studyAi: 'ادرس مع الأستاذ الذكي',
+    allDone: 'أكملت كل الدروس المنشورة! انتقل إلى المواضيع أو المحاكاة.',
+    goals: 'أهداف التعلم ووتيرته اليومية',
+    goalsDesc: 'تؤثر هذه الأهداف في لوحة التحكم وحساب تقدمك وخطط الدراسة.',
+    dailyGoal: 'هدف الدراسة اليومي',
+    targetAverage: 'المعدل المستهدف',
+    saveGoals: 'حفظ أهدافي',
+    coefficientPlan: 'خطة المعاملات الرسمية',
+    coefficient: 'المعامل',
+    basedOnGoal: 'تعتمد على هدفك',
+    weekly: 'أسبوعياً',
+    recommendedAllocation: 'التوزيع المقترح:',
+    lessons: 'دروس',
+    spacedPlan: 'جدول المراجعة المتباعدة',
+    spacedDesc: 'مرتبط بالدروس المكتملة ونقاط الضعف المكتشفة في مركز التدريب.',
+    reviseAi: 'راجع مع الأستاذ الذكي',
+    courses: 'المواد والدروس الرقمية',
+    selectCourse: 'اختر مادة لقراءة الدروس التفاعلية وحفظ تقدمك.',
+    activeSubjects: 'مواد نشطة',
+    lesson: 'درس',
+    aiPlan: 'خطة ذكية لهذه المادة',
+    completed: 'مكتملة',
+    formulas: 'القوانين والنقاط الأساسية',
+    linkedPapers: 'عرض المواضيع المرتبطة',
+    recommended: 'الدروس المقترحة',
+    prioritized: 'مرتبة حسب مستواك ومعاملاتك ونتائجك في مركز التدريب:',
+    congratulations: 'أحسنت! أكملت جميع الدروس المتاحة.',
+    spaced: 'المراجعة المتباعدة',
+    synced: 'متزامن',
+  },
+  fr: {
+    loading: 'Chargement de votre parcours et des leçons numériques...',
+    loadError: 'Impossible de charger mon parcours d’apprentissage',
+    retry: 'Réessayer',
+    title: 'Mon parcours et mes cours numériques',
+    subtitle: 'Des leçons interactives structurées par matière et coefficient officiel. Terminez-les pour actualiser votre progression.',
+    personalGoal: 'Objectif personnel',
+    globalProgress: 'Progression globale :',
+    courseTime: 'Temps des cours validés :',
+    activePath: 'Parcours actif',
+    streak: 'Série :',
+    days: 'jours',
+    completion: 'Taux d’accomplissement :',
+    lessonProgress: 'Progression des leçons numériques',
+    completedLessons: 'leçons validées',
+    nextLesson: 'Prochaine leçon recommandée',
+    readLesson: 'Lire la leçon',
+    studyAi: 'Étudier avec l’IA',
+    allDone: 'Toutes les leçons sont validées ! Passez aux annales ou aux simulations.',
+    goals: 'Objectifs d’apprentissage et rythme quotidien',
+    goalsDesc: 'Ces objectifs alimentent votre tableau de bord, vos statistiques et vos plans FAHAMNI AI.',
+    dailyGoal: 'Objectif quotidien d’étude',
+    targetAverage: 'Moyenne cible',
+    saveGoals: 'Enregistrer mes objectifs',
+    coefficientPlan: 'Planificateur par coefficients officiels',
+    coefficient: 'Coeff.',
+    basedOnGoal: 'Basé sur votre objectif',
+    weekly: 'semaine',
+    recommendedAllocation: 'Répartition conseillée :',
+    lessons: 'leçons',
+    spacedPlan: 'Calendrier de révision espacée',
+    spacedDesc: 'Synchronisé avec vos leçons terminées et les points faibles du centre d’entraînement.',
+    reviseAi: 'Réviser avec l’IA',
+    courses: 'Matières et cours numériques',
+    selectCourse: 'Sélectionnez une matière pour consulter les leçons et enregistrer votre progression.',
+    activeSubjects: 'matières actives',
+    lesson: 'leçon',
+    aiPlan: 'Plan IA pour cette matière',
+    completed: 'validées',
+    formulas: 'Formules et notions clés',
+    linkedPapers: 'Voir les sujets associés',
+    recommended: 'Leçons recommandées',
+    prioritized: 'Priorisées selon votre niveau, vos coefficients et vos résultats au centre d’entraînement :',
+    congratulations: 'Félicitations ! Toutes les leçons disponibles sont terminées.',
+    spaced: 'Révision espacée',
+    synced: 'Synchronisé',
+  },
+  en: {
+    loading: 'Loading your learning path and digital lessons...',
+    loadError: 'Could not load My Learning',
+    retry: 'Retry',
+    title: 'My Learning Path & Digital Courses',
+    subtitle: 'Interactive lessons organized by subject and official coefficients. Complete lessons to update your progress.',
+    personalGoal: 'Personal Goal',
+    globalProgress: 'Overall progress:',
+    courseTime: 'Completed lesson time:',
+    activePath: 'Active Path',
+    streak: 'Study streak:',
+    days: 'days',
+    completion: 'Completion rate:',
+    lessonProgress: 'Digital Lesson Progress',
+    completedLessons: 'lessons completed',
+    nextLesson: 'Next Recommended Lesson',
+    readLesson: 'Read Lesson',
+    studyAi: 'Study with AI',
+    allDone: 'All published lessons are complete! Move on to exam papers or mock exams.',
+    goals: 'Learning Goals & Daily Pace',
+    goalsDesc: 'These goals guide your dashboard, progress calculations, and FAHAMNI AI study plans.',
+    dailyGoal: 'Daily Study Goal',
+    targetAverage: 'Target Grade',
+    saveGoals: 'Save My Goals',
+    coefficientPlan: 'Official Coefficient Planner',
+    coefficient: 'Coeff.',
+    basedOnGoal: 'Based on your target',
+    weekly: 'week',
+    recommendedAllocation: 'Recommended allocation:',
+    lessons: 'lessons',
+    spacedPlan: 'Spaced Revision Schedule',
+    spacedDesc: 'Synced with completed lessons and weak topics found in the Practice Center.',
+    reviseAi: 'Review with AI',
+    courses: 'Subjects & Digital Courses',
+    selectCourse: 'Select a subject to read interactive lessons and save your progress.',
+    activeSubjects: 'active subjects',
+    lesson: 'lesson',
+    aiPlan: 'AI plan for this subject',
+    completed: 'completed',
+    formulas: 'Formulas & Key Takeaways',
+    linkedPapers: 'View Related Papers',
+    recommended: 'Recommended Lessons',
+    prioritized: 'Prioritized by your level, coefficients, and Practice Center results:',
+    congratulations: 'Congratulations! You completed all available lessons.',
+    spaced: 'Spaced Repetition',
+    synced: 'Synced',
+  },
+} as const;
 
 interface LessonItem {
   id: number;
@@ -115,10 +260,12 @@ interface LearningWorkspaceResponse {
 }
 
 export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
+  uiLang = 'ar',
   onAskTutorTopic,
   onNavigate,
   onGoalsUpdated,
 }) => {
+  const copy = UI_COPY[uiLang];
   const [workspace, setWorkspace] = useState<LearningWorkspaceResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -243,7 +390,7 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
       <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3 px-6">
         <Loader2 className="w-8 h-8 text-primary animate-spin" />
         <p className="text-sm font-semibold text-on-surface-variant">
-          Chargement de votre parcours et leçons numériques...
+          {copy.loading}
         </p>
       </div>
     );
@@ -254,7 +401,7 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
       <div className="max-w-2xl mx-auto my-12 p-6 rounded-2xl bg-error-container text-on-error-container flex flex-col gap-4">
         <div className="flex items-center gap-2">
           <AlertCircle className="w-5 h-5" />
-          <h2 className="font-bold text-sm">Impossible de charger My Learning</h2>
+          <h2 className="font-bold text-sm">{copy.loadError}</h2>
         </div>
         <p className="text-xs">{error}</p>
         <div>
@@ -263,7 +410,7 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
             onClick={() => void loadWorkspace()}
             className="px-4 py-2 rounded-lg bg-on-error-container text-surface-container-lowest text-xs font-bold cursor-pointer"
           >
-            Réessayer
+            {copy.retry}
           </button>
         </div>
       </div>
@@ -301,7 +448,7 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
             </div>
 
             <h1 className="font-display-heading text-2xl sm:text-3xl font-extrabold text-on-surface tracking-tight mt-1">
-              My Learning Path &amp; Digital Courses
+              {copy.title}
               <span className="block text-xl sm:text-2xl text-primary font-bold mt-1 font-arabic">
                 مساري التعليمي والدروس الرقمية التفاعلية
               </span>
@@ -322,7 +469,7 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
               </div>
               <div className="flex flex-col">
                 <span className="text-[11px] text-on-surface-variant uppercase font-semibold">
-                  Objectif Personnel
+                  {copy.personalGoal}
                 </span>
                 <span className="text-base text-on-surface font-bold">
                   {student.targetGrade.toFixed(2)} / 20
@@ -333,7 +480,7 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-xs text-on-surface-variant">Avancement global :</span>
+              <span className="text-xs text-on-surface-variant">{copy.globalProgress}</span>
               <span className="text-xs px-2.5 py-1 rounded-lg bg-secondary-container text-on-secondary-container font-bold font-code-formula">
                 {overallStats.completedLessons}/{overallStats.totalLessons} ({overallStats.overallCompletionPercent}%)
               </span>
@@ -369,7 +516,7 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
             })}
           </div>
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-on-surface-variant">Temps cours validés :</span>
+            <span className="text-on-surface-variant">{copy.courseTime}</span>
             <span className="font-code-formula text-secondary font-bold">
               {overallStats.totalLessonStudyMinutes} min
             </span>
@@ -400,20 +547,20 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="px-3 py-1 rounded-full bg-on-primary/20 text-on-primary text-xs font-bold uppercase tracking-wider">
-                    Parcours Actif • {student.educationLevel}
+                    {copy.activePath} • {student.educationLevel}
                   </span>
                   <span className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-container text-on-secondary-container text-xs font-bold">
-                    Série : {student.studyStreakDays} jour(s)
+                    {copy.streak} {student.studyStreakDays} {copy.days}
                   </span>
                 </div>
                 <span className="font-code-formula text-xs text-on-primary-container font-semibold">
-                  Taux d&apos;accomplissement : {overallStats.overallCompletionPercent}%
+                  {copy.completion} {overallStats.overallCompletionPercent}%
                 </span>
               </div>
 
               <div className="flex flex-col gap-2">
                 <div className="flex justify-between items-center text-xs text-on-primary-container">
-                  <span>Progression Globale des Leçons Numériques</span>
+                  <span>{copy.lessonProgress}</span>
                   <span className="font-bold text-on-primary">
                     {overallStats.completedLessons} / {overallStats.totalLessons} leçons validées
                   </span>
@@ -434,7 +581,7 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
                     </div>
                     <div className="flex flex-col">
                       <span className="text-[11px] text-on-primary-container uppercase tracking-wide">
-                        Prochaine Leçon Recommandée • {nextLesson.subjectName} (Coeff {nextLesson.coefficient})
+                        {copy.nextLesson} • {nextLesson.subjectName} ({copy.coefficient} {nextLesson.coefficient})
                       </span>
                       <span className="text-sm sm:text-base text-on-primary font-bold">
                         {nextLesson.title}
@@ -454,7 +601,7 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
                       }}
                       className="px-4 py-2.5 rounded-xl bg-on-primary/15 hover:bg-on-primary/25 text-on-primary text-xs font-bold cursor-pointer"
                     >
-                      Lire la leçon
+                      {copy.readLesson}
                     </button>
                     <button
                       type="button"
@@ -467,13 +614,13 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
                       className="px-4 py-2.5 rounded-xl bg-secondary-fixed text-on-secondary-fixed hover:bg-secondary-fixed-dim transition-all text-xs font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
                     >
                       <Play className="w-3.5 h-3.5 fill-current" />
-                      Étudier avec IA
+                      {copy.studyAi}
                     </button>
                   </div>
                 </div>
               ) : (
                 <div className="bg-surface-container-lowest/10 rounded-2xl p-4 text-xs text-on-primary font-semibold">
-                  Toutes les leçons publiées sont validées ! Passez aux annales ou aux simulations BAC Blanc.
+                  {copy.allDone}
                 </div>
               )}
             </div>
@@ -487,17 +634,17 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
             >
               <div>
                 <h3 className="text-lg font-bold text-on-surface">
-                  Mes Objectifs d&apos;Apprentissage &amp; Rythme Quotidien
+                  {copy.goals}
                 </h3>
                 <p className="text-xs text-on-surface-variant mt-1">
-                  Ces objectifs pilotent votre tableau de bord, le calcul de vos progrès et les plans générés par FAHAMNI AI.
+                  {copy.goalsDesc}
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                 <div className="p-4 rounded-2xl bg-surface-container-low flex flex-col gap-3">
                   <div className="flex items-center justify-between text-xs font-bold">
-                    <span>Objectif Quotidien d&apos;Étude</span>
+                    <span>{copy.dailyGoal}</span>
                     <span className="font-code-formula text-primary text-base">
                       {goalMinutesDraft} min/j
                     </span>
@@ -520,7 +667,7 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
 
                 <div className="p-4 rounded-2xl bg-surface-container-low flex flex-col gap-3">
                   <div className="flex items-center justify-between text-xs font-bold">
-                    <span>Moyenne Cible ({student.educationLevel})</span>
+                    <span>{copy.targetAverage} ({student.educationLevel})</span>
                     <span className="font-code-formula text-secondary text-base">
                       {targetGradeDraft.toFixed(2)} / 20
                     </span>
@@ -553,7 +700,7 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
                   className="px-5 py-2.5 rounded-xl bg-primary-container text-on-primary hover:bg-primary text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-55"
                 >
                   {savingGoals ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                  <span>Enregistrer mes objectifs</span>
+                  <span>{copy.saveGoals}</span>
                 </button>
               </div>
             </form>
@@ -561,10 +708,10 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
             <div className="rounded-3xl bg-surface-container-lowest p-6 lg:p-8 shadow-sm flex flex-col gap-5">
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <h3 className="text-lg font-bold text-on-surface">
-                  Planificateur par Coefficients Officiels (Total = {totalCoeffs})
+                  {copy.coefficientPlan} (Total = {totalCoeffs})
                 </h3>
                 <span className="text-xs text-on-surface-variant">
-                  Basé sur votre objectif de {student.dailyGoalMinutes} min/j
+                  {copy.basedOnGoal} {student.dailyGoalMinutes} min/j
                 </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -586,7 +733,7 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
                         </span>
                         <h4 className="text-sm font-bold text-on-surface">{s.name}</h4>
                         <span className="text-xs text-on-surface-variant">
-                          Allocation conseillée : <strong>{weeklyHours}h / semaine</strong> ({s.completedLessons}/{s.totalLessons} leçons)
+                          {copy.recommendedAllocation} <strong>{weeklyHours}h / {copy.weekly}</strong> ({s.completedLessons}/{s.totalLessons} {copy.lessons})
                         </span>
                       </div>
                       <span className="font-code-formula text-lg font-bold text-secondary shrink-0">
@@ -602,10 +749,10 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-lg font-bold text-on-surface">
-                    Planning de Révision Espacée (Ebbinghaus)
+                    {copy.spacedPlan} (Ebbinghaus)
                   </h3>
                   <p className="text-xs text-on-surface-variant">
-                    Synchronisé avec vos leçons complétées et les points faibles détectés au Centre de Pratique.
+                    {copy.spacedDesc}
                   </p>
                 </div>
                 <Clock className="w-5 h-5 text-primary" />
@@ -634,7 +781,7 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
                       }
                       className="px-3.5 py-2 rounded-xl bg-primary-container text-on-primary text-xs font-bold hover:bg-primary cursor-pointer shrink-0"
                     >
-                      Réviser avec IA
+                      {copy.reviseAi}
                     </button>
                   </div>
                 ))}
@@ -647,14 +794,14 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="text-lg font-bold text-on-surface tracking-tight">
-                      Matières &amp; Cours Numériques
+                      {copy.courses}
                     </h3>
                     <p className="text-xs text-on-surface-variant">
-                      Sélectionnez une matière pour lire les leçons interactives et enregistrer votre progression.
+                      {copy.selectCourse}
                     </p>
                   </div>
                   <span className="text-xs font-bold text-primary bg-surface-container px-2.5 py-1 rounded-md">
-                    {subjectGroups.length} matières actives
+                    {subjectGroups.length} {copy.activeSubjects}
                   </span>
                 </div>
 
@@ -739,7 +886,7 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
                         className="px-3.5 py-2 rounded-xl bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer"
                       >
                         <Sparkles className="w-3.5 h-3.5" />
-                        Plan IA pour cette matière
+                        {copy.aiPlan}
                       </button>
                     </div>
                   </div>
@@ -845,7 +992,7 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
                                         className="px-3 py-2 rounded-xl bg-surface-container-lowest text-on-surface text-xs font-semibold hover:bg-surface-container-high flex items-center gap-1.5 cursor-pointer shadow-xs"
                                       >
                                         <BookOpen className="w-3.5 h-3.5 text-primary" />
-                                        <span>{isExpanded ? 'Masquer' : 'Lire la leçon'}</span>
+                                        <span>{isExpanded ? (uiLang === 'ar' ? 'إخفاء' : uiLang === 'fr' ? 'Masquer' : 'Hide') : copy.readLesson}</span>
                                         {isExpanded ? (
                                           <ChevronUp className="w-3.5 h-3.5" />
                                         ) : (
@@ -878,7 +1025,7 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
                                       {lesson.keyFormulas.length > 0 && (
                                         <div className="flex flex-col gap-2">
                                           <span className="text-[11px] font-bold uppercase tracking-wider text-primary">
-                                            Formules &amp; Points Clés à Retenir
+                                            {copy.formulas}
                                           </span>
                                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                             {lesson.keyFormulas.map((formula, idx) => (
@@ -900,7 +1047,7 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
                                           className="text-xs font-semibold text-primary hover:underline flex items-center gap-1.5 cursor-pointer"
                                         >
                                           <History className="w-3.5 h-3.5" />
-                                          Voir les annales liées
+                                          {copy.linkedPapers}
                                         </button>
                                         <button
                                           type="button"
@@ -940,15 +1087,15 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
           <div className="rounded-2xl bg-surface-container-lowest p-6 shadow-sm flex flex-col gap-4">
             <div className="flex items-center gap-2">
               <Brain className="w-5 h-5 text-primary" />
-              <h3 className="text-base font-bold text-on-surface">Leçons Recommandées</h3>
+              <h3 className="text-base font-bold text-on-surface">{copy.recommended}</h3>
             </div>
             <p className="text-xs text-on-surface-variant leading-relaxed">
-              Priorisées automatiquement selon votre niveau ({student.educationLevel}), vos coefficients et vos résultats au Centre de Pratique :
+              {copy.prioritized}
             </p>
             <div className="flex flex-col gap-2.5">
               {recommendedLessons.length === 0 ? (
                 <div className="p-3 rounded-xl bg-secondary-container/30 text-xs text-secondary font-semibold">
-                  Félicitations ! Toutes les leçons actuelles sont complétées.
+                  {copy.congratulations}
                 </div>
               ) : (
                 recommendedLessons.map((rec) => (
@@ -982,8 +1129,8 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
           {/* Spaced Repetition Quick Queue */}
           <div className="rounded-2xl bg-surface-container-lowest p-6 shadow-sm flex flex-col gap-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-on-surface">Spaced Repetition (Ebbinghaus)</h3>
-              <span className="text-[11px] font-bold text-secondary">Synchronisé</span>
+              <h3 className="text-base font-bold text-on-surface">{copy.spaced} (Ebbinghaus)</h3>
+              <span className="text-[11px] font-bold text-secondary">{copy.synced}</span>
             </div>
             <div className="flex flex-col gap-2.5">
               {revisionSchedule.slice(0, 4).map((q) => (
@@ -1014,7 +1161,7 @@ export const LearningRoadmapView: React.FC<LearningRoadmapViewProps> = ({
                     }
                     className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-primary-container text-on-primary hover:bg-primary cursor-pointer shrink-0"
                   >
-                    Réviser
+                    {copy.reviseAi}
                   </button>
                 </div>
               ))}

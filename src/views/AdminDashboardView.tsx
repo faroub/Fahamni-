@@ -23,6 +23,7 @@ import {
   AdminOverviewData,
   AdminTab,
 } from './admin/adminTypes';
+import { UiLang } from '../types';
 import { AdminOverviewTab } from './admin/AdminOverviewTab';
 import { AdminStudentsTab } from './admin/AdminStudentsTab';
 import { AdminExamsTab } from './admin/AdminExamsTab';
@@ -30,7 +31,7 @@ import { AdminContentTab } from './admin/AdminContentTab';
 import { AdminTaxonomyTab } from './admin/AdminTaxonomyTab';
 import { AdminBillingAuditTab } from './admin/AdminBillingAuditTab';
 
-export const AdminDashboardView: React.FC = () => {
+export const AdminDashboardView: React.FC<{ uiLang?: UiLang }> = ({ uiLang = 'ar' }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

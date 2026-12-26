@@ -95,6 +95,8 @@ function FahamniWorkspace() {
   const {
     account,
     aiUsage,
+    uiLang,
+    setUiLang,
     loading,
     authError,
     signInWithGoogle,
@@ -106,7 +108,6 @@ function FahamniWorkspace() {
 
   const currentRoute = useCurrentRoute();
 
-  const [uiLang, setUiLang] = useState<UiLang>('ar');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [pendingTutorRequest, setPendingTutorRequest] = useState<PendingTutorRequest | null>(
@@ -149,12 +150,6 @@ function FahamniWorkspace() {
       }
     };
   }, []);
-
-  useEffect(() => {
-    if (account?.preferredLang) {
-      setUiLang(account.preferredLang);
-    }
-  }, [account?.preferredLang]);
 
   useEffect(() => {
     document.documentElement.dir = uiLang === 'ar' ? 'rtl' : 'ltr';
@@ -479,6 +474,7 @@ function FahamniWorkspace() {
             >
               {currentRoute.pageId === 'ai-tutor' && (
                 <AITutorView
+                  uiLang={uiLang}
                   profile={profile}
                   pendingRequest={pendingTutorRequest}
                   onConsumePendingRequest={handleConsumePendingRequest}
@@ -497,6 +493,7 @@ function FahamniWorkspace() {
 
               {currentRoute.pageId === 'pdf-viewer' && (
                 <SideBySideViewerView
+                  uiLang={uiLang}
                   paperId={selectedPaperId}
                   initialMode={viewerInitialMode}
                   isMastered={masteredPaperIds.includes(selectedPaperId)}
@@ -513,6 +510,7 @@ function FahamniWorkspace() {
 
               {currentRoute.pageId === 'practice-center' && (
                 <PracticeCenterView
+                  uiLang={uiLang}
                   onLaunchSimulatorModal={() => {
                     setSimulatorInitialSubject('Mathématiques');
                     setSimulatorModalOpen(true);
@@ -524,6 +522,7 @@ function FahamniWorkspace() {
               {currentRoute.pageId === 'active-exam' && (
                 activeSimConfig ? (
                   <ActiveExamSessionView
+                    uiLang={uiLang}
                     config={activeSimConfig}
                     profile={profile}
                     onExitSession={() => {
@@ -570,6 +569,7 @@ function FahamniWorkspace() {
 
               {currentRoute.pageId === 'my-learning' && (
                 <LearningRoadmapView
+                  uiLang={uiLang}
                   onAskTutorTopic={(prompt, subj) => handleCreateTutorSession(prompt, subj)}
                   onNavigate={handleNavigate}
                   onGoalsUpdated={refreshAccount}
@@ -577,15 +577,19 @@ function FahamniWorkspace() {
               )}
 
               {currentRoute.pageId === 'my-progress' && (
-                <ProgressAnalyticsView onNavigateToPractice={() => handleNavigate('practice-center')} />
+                <ProgressAnalyticsView
+                  uiLang={uiLang}
+                  onNavigateToPractice={() => handleNavigate('practice-center')}
+                />
               )}
 
               {currentRoute.pageId === 'achievements' && (
-                <AchievementsView onNavigate={handleNavigate} />
+                <AchievementsView uiLang={uiLang} onNavigate={handleNavigate} />
               )}
 
               {currentRoute.pageId === 'profile-settings' && (
                 <ProfileSettingsView
+                  uiLang={uiLang}
                   profile={profile}
                   onSaveProfile={handleSaveProfileToDb}
                   onOpenRechargeModal={() => setUpgradeModalOpen(true)}
@@ -594,7 +598,7 @@ function FahamniWorkspace() {
               )}
 
               {currentRoute.pageId === 'admin-dashboard' && account.role === 'ADMIN' && (
-                <AdminDashboardView />
+                <AdminDashboardView uiLang={uiLang} />
               )}
             </Suspense>
           </ViewErrorBoundary>
@@ -604,6 +608,7 @@ function FahamniWorkspace() {
       <Suspense fallback={null}>
         {simulatorModalOpen && (
           <WilayaSimulatorModal
+            uiLang={uiLang}
             open={simulatorModalOpen}
             initialSubject={simulatorInitialSubject}
             onClose={() => setSimulatorModalOpen(false)}

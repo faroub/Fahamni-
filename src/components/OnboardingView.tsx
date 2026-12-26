@@ -337,7 +337,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
           {step === 2 && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <label className="flex flex-col gap-1.5 text-xs font-semibold text-on-surface">
-                <span>{uiLang === 'ar' ? 'الاسم الكامل (باللاتينية)' : 'Full Name'}</span>
+                <span>{uiLang === 'ar' ? 'الاسم الكامل (باللاتينية)' : uiLang === 'fr' ? 'Nom complet' : 'Full Name'}</span>
                 <input
                   type="text"
                   value={fullName}
@@ -350,7 +350,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
               </label>
 
               <label className="flex flex-col gap-1.5 text-xs font-semibold text-on-surface">
-                <span>{uiLang === 'ar' ? 'الاسم بالعربية (اختياري)' : 'Arabic Name (Optional)'}</span>
+                <span>{uiLang === 'ar' ? 'الاسم بالعربية (اختياري)' : uiLang === 'fr' ? 'Nom en arabe (facultatif)' : 'Arabic Name (Optional)'}</span>
                 <input
                   type="text"
                   dir="rtl"
@@ -364,7 +364,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
               <label className="flex flex-col gap-1.5 text-xs font-semibold text-on-surface">
                 <span className="flex items-center gap-1.5">
                   <MapPin className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
-                  {uiLang === 'ar' ? 'الولاية' : 'Wilaya'}
+                  {uiLang === 'ar' ? 'الولاية' : uiLang === 'fr' ? 'Wilaya' : 'Wilaya'}
                 </span>
                 <select
                   value={wilaya}
@@ -407,7 +407,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 <div className="flex items-center justify-between text-xs font-semibold">
                   <span className="flex items-center gap-1.5 text-on-surface">
                     <Target className="w-4 h-4 text-primary" aria-hidden="true" />
-                    {uiLang === 'ar' ? 'الهدف الدراسي اليومي' : 'Daily Learning Goal'}
+                    {uiLang === 'ar' ? 'الهدف الدراسي اليومي' : uiLang === 'fr' ? 'Objectif d’étude quotidien' : 'Daily Learning Goal'}
                   </span>
                   <span className="font-code-formula font-bold text-primary">
                     {dailyGoalMinutes} min / day
@@ -434,7 +434,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <label className="flex flex-col gap-1.5 text-xs font-semibold text-on-surface">
-                  <span>{uiLang === 'ar' ? 'المعدل المستهدف (/20)' : 'Target Grade (/20)'}</span>
+                  <span>{uiLang === 'ar' ? 'المعدل المستهدف (/20)' : uiLang === 'fr' ? 'Moyenne cible (/20)' : 'Target Grade (/20)'}</span>
                   <input
                     type="number"
                     min={10}
@@ -447,7 +447,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 </label>
 
                 <label className="flex flex-col gap-1.5 text-xs font-semibold text-on-surface">
-                  <span>{uiLang === 'ar' ? 'لغة الشرح المفضلة' : 'AI Tutor Dialect'}</span>
+                  <span>{uiLang === 'ar' ? 'لغة الشرح المفضلة' : uiLang === 'fr' ? 'Langue du tuteur IA' : 'AI Tutor Dialect'}</span>
                   <select
                     value={preferredDialect}
                     onChange={(e) =>
@@ -462,7 +462,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 </label>
 
                 <label className="flex flex-col gap-1.5 text-xs font-semibold text-on-surface">
-                  <span>{uiLang === 'ar' ? 'الأسلوب البيداغوجي' : 'Teaching Style'}</span>
+                  <span>{uiLang === 'ar' ? 'الأسلوب البيداغوجي' : uiLang === 'fr' ? 'Style pédagogique' : 'Teaching Style'}</span>
                   <select
                     value={pedagogicStyle}
                     onChange={(e) =>
@@ -488,7 +488,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 className="px-4 py-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-xs font-bold text-on-surface flex items-center gap-1.5 cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
-                <span>{uiLang === 'ar' ? 'السابق' : 'Back'}</span>
+                <span>{uiLang === 'ar' ? 'السابق' : uiLang === 'fr' ? 'Précédent' : 'Back'}</span>
               </button>
             ) : (
               <span className="text-xs text-on-surface-variant">{account.email}</span>
@@ -500,7 +500,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 onClick={() => setStep((s) => (s === 1 ? 2 : 3))}
                 className="px-5 py-2.5 rounded-xl bg-primary-container hover:bg-primary text-on-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
-                <span>{uiLang === 'ar' ? 'التالي' : 'Continue'}</span>
+                <span>{uiLang === 'ar' ? 'التالي' : uiLang === 'fr' ? 'Continuer' : 'Continue'}</span>
                 <ArrowRight className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
               </button>
             ) : (

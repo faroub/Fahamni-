@@ -12,10 +12,11 @@ import {
   X,
 } from 'lucide-react';
 import { WILAYA_CENTERS } from '../data/curriculumData';
-import { SimulationConfig, WilayaCenter } from '../types';
+import { SimulationConfig, UiLang, WilayaCenter } from '../types';
 import { useBodyScrollLock, useModalFocusTrap } from '../lib/a11y';
 
 interface WilayaSimulatorModalProps {
+  uiLang?: UiLang;
   open: boolean;
   initialSubject?: string;
   onClose: () => void;
@@ -30,6 +31,7 @@ const SUBJECT_OPTIONS = [
 ];
 
 export const WilayaSimulatorModal: React.FC<WilayaSimulatorModalProps> = ({
+  uiLang = 'ar',
   open,
   initialSubject = 'Mathématiques',
   onClose,

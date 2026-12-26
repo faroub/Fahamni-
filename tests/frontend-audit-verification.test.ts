@@ -240,6 +240,9 @@ async function main() {
     assert.equal(t('ar', 'common.loading'), 'جاري التحميل...');
     assert.equal(t('fr', 'common.loading'), 'Chargement...');
     assert.equal(t('en', 'common.loading'), 'Loading...');
+    assert.equal(t('ar', 'practice.history', { count: 3 }), 'السجل (3)');
+    assert.equal(t('fr', 'practice.quizzes', { count: 5 }), 'Exercices et quiz (5)');
+    assert.equal(t('en', 'practice.history', { count: 2 }), 'History (2)');
   });
 
   await runTest('parseApiJson handles JSON success, structured server errors, HTML 502 pages, and empty bodies', async () => {

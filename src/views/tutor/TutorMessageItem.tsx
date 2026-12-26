@@ -17,9 +17,10 @@ import {
   isArtifactEnvelope,
   isTutorStructured,
 } from './tutorTypes';
-import { StudentProfile, TutorStructuredResponse } from '../../types';
+import { StudentProfile, TutorStructuredResponse, UiLang } from '../../types';
 
 interface TutorMessageItemProps {
+  uiLang: UiLang;
   msg: DbMessage;
   profile: StudentProfile;
   studentInitials: string;
@@ -33,6 +34,7 @@ interface TutorMessageItemProps {
 }
 
 export const TutorMessageItem: React.FC<TutorMessageItemProps> = ({
+  uiLang,
   msg,
   profile,
   studentInitials,
@@ -44,6 +46,32 @@ export const TutorMessageItem: React.FC<TutorMessageItemProps> = ({
   onFeedback,
   onDownloadAttachment,
 }) => {
+  const copy = {
+    ar: {
+      tutor: 'معلّم فهمني الذكي', artifact: 'محتوى تعليمي:', explanation: 'الشرح:',
+      expression: 'التعبير الرياضي المستهدف', chart: 'مخطط السلوك الرياضي',
+      interpretation: 'تفسير تعليمي', trap: 'خطأ امتحاني يجب تجنبه',
+      hideCurve: 'إخفاء المنحنى', drawCurve: 'رسم المنحنى',
+      helpful: 'هل كان هذا الشرح مفيدًا؟', useful: 'مفيد', improve: 'يحتاج إلى تحسين',
+      objective: 'الهدف:', download: 'تنزيل',
+    },
+    fr: {
+      tutor: 'Tuteur FAHAMNI AI', artifact: 'Contenu pédagogique :', explanation: 'Explication :',
+      expression: 'Expression analytique ciblée', chart: 'Schéma du comportement analytique',
+      interpretation: 'Interprétation pédagogique', trap: 'Piège d’examen à éviter',
+      hideCurve: 'Masquer la courbe', drawCurve: 'Tracer la courbe',
+      helpful: 'Cette explication vous a-t-elle aidé ?', useful: 'Utile', improve: 'À améliorer',
+      objective: 'Objectif :', download: 'Télécharger',
+    },
+    en: {
+      tutor: 'FAHAMNI AI Tutor', artifact: 'Learning content:', explanation: 'Explanation:',
+      expression: 'Target analytical expression', chart: 'Analytical behavior diagram',
+      interpretation: 'Learning interpretation', trap: 'Exam pitfall to avoid',
+      hideCurve: 'Hide curve', drawCurve: 'Plot curve',
+      helpful: 'Was this explanation helpful?', useful: 'Helpful', improve: 'Needs improvement',
+      objective: 'Goal:', download: 'Download',
+    },
+  }[uiLang];
   return (
     <div
       className={`flex gap-3 md:gap-4 max-w-4xl ${
@@ -76,7 +104,7 @@ export const TutorMessageItem: React.FC<TutorMessageItemProps> = ({
       <div className="flex flex-col gap-2 min-w-0 flex-1">
         <div className="flex items-center gap-2 text-[11px] text-on-surface-variant">
           <span className="font-bold text-on-surface">
-            {msg.role === 'user' ? profile.fullName : 'Tuteur FAHAMNI AI'}
+            {msg.role === 'user' ? profile.fullName : copy.tutor}
           </span>
           <span>•</span>
           <span className="font-code-formula">{formatTime(msg.createdAt)}</span>
@@ -100,7 +128,7 @@ export const TutorMessageItem: React.FC<TutorMessageItemProps> = ({
             {msg.id > 0 && (
               <button
                 type="button"
-                aria-label={`Télécharger ${msg.attachmentName}`}
+                aria-label={`${copy.download} ${msg.attachmentName}`}
                 onClick={() => void onDownloadAttachment(msg)}
                 className="p-1.5 rounded-lg hover:bg-surface-container text-primary cursor-pointer shrink-0"
               >
@@ -117,7 +145,7 @@ export const TutorMessageItem: React.FC<TutorMessageItemProps> = ({
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-primary flex items-center gap-1.5 uppercase tracking-wider">
                 <Sparkles className="w-4 h-4" aria-hidden="true" />
-                Artefact Pédagogique : {msg.structuredJson.artifactType}
+                {copy.artifact} {msg.structuredJson.artifactType}
               </span>
             </div>
             <h3 className="font-display-heading text-base font-bold text-on-surface">
@@ -173,7 +201,7 @@ export const TutorMessageItem: React.FC<TutorMessageItemProps> = ({
                         </div>
                         {userSel !== undefined && (
                           <p className="text-[11px] text-on-surface-variant pt-1">
-                            <span className="font-bold">Explication :</span>{' '}
+                            <span className="font-bold">{copy.explanation}</span>{' '}
                             <MathText text={q.explanation} />
                           </p>
                         )}
@@ -200,7 +228,7 @@ export const TutorMessageItem: React.FC<TutorMessageItemProps> = ({
                         ))}
                       </ul>
                       <span className="text-[11px] font-semibold text-secondary block pt-1">
-                        Objectif : {wk.practiceMilestone}
+                        {copy.objective} {wk.practiceMilestone}
                       </span>
                     </div>
                   ))}
@@ -239,7 +267,7 @@ export const TutorMessageItem: React.FC<TutorMessageItemProps> = ({
             {msg.structuredJson.expressionLatex && (
               <div className="p-4 rounded-xl bg-surface-container-lowest shadow-xs flex flex-col items-center justify-center gap-2 text-center">
                 <span className="text-[11px] text-on-surface-variant font-bold uppercase tracking-wider">
-                  Expression Analytique Ciblée
+                  {copy.expression}
                 </span>
                 <div className="text-lg md:text-xl text-primary font-bold overflow-x-auto max-w-full">
                   <MathText
@@ -288,7 +316,7 @@ export const TutorMessageItem: React.FC<TutorMessageItemProps> = ({
               <div className="p-4 rounded-xl bg-surface-container-lowest shadow-xs flex flex-col gap-3">
                 <span className="text-xs font-bold text-on-surface flex items-center gap-1.5">
                   <LineChart className="w-4 h-4 text-primary" />
-                  Schéma de Comportement Analytique
+                  {copy.chart}
                 </span>
                 <svg
                   viewBox="0 0 420 150"
@@ -320,12 +348,12 @@ export const TutorMessageItem: React.FC<TutorMessageItemProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div className="p-3 rounded-xl bg-surface-container-low text-xs text-on-surface-variant leading-relaxed">
                 <span className="font-bold text-primary block mb-1">
-                  Interprétation Pédagogique
+                  {copy.interpretation}
                 </span>
                 <MathText text={msg.structuredJson.geometricNote} />
               </div>
               <div className="p-3 rounded-xl bg-error-container/40 text-xs text-on-error-container leading-relaxed">
-                <span className="font-bold block mb-1">Piège d&apos;Examen à Éviter</span>
+                <span className="font-bold block mb-1">{copy.trap}</span>
                 <MathText text={msg.structuredJson.trapWarning} />
               </div>
             </div>
@@ -351,7 +379,7 @@ export const TutorMessageItem: React.FC<TutorMessageItemProps> = ({
                   className="px-3 py-1.5 rounded-lg bg-surface-container text-on-surface text-xs font-semibold hover:bg-surface-container-high transition-colors flex items-center gap-1.5 cursor-pointer"
                 >
                   <LineChart className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
-                  <span>{showCurveMap[msg.id] ? 'Masquer Courbe' : 'Tracer Courbe'}</span>
+                  <span>{showCurveMap[msg.id] ? copy.hideCurve : copy.drawCurve}</span>
                 </button>
               </div>
             </div>
@@ -366,7 +394,7 @@ export const TutorMessageItem: React.FC<TutorMessageItemProps> = ({
         {/* Persisted Feedback Controls for AI-generated messages */}
         {msg.isAiGenerated && msg.id > 0 && (
           <div className="flex items-center gap-2 text-[11px] text-on-surface-variant">
-            <span>Cette explication vous a-t-elle aidé ?</span>
+            <span>{copy.helpful}</span>
             <button
               type="button"
               aria-pressed={msg.feedbackRating === 1}
@@ -378,7 +406,7 @@ export const TutorMessageItem: React.FC<TutorMessageItemProps> = ({
               }`}
             >
               <ThumbsUp className="w-3 h-3" aria-hidden="true" />
-              <span>Utile</span>
+              <span>{copy.useful}</span>
             </button>
             <button
               type="button"
@@ -391,7 +419,7 @@ export const TutorMessageItem: React.FC<TutorMessageItemProps> = ({
               }`}
             >
               <ThumbsDown className="w-3 h-3" aria-hidden="true" />
-              <span>À améliorer</span>
+              <span>{copy.improve}</span>
             </button>
           </div>
         )}

@@ -603,6 +603,7 @@ async function main() {
         render(
           React.createElement(ProfileSettingsView, {
             profile: makeStudentProfile(),
+            uiLang: 'fr',
             onSaveProfile: async () => {
               throw new Error('Save rejected by server');
             },
@@ -614,7 +615,7 @@ async function main() {
         fireEvent.click(saveBtn);
         await screen.findByText(/Save rejected by server/i);
 
-        const billingTab = screen.getByRole('button', { name: /Abonnement & Crédits DZD/i });
+        const billingTab = screen.getByRole('button', { name: /Abonnement et crédits DZD/i });
         fireEvent.click(billingTab);
         await screen.findByText(/Billing service unavailable/i);
       }
@@ -711,6 +712,7 @@ async function main() {
       async () => {
         render(
           React.createElement(ExamArchiveView, {
+            uiLang: 'en',
             masteredPaperIds: [],
             onOpenExam: (slug, mode) => {
               openedPaper = { slug, mode };

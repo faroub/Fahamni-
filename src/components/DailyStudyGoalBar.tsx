@@ -341,7 +341,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
                   ·
                 </span>
                 <span className="text-xs font-bold text-secondary font-code-formula tabular-nums animate-streak-banner">
-                  +{recentDeltaMinutes}{uiLang === 'ar' ? 'د ملموسة' : 'm synced'}
+                  +{recentDeltaMinutes}{uiLang === 'ar' ? 'د تمت مزامنتها' : uiLang === 'fr' ? ' min synchronisées' : 'm synced'}
                 </span>
               </>
             )}
@@ -354,7 +354,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
                   {completedExercises}
                 </span>
                 <span className="font-code-formula tabular-nums">
-                  / {targetExercises} {uiLang === 'ar' ? 'تمارين' : 'exercises'} ({displayPct}%)
+                  / {targetExercises} {uiLang === 'ar' ? 'تمارين' : uiLang === 'fr' ? 'exercices' : 'exercises'} ({displayPct}%)
                 </span>
                 <span aria-hidden="true">·</span>
                 <span className="font-code-formula tabular-nums font-semibold text-secondary">
@@ -373,7 +373,7 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
                   {Math.floor(effectiveMinutes)}{uiLang === 'ar' ? 'د' : 'm'}
                 </span>
                 <span className="font-code-formula tabular-nums">
-                  / {dailyGoal}{uiLang === 'ar' ? 'د الهدف' : 'm target'} ({displayPct}%)
+                  / {dailyGoal}{uiLang === 'ar' ? 'د الهدف' : uiLang === 'fr' ? ' min objectif' : 'm target'} ({displayPct}%)
                 </span>
                 <span aria-hidden="true">·</span>
                 <span className="font-code-formula tabular-nums font-semibold text-secondary">
@@ -559,8 +559,8 @@ export const DailyStudyGoalBar: React.FC<DailyStudyGoalBarProps> = ({
           <span>{isExerciseMode ? threeQuarterMark : `${threeQuarterMark}m`}</span>
           <span className={isGoalReached ? 'text-secondary font-bold' : 'text-on-surface font-semibold'}>
             {isExerciseMode
-              ? `${targetExercises} ${uiLang === 'ar' ? 'تمرين هدف' : uiLang === 'fr' ? 'ex Goal' : 'ex Goal'}`
-              : `${dailyGoal}${uiLang === 'ar' ? 'د هدف' : 'm Goal'}`}
+              ? `${targetExercises} ${uiLang === 'ar' ? 'تمرين هدف' : uiLang === 'fr' ? 'ex. objectif' : 'ex Goal'}`
+              : `${dailyGoal}${uiLang === 'ar' ? 'د هدف' : uiLang === 'fr' ? ' min objectif' : 'm Goal'}`}
           </span>
         </div>
       </div>

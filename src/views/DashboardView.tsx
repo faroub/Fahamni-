@@ -482,7 +482,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <span className="text-xs text-on-surface-variant">/ {nextMilestone.dateLabel}</span>
                 </div>
                 <span className="text-[11px] text-secondary font-semibold">
-                  {uiLang === 'ar' ? 'الرزنامة الرسمية' : 'Algerian Official Calendar'} · {nextMilestone.badge}
+                  {uiLang === 'ar' ? 'الرزنامة الرسمية' : uiLang === 'fr' ? 'Calendrier officiel algérien' : 'Algerian Official Calendar'} · {nextMilestone.badge}
                 </span>
               </div>
             ) : (
@@ -494,7 +494,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   {levelLabel} · {profile.branch || 'Scolaire'}
                 </span>
                 <span className="text-[11px] text-secondary font-semibold">
-                  {uiLang === 'ar' ? 'منهاج وزارة التربية الوطنية' : 'Ministère de l’Éducation'}
+                  {uiLang === 'ar' ? 'منهاج وزارة التربية الوطنية' : uiLang === 'fr' ? 'Ministère de l’Éducation' : 'Ministry of National Education'}
                 </span>
               </div>
             )}
@@ -841,7 +841,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             <span className="font-code-formula">Coeff {course.coefficient}</span>
                             <span aria-hidden="true">·</span>
                             <span className="font-code-formula text-secondary font-semibold">
-                              {course.progressPercent}% {uiLang === 'ar' ? 'مكتمل' : 'Complete'}
+                              {course.progressPercent}% {uiLang === 'ar' ? 'مكتمل' : uiLang === 'fr' ? 'terminé' : 'Complete'}
                             </span>
                           </div>
                           <h3 className="text-base text-on-surface font-bold mt-0.5">

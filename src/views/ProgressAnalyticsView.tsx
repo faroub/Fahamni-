@@ -22,8 +22,10 @@ import {
 import { apiFetch, parseApiJson } from '../lib/api';
 import { triggerBlobDownload } from '../lib/i18n';
 import { subscribeStudyProgressUpdated } from '../lib/studyProgressEvents';
+import { UiLang } from '../types';
 
 interface ProgressAnalyticsViewProps {
+  uiLang?: UiLang;
   onNavigateToPractice: () => void;
 }
 
@@ -143,24 +145,201 @@ interface ProgressAnalyticsResponse {
   }[];
 }
 
-const TIMEFRAME_LABELS: Record<TimeframeKey, string> = {
-  week: 'Cette Semaine',
-  month: 'Ce Mois',
-  term2: 'Trimestre 2 (90j)',
-  year: 'Global Année',
-};
+const UI_COPY = {
+  ar: {
+    loading: 'جارٍ تحميل إحصائيات تقدمك الدراسي...',
+    error: 'تعذر تحميل إحصائيات التقدم',
+    retry: 'إعادة المحاولة',
+    analyzed: 'جلسات تم تحليلها',
+    goal: 'الهدف:',
+    dossier: 'ملف المترشح',
+    engine: 'محرك التحليلات وإتقان المنهج',
+    title: 'تقدمي وإحصائياتي',
+    description: 'تابع وقت الدراسة ودقة التمارين ونتائج المحاكاة ومدى إتقان المواد من سجل تقدمك.',
+    export: 'تصدير التقرير الرسمي',
+    recalculate: 'إعادة حساب المؤشرات',
+    lastSync: 'آخر مزامنة:',
+    studyTime: 'وقت الدراسة الفعلي',
+    estimatedAi: 'تقدير الذكاء الاصطناعي (منفصل):',
+    streak: 'سلسلة الدراسة الحالية',
+    consecutive: 'أيام متتالية',
+    activeDays: 'أيام نشطة',
+    record: 'الرقم القياسي:',
+    exercises: 'التمارين والامتحانات التجريبية',
+    graded: 'جلسات تم تصحيحها',
+    mockExams: 'امتحانات تجريبية',
+    estimatedGrade: 'العلامة المتوقعة',
+    target: 'الهدف الشخصي:',
+    papersViewed: 'مواضيع تمت مشاهدتها',
+    weeklyActivity: 'نشاط الدراسة الأسبوعي',
+    competency: 'مصفوفة الكفاءات الرسمية',
+    weakTopics: 'المحاور التي تحتاج إلى مراجعة والتوصيات',
+    practice: 'تدرّب الآن ←',
+    remediate: 'ابدأ المعالجة',
+    noWeakTopics: 'لم يتم اكتشاف نقاط ضعف بعد. حل تمارين أو امتحاناً تجريبياً لإنشاء تشخيصك.',
+    recent: 'النتائج الأخيرة (التمارين والامتحانات التجريبية)',
+    latest: 'الأحدث',
+    noAttempts: 'لا توجد محاولات مسجلة في هذه الفترة.',
+    startExercise: 'ابدأ تمريناً ←',
+    subject: 'المادة',
+    coefficient: 'المعامل',
+    grade: 'العلامة',
+    status: 'الحالة',
+    score: 'النتيجة',
+    duration: 'المدة',
+    date: 'التاريخ',
+    achievements: 'الإنجازات والمحطات',
+    badges: 'أوسمة مكتسبة',
+    formulas: 'المنهجية وصيغ الحساب (مصدر موحد بتوقيت UTC)',
+    reference: 'المرجع:',
+    week: 'هذا الأسبوع',
+    month: 'هذا الشهر',
+    term: 'الفصل الثاني (90 يوماً)',
+    year: 'السنة كاملة',
+    veryGood: 'امتياز',
+    good: 'جيد جداً',
+    fairlyGood: 'جيد',
+    pass: 'مقبول',
+    improve: 'بحاجة إلى تحسين',
+  },
+  fr: {
+    loading: 'Calcul de vos statistiques de progression en direct...',
+    error: 'Erreur de chargement des statistiques',
+    retry: 'Réessayer',
+    analyzed: 'session(s) analysée(s)',
+    goal: 'Objectif :',
+    dossier: 'Dossier candidat',
+    engine: 'Moteur d’analyse et de maîtrise du programme',
+    title: 'Mon progrès et mes statistiques',
+    description: 'Suivez votre temps d’étude, vos résultats aux exercices et simulations BAC, ainsi que votre maîtrise par matière.',
+    export: 'Exporter le rapport ONEC',
+    recalculate: 'Recalculer les indicateurs',
+    lastSync: 'Dernière synchronisation :',
+    studyTime: 'Temps d’étude réel',
+    estimatedAi: 'Estimation IA (séparée) :',
+    streak: 'Série d’étude actuelle',
+    consecutive: 'jours consécutifs',
+    activeDays: 'jours actifs',
+    record: 'Record :',
+    exercises: 'Exercices et examens blancs',
+    graded: 'sessions corrigées',
+    mockExams: 'examen(s) blanc(s)',
+    estimatedGrade: 'Note estimée',
+    target: 'Objectif personnel :',
+    papersViewed: 'sujet(s) consulté(s)',
+    weeklyActivity: 'Activité d’étude hebdomadaire',
+    competency: 'Matrice des compétences ONEC',
+    weakTopics: 'Thèmes à revoir et recommandations',
+    practice: 'S’entraîner →',
+    remediate: 'Lancer la remédiation',
+    noWeakTopics: 'Aucun thème faible détecté. Résolvez des exercices ou un examen blanc pour créer votre diagnostic.',
+    recent: 'Résultats récents (exercices et examens blancs)',
+    latest: 'derniers',
+    noAttempts: 'Aucune tentative enregistrée sur cette période.',
+    startExercise: 'Commencer un exercice →',
+    subject: 'Matière',
+    coefficient: 'Coeff.',
+    grade: 'Note',
+    status: 'Statut',
+    score: 'Score',
+    duration: 'Durée',
+    date: 'Date',
+    achievements: 'Réussites et jalons',
+    badges: 'badges débloqués',
+    formulas: 'Méthodologie et formules de calcul (source unique UTC)',
+    reference: 'Référence :',
+    week: 'Cette semaine',
+    month: 'Ce mois',
+    term: 'Trimestre 2 (90 j)',
+    year: 'Année complète',
+    veryGood: 'Très bien',
+    good: 'Bien',
+    fairlyGood: 'Assez bien',
+    pass: 'Passable',
+    improve: 'Objectif à renforcer',
+  },
+  en: {
+    loading: 'Loading your progress analytics...',
+    error: 'Could not load progress analytics',
+    retry: 'Retry',
+    analyzed: 'sessions analyzed',
+    goal: 'Goal:',
+    dossier: 'Candidate profile',
+    engine: 'Analytics & Curriculum Mastery Engine',
+    title: 'My Progress & Analytics',
+    description: 'Track study time, exercise accuracy, mock exam results, and subject mastery from your learning history.',
+    export: 'Export ONEC Report',
+    recalculate: 'Recalculate Metrics',
+    lastSync: 'Last sync:',
+    studyTime: 'Actual Study Time',
+    estimatedAi: 'AI estimate (separate):',
+    streak: 'Current Study Streak',
+    consecutive: 'consecutive days',
+    activeDays: 'active days',
+    record: 'Record:',
+    exercises: 'Exercises & Mock Exams',
+    graded: 'graded sessions',
+    mockExams: 'mock exam(s)',
+    estimatedGrade: 'Estimated Grade',
+    target: 'Personal target:',
+    papersViewed: 'papers viewed',
+    weeklyActivity: 'Weekly Study Activity',
+    competency: 'ONEC Competency Matrix',
+    weakTopics: 'Topics to Review & Priority Recommendations',
+    practice: 'Practice →',
+    remediate: 'Start Review',
+    noWeakTopics: 'No weak topics found. Solve exercises or a mock exam to generate your personalized diagnosis.',
+    recent: 'Recent Results (Exercises & Mock Exams)',
+    latest: 'latest',
+    noAttempts: 'No attempts recorded during this period.',
+    startExercise: 'Start an Exercise →',
+    subject: 'Subject',
+    coefficient: 'Coeff.',
+    grade: 'Grade',
+    status: 'Status',
+    score: 'Score',
+    duration: 'Duration',
+    date: 'Date',
+    achievements: 'Achievements & Milestones',
+    badges: 'badges unlocked',
+    formulas: 'Methodology & Calculation Formulas (UTC source of truth)',
+    reference: 'Reference:',
+    week: 'This Week',
+    month: 'This Month',
+    term: 'Term 2 (90 days)',
+    year: 'Full Year',
+    veryGood: 'Very Good',
+    good: 'Good',
+    fairlyGood: 'Fairly Good',
+    pass: 'Pass',
+    improve: 'Needs Improvement',
+  },
+} as const;
 
-function getMentionLabel(grade: number): string {
-  if (grade >= 16) return 'Mention Très Bien';
-  if (grade >= 14) return 'Mention Bien';
-  if (grade >= 12) return 'Mention Assez Bien';
-  if (grade >= 10) return 'Mention Passable';
-  return 'Objectif à renforcer';
+function getTimeframeLabel(timeframe: TimeframeKey, uiLang: UiLang): string {
+  const copy = UI_COPY[uiLang];
+  return {
+    week: copy.week,
+    month: copy.month,
+    term2: copy.term,
+    year: copy.year,
+  }[timeframe];
+}
+
+function getMentionLabel(grade: number, uiLang: UiLang): string {
+  const copy = UI_COPY[uiLang];
+  if (grade >= 16) return copy.veryGood;
+  if (grade >= 14) return copy.good;
+  if (grade >= 12) return copy.fairlyGood;
+  if (grade >= 10) return copy.pass;
+  return copy.improve;
 }
 
 export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
+  uiLang = 'ar',
   onNavigateToPractice,
 }) => {
+  const copy = UI_COPY[uiLang];
   const [timeframe, setTimeframe] = useState<TimeframeKey>('year');
   const [analytics, setAnalytics] = useState<ProgressAnalyticsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -230,7 +409,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
       'FAHAMNI — Bulletin Analytique de Progression (Format ONEC)',
       `Candidat: ${student.fullName} | Niveau: ${student.educationLevel} | Filière: ${student.branch}`,
       `Wilaya: ${student.wilaya || 'Algérie'} | Établissement: ${student.lycee || 'Non renseigné'}`,
-      `Période: ${TIMEFRAME_LABELS[timeframe]} | Note Estimée: ${predictedLabel}`,
+      `${copy.year}: ${getTimeframeLabel(timeframe, uiLang)} | ${copy.estimatedGrade}: ${predictedLabel}`,
       `Temps d'étude réel: ${actualHrs} h (${actualMins} min) | Temps IA estimé (séparé): ${aiMins} min (${summary.aiExchangesCount} échanges)`,
       `Tentatives vérifiées: ${summary.totalAttempts} | Exercices répondus: ${summary.totalExercisesSolved} (${summary.accuracyPercent}% précision pondérée)`,
       `BAC Blancs complétés: ${summary.mockExamsCompleted}${summary.mockExamStats?.averageScore20 !== null && summary.mockExamStats?.averageScore20 !== undefined ? ` (Moyenne ${summary.mockExamStats.averageScore20.toFixed(2)}/20)` : ''} | Annales maîtrisées: ${summary.examsMasteredCount}`,
@@ -256,7 +435,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
       <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3 px-6">
         <Loader2 className="w-8 h-8 text-primary animate-spin" />
         <p className="text-sm font-semibold text-on-surface-variant">
-          Calcul de vos statistiques de progression en direct...
+          {copy.loading}
         </p>
       </div>
     );
@@ -267,7 +446,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
       <div className="max-w-2xl mx-auto my-12 p-6 rounded-2xl bg-error-container text-on-error-container flex flex-col gap-4">
         <div className="flex items-center gap-2.5">
           <AlertCircle className="w-5 h-5 shrink-0" />
-          <h2 className="font-bold text-sm">Erreur de chargement des analytiques</h2>
+          <h2 className="font-bold text-sm">{copy.error}</h2>
         </div>
         <p className="text-xs">{error}</p>
         <div>
@@ -276,7 +455,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
             onClick={() => void loadAnalytics(timeframe)}
             className="px-4 py-2 rounded-lg bg-on-error-container text-surface-container-lowest text-xs font-bold cursor-pointer"
           >
-            Réessayer
+            {copy.retry}
           </button>
         </div>
       </div>
@@ -342,7 +521,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
                 Analytics &amp; Curricular Mastery Engine • {student.wilaya || 'Algérie'}
               </p>
               <h1 className="font-display-heading text-2xl sm:text-3xl font-extrabold text-on-surface tracking-tight flex flex-wrap items-center gap-3">
-                <span>My Progress &amp; Algorithmic Analytics</span>
+                <span>{copy.engine}</span>
                 <span className="text-primary font-bold text-xl sm:text-2xl font-arabic" dir="rtl">
                   تقدمي وإحصائياتي
                 </span>
@@ -359,7 +538,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
                 className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-surface-container-low text-on-surface hover:bg-surface-container-high transition-all text-xs font-semibold shadow-xs cursor-pointer"
               >
                 <Download className="w-4 h-4 text-primary" />
-                <span>Exporter Rapport (Format ONEC)</span>
+                <span>{copy.export}</span>
               </button>
               <button
                 type="button"
@@ -368,7 +547,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
                 className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-primary-container text-on-primary hover:bg-primary transition-all text-xs font-semibold shadow-sm cursor-pointer disabled:opacity-60"
               >
                 <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-                <span>Recalculer Métriques</span>
+                <span>{copy.recalculate}</span>
               </button>
             </div>
           </div>
@@ -394,12 +573,12 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
                       : 'text-on-surface-variant hover:text-on-surface font-medium'
                   }`}
                 >
-                  {TIMEFRAME_LABELS[tf]}
+                  {getTimeframeLabel(tf, uiLang)}
                 </button>
               ))}
             </div>
             <div className="text-on-surface-variant text-xs font-medium">
-              Dernière synchronisation PostgreSQL : <strong className="text-secondary">{syncedAt}</strong>
+              {copy.lastSync} <strong className="text-secondary">{syncedAt}</strong>
             </div>
           </div>
         </div>
@@ -413,7 +592,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
           <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col justify-between overflow-hidden">
             <div className="flex items-center justify-between">
               <span className="text-[11px] uppercase tracking-wider text-on-surface-variant font-bold">
-                Temps d&apos;Étude Réel
+                {copy.studyTime}
               </span>
               <span className="p-2 rounded-xl bg-primary-fixed text-primary">
                 <Timer className="w-4 h-4" />
@@ -454,7 +633,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
           <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col justify-between overflow-hidden">
             <div className="flex items-center justify-between">
               <span className="text-[11px] uppercase tracking-wider text-on-surface-variant font-bold">
-                Current Study Streak
+                {copy.streak}
               </span>
               <span className="p-2 rounded-xl bg-tertiary-fixed text-tertiary">
                 <Flame className="w-4 h-4 fill-current" />
@@ -548,7 +727,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
                 <Trophy className="w-4 h-4 text-tertiary" />
                 <span>
                   {summary.hasPerformanceData && summary.predictedGrade !== null
-                    ? getMentionLabel(summary.predictedGrade)
+                    ? getMentionLabel(summary.predictedGrade, uiLang)
                     : 'Complétez un exercice noté'}
                 </span>
               </div>
@@ -647,7 +826,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
           <div className="lg:col-span-5 bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-base font-bold text-on-surface">Matrice de Compétences ONEC</h2>
+                <h2 className="text-base font-bold text-on-surface">{copy.competency}</h2>
                 <span className="text-xs text-on-surface-variant">
                   Total Coefficients : {totalCoeff} • {subjectPerformance.length} matières
                 </span>
@@ -717,7 +896,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
                 <div className="flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 text-error" />
                   <h2 className="text-base font-bold text-on-surface">
-                    Thèmes Faibles &amp; Recommandations Prioritaires
+                    {copy.weakTopics}
                   </h2>
                 </div>
                 <button
@@ -733,7 +912,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
                 <div className="p-4 rounded-xl bg-surface-container-low text-xs text-on-surface-variant flex items-center gap-2.5">
                   <Target className="w-4 h-4 text-secondary shrink-0" />
                   <span>
-                    Aucun thème faible détecté pour le moment. Résolvez des exercices ou un BAC Blanc pour générer votre diagnostic personnalisé.
+                    {copy.noWeakTopics}
                   </span>
                 </div>
               ) : (
@@ -762,7 +941,7 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
             <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm flex flex-col gap-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-bold text-on-surface">
-                  Résultats Récents (Exercices &amp; BAC Blancs)
+                  {copy.recent}
                 </h2>
                 <span className="text-xs text-on-surface-variant font-code-formula">
                   {recentResults.length} dernier(s)
@@ -771,13 +950,13 @@ export const ProgressAnalyticsView: React.FC<ProgressAnalyticsViewProps> = ({
 
               {recentResults.length === 0 ? (
                 <div className="p-4 rounded-xl bg-surface-container-low text-xs text-on-surface-variant flex items-center justify-between gap-3">
-                  <span>Aucune tentative enregistrée sur cette période.</span>
+                  <span>{copy.noAttempts}</span>
                   <button
                     type="button"
                     onClick={onNavigateToPractice}
                     className="text-primary font-bold hover:underline cursor-pointer shrink-0"
                   >
-                    Démarrer un exercice →
+                    {copy.startExercise}
                   </button>
                 </div>
               ) : (

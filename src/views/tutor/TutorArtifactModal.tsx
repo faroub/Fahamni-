@@ -1,9 +1,11 @@
 import React, { useRef } from 'react';
 import { Loader2, Sparkles, X } from 'lucide-react';
 import { useBodyScrollLock, useModalFocusTrap } from '../../lib/a11y';
+import { UiLang } from '../../types';
 
 interface TutorArtifactModalProps {
   open: boolean;
+  uiLang?: UiLang;
   onClose: () => void;
   generatorMode: 'QUIZ' | 'STUDY_PLAN' | 'REVISION_SCHEDULE';
   setGeneratorMode: (v: 'QUIZ' | 'STUDY_PLAN' | 'REVISION_SCHEDULE') => void;
@@ -15,6 +17,7 @@ interface TutorArtifactModalProps {
 
 export const TutorArtifactModal: React.FC<TutorArtifactModalProps> = ({
   open,
+  uiLang = 'ar',
   onClose,
   generatorMode,
   setGeneratorMode,
@@ -24,6 +27,32 @@ export const TutorArtifactModal: React.FC<TutorArtifactModalProps> = ({
   onGenerate,
 }) => {
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const copy = {
+    ar: {
+      title: 'منشئ المحتوى التعليمي الذكي', close: 'إغلاق اللوحة',
+      description: 'اختر نوع المحتوى التعليمي المراد إنشاؤه، ثم أدخل موضوع الفصل.',
+      type: 'نوع المحتوى المراد إنشاؤه', quiz: 'اختبار / أسئلة',
+      plan: 'خطة دراسة', schedule: 'جدول مراجعة', topic: 'الموضوع / الفصل المحدد',
+      placeholder: 'مثال: الأعداد المركبة، الانتخابات، الاشتقاق...',
+      generate: 'إنشاء محتوى تعليمي منظم',
+    },
+    fr: {
+      title: 'Générateur de contenu pédagogique IA', close: 'Fermer le panneau',
+      description: 'Choisissez le type de contenu à générer, puis saisissez le sujet du chapitre.',
+      type: 'Type de contenu à générer', quiz: 'Quiz / QCM',
+      plan: 'Plan de cours', schedule: 'Planning de révision', topic: 'Sujet / chapitre spécifique',
+      placeholder: 'Ex. : nombres complexes, élections, dérivation...',
+      generate: 'Générer le contenu pédagogique',
+    },
+    en: {
+      title: 'AI Learning Content Generator', close: 'Close panel',
+      description: 'Choose the learning content to generate, then enter the chapter topic.',
+      type: 'Content type to generate', quiz: 'Quiz / MCQ',
+      plan: 'Study Plan', schedule: 'Revision Schedule', topic: 'Specific topic / chapter',
+      placeholder: 'e.g. Complex numbers, elections, derivatives...',
+      generate: 'Generate Structured Learning Content',
+    },
+  }[uiLang];
 
   // Traps focus inside the dialog, closes it with Escape and restores focus
   // to the element that opened it once the modal is dismissed.
@@ -53,12 +82,12 @@ export const TutorArtifactModal: React.FC<TutorArtifactModalProps> = ({
           <div className="flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-primary" aria-hidden="true" />
             <h2 id="tutor-artifact-title" className="text-base font-bold text-on-surface">
-              Générateur d’Artefact Pédagogique IA
+              {copy.title}
             </h2>
           </div>
           <button
             type="button"
-            aria-label="Fermer le panneau"
+            aria-label={copy.close}
             onClick={onClose}
             className="p-1.5 rounded-lg hover:bg-surface-container cursor-pointer"
           >
@@ -67,19 +96,19 @@ export const TutorArtifactModal: React.FC<TutorArtifactModalProps> = ({
         </div>
 
         <p id="tutor-artifact-desc" className="sr-only">
-          Choisissez le type d’artefact pédagogique à générer puis saisissez le sujet du chapitre.
+          {copy.description}
         </p>
 
         <div className="space-y-4">
           <fieldset className="flex flex-col gap-1.5">
             <legend className="text-xs font-bold text-on-surface-variant">
-              Type d’Artefact à Générer
+              {copy.type}
             </legend>
             <div className="grid grid-cols-3 gap-2">
               {[
-                { id: 'QUIZ' as const, label: 'Quiz / QCM' },
-                { id: 'STUDY_PLAN' as const, label: 'Plan de Cours' },
-                { id: 'REVISION_SCHEDULE' as const, label: 'Planning Révision' },
+                { id: 'QUIZ' as const, label: copy.quiz },
+                { id: 'STUDY_PLAN' as const, label: copy.plan },
+                { id: 'REVISION_SCHEDULE' as const, label: copy.schedule },
               ].map((m) => (
                 <button
                   key={m.id}
@@ -103,14 +132,14 @@ export const TutorArtifactModal: React.FC<TutorArtifactModalProps> = ({
               htmlFor="tutor-artifact-topic"
               className="text-xs font-bold text-on-surface-variant"
             >
-              Sujet / Chapitre Spécifique
+              {copy.topic}
             </label>
             <input
               id="tutor-artifact-topic"
               type="text"
               value={generatorTopic}
               onChange={(e) => setGeneratorTopic(e.target.value)}
-              placeholder="Ex : Nombres complexes, Élections, Dérivation..."
+              placeholder={copy.placeholder}
               className="h-10 px-3 rounded-xl bg-surface-container-low text-xs font-medium focus:outline-none focus:ring-2 focus:ring-primary/20"
             />
           </div>
@@ -126,7 +155,7 @@ export const TutorArtifactModal: React.FC<TutorArtifactModalProps> = ({
             ) : (
               <Sparkles className="w-4 h-4" aria-hidden="true" />
             )}
-            <span>Générer l’Artefact Structuré</span>
+            <span>{copy.generate}</span>
           </button>
         </div>
       </div>

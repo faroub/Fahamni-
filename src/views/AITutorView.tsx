@@ -37,6 +37,7 @@ import {
   PedagogicTone,
   StudentProfile,
   TutorStructuredResponse,
+  UiLang,
 } from '../types';
 import { MathText } from '../components/MathText';
 import { apiFetch, parseApiJson } from '../lib/api';
@@ -64,6 +65,7 @@ import { TutorArtifactModal } from './tutor/TutorArtifactModal';
 export type { PendingTutorRequest };
 
 interface AITutorViewProps {
+  uiLang?: UiLang;
   profile: StudentProfile;
   pendingRequest?: PendingTutorRequest | null;
   onConsumePendingRequest?: () => void;
@@ -71,13 +73,75 @@ interface AITutorViewProps {
   onOpenUpgrade: () => void;
 }
 
+const UI_COPY = {
+  ar: {
+    title: 'الأستاذ الذكي',
+    sessions: 'جلسات الأستاذ الذكي',
+    newSession: 'جلسة جديدة',
+    quota: 'استهلاك حصة الذكاء الاصطناعي',
+    upgrade: 'ترقية الحصة ←',
+    savedOnly: 'الجلسات المحفوظة فقط',
+    loading: 'جارٍ التحميل...',
+    noSessions: 'لا توجد جلسات تطابق هذه المعايير.',
+    subjectFallback: 'دعم البكالوريا والبيام والجامعة',
+    socratic: 'شرح سقراطي خطوة بخطوة',
+    exportPdf: 'تصدير PDF',
+    generating: 'يُعدّ فهمني شرحك التعليمي خطوة بخطوة...',
+    error: 'خطأ في الأستاذ الذكي',
+    mathKeys: 'مفاتيح الرياضيات:',
+    ask: 'اكتب سؤالك للأستاذ الذكي',
+    placeholder: 'اكتب سؤالك بالعربية أو الفرنسية أو الدارجة (مثل $f(x)=...$)...',
+    sendHelp: 'اضغط Enter للإرسال، وShift + Enter لإضافة سطر جديد.',
+  },
+  fr: {
+    title: 'Tuteur pédagogique IA',
+    sessions: 'Sessions du tuteur IA',
+    newSession: 'Nouvelle session',
+    quota: 'Utilisation du quota IA',
+    upgrade: 'Augmenter le quota →',
+    savedOnly: 'Sessions enregistrées uniquement',
+    loading: 'Chargement...',
+    noSessions: 'Aucune session ne correspond à ces critères.',
+    subjectFallback: 'Accompagnement BAC, BEM et université',
+    socratic: 'Explications socratiques étape par étape',
+    exportPdf: 'Exporter en PDF',
+    generating: 'FAHAMNI prépare votre explication pédagogique étape par étape...',
+    error: 'Erreur du tuteur IA',
+    mathKeys: 'Raccourcis mathématiques :',
+    ask: 'Posez votre question au tuteur IA',
+    placeholder: 'Posez votre question en français, arabe ou darija ($f(x)=...$)...',
+    sendHelp: 'Appuyez sur Entrée pour envoyer, Maj + Entrée pour passer à la ligne.',
+  },
+  en: {
+    title: 'AI Tutor',
+    sessions: 'AI Tutor Sessions',
+    newSession: 'New Session',
+    quota: 'AI quota usage',
+    upgrade: 'Increase quota →',
+    savedOnly: 'Saved sessions only',
+    loading: 'Loading...',
+    noSessions: 'No sessions match these filters.',
+    subjectFallback: 'BAC, BEM, and university support',
+    socratic: 'Step-by-step Socratic explanations',
+    exportPdf: 'Export PDF',
+    generating: 'FAHAMNI AI is preparing your step-by-step explanation...',
+    error: 'AI Tutor Error',
+    mathKeys: 'Math keys:',
+    ask: 'Ask the AI tutor a question',
+    placeholder: 'Ask in English, French, Arabic, or Algerian Darija ($f(x)=...$)...',
+    sendHelp: 'Press Enter to send; Shift + Enter starts a new line.',
+  },
+} as const;
+
 export const AITutorView: React.FC<AITutorViewProps> = ({
+  uiLang = 'ar',
   profile,
   pendingRequest,
   onConsumePendingRequest,
   onOpenExamArchive,
   onOpenUpgrade,
 }) => {
+  const copy = UI_COPY[uiLang];
   const [conversations, setConversations] = useState<DbConversation[]>([]);
   const [activeConvId, setActiveConvId] = useState<number | null>(null);
   const [messages, setMessages] = useState<DbMessage[]>([]);
@@ -296,7 +360,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
         body: JSON.stringify({
           title,
           subjectName,
-          dialect: 'ar',
+          dialect: uiLang,
           tone: 'socratic',
         }),
       });
@@ -316,7 +380,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
       setApiError(err instanceof Error ? err.message : 'Unable to create conversation.');
       return null;
     }
-  }, [loadMessagesForConversation]);
+  }, [loadMessagesForConversation, uiLang]);
 
   const sendMessage = useCallback(async (overrideText?: string) => {
     const textToSend = (overrideText ?? inputText).trim();
@@ -361,7 +425,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
           conversationId: targetConvId,
           message: textToSend,
           subject: activeConversation?.subjectName || pendingRequest?.subject || 'Maths (رياضيات)',
-          dialect: activeConversation?.dialect ?? 'ar',
+          dialect: uiLang,
           tone: activeConversation?.tone ?? 'socratic',
           attachmentName: attachmentToUpload?.name,
           attachmentBase64: attachmentToUpload?.dataUrl,
@@ -425,6 +489,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
     activeConversation,
     pendingRequest,
     createNewConversation,
+    uiLang,
   ]);
 
   useEffect(() => {
@@ -571,7 +636,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
   return (
     <div className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 flex flex-col lg:flex-row gap-6">
       {/* Page title for assistive technology; the visible conversation title is an h2. */}
-      <h1 className="sr-only">Tuteur Pédagogique IA</h1>
+      <h1 className="sr-only">{copy.title}</h1>
       {/* Sidebar: Conversation History & Filters */}
       <aside
         aria-labelledby="tutor-sessions-heading"
@@ -584,7 +649,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
               id="tutor-sessions-heading"
               className="font-display-heading text-base font-bold text-on-surface"
             >
-              Sessions Tuteur IA
+              {copy.sessions}
             </h2>
           </div>
           <button
@@ -593,7 +658,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
             className="p-2 rounded-xl bg-primary-container text-on-primary hover:bg-primary transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-bold shadow-xs"
           >
             <PlusCircle className="w-4 h-4" aria-hidden="true" />
-            <span>Nouvelle Session</span>
+            <span>{copy.newSession}</span>
           </button>
         </div>
 
@@ -602,7 +667,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
           <div className="flex justify-between items-center text-xs">
             <span className="font-bold text-on-surface flex items-center gap-1">
               <Zap className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
-              Quota IA Répondant
+              {copy.quota}
             </span>
             <span className="font-code-formula font-bold text-primary">
               {usage ? `${usage.usedToday}/${usage.dailyLimit}` : '...'}
@@ -610,7 +675,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
           </div>
           <div
             role="progressbar"
-            aria-label="Quota IA Répondant utilisé aujourd'hui"
+            aria-label={copy.quota}
             aria-valuemin={0}
             aria-valuemax={usage ? usage.dailyLimit : 0}
             aria-valuenow={usage ? usage.usedToday : 0}
@@ -633,7 +698,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
             onClick={onOpenUpgrade}
             className="text-[11px] text-primary font-bold hover:underline text-end mt-0.5 cursor-pointer"
           >
-            Augmenter Quota →
+            {copy.upgrade}
           </button>
         </div>
 
@@ -659,7 +724,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
               onChange={(e) => setSavedOnly(e.target.checked)}
               className="rounded text-primary focus:ring-primary/20 cursor-pointer"
             />
-            <span className="font-medium">Sessions favorites uniquement</span>
+            <span className="font-medium">{copy.savedOnly}</span>
           </label>
         </div>
 
@@ -672,12 +737,12 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
               className="py-8 flex justify-center text-xs text-on-surface-variant gap-2"
             >
               <Loader2 className="w-4 h-4 animate-spin text-primary" aria-hidden="true" />
-              <span>Chargement...</span>
+              <span>{copy.loading}</span>
             </div>
           ) : conversations.length === 0 ? (
             <div className="p-6 text-center text-xs text-on-surface-variant space-y-2">
               <Brain className="w-8 h-8 text-outline mx-auto" aria-hidden="true" />
-              <p>Aucune session pour ces critères.</p>
+              <p>{copy.noSessions}</p>
             </div>
           ) : (
             conversations.map((c) => {
@@ -765,11 +830,11 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
                 id="tutor-conversation-heading"
                 className="font-display-heading text-lg font-bold text-on-surface"
               >
-                {activeConversation?.title ?? 'Tuteur Pédagogique IA'}
+                {activeConversation?.title ?? copy.title}
               </h2>
             </div>
             <p className="text-xs text-on-surface-variant mt-0.5">
-              {activeConversation?.subjectName ?? 'Support BAC / BEM / Université'} • Explications Socratiques étape par étape
+              {activeConversation?.subjectName ?? copy.subjectFallback} • {copy.socratic}
             </p>
           </div>
 
@@ -781,7 +846,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
               className="px-3.5 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container text-xs font-bold text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               {exportingPdf ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <FileDown className="w-4 h-4 text-primary" aria-hidden="true" />}
-              <span>Exporter PDF</span>
+              <span>{copy.exportPdf}</span>
             </button>
           </div>
         </div>
@@ -791,6 +856,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
           {messages.map((msg) => (
             <TutorMessageItem
               key={msg.id || msg.createdAt}
+              uiLang={uiLang}
               msg={msg}
               profile={profile}
               studentInitials={studentInitials}
@@ -811,7 +877,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
               className="flex items-center gap-3 p-4 rounded-2xl bg-surface-container-low text-primary text-xs font-semibold max-w-md animate-pulse"
             >
               <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
-              <span>FAHAMNI AI prépare votre résolution pédagogique étape par étape...</span>
+              <span>{copy.generating}</span>
             </div>
           )}
 
@@ -823,7 +889,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
               <div className="flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                 <div>
-                  <span className="font-bold block">Anomalie Tuteur IA</span>
+                  <span className="font-bold block">{copy.error}</span>
                   <span>{apiError}</span>
                 </div>
               </div>
@@ -846,7 +912,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
             <span className="text-[10px] uppercase tracking-wider text-on-surface-variant font-bold me-1 flex items-center gap-1 shrink-0">
               <Calculator className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
-              Math Keys:
+              {copy.mathKeys}
             </span>
             {MATH_SHORTCUTS.map((m) => (
               <button
@@ -862,7 +928,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
 
           <div className="flex items-center gap-2 bg-surface-container-low p-2 rounded-2xl">
             <label htmlFor="tutor-composer" className="sr-only">
-              Posez votre question au tuteur IA
+              {copy.ask}
             </label>
             <input
               id="tutor-composer"
@@ -875,7 +941,7 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
                   void sendMessage();
                 }
               }}
-              placeholder="Posez votre question en français, arabe ou Darija ($f(x)=...$)..."
+              placeholder={copy.placeholder}
               aria-describedby="tutor-composer-hint"
               className="flex-1 bg-transparent px-3 text-xs sm:text-sm text-on-surface focus:outline-none"
             />
@@ -909,13 +975,14 @@ export const AITutorView: React.FC<AITutorViewProps> = ({
             </button>
           </div>
           <p id="tutor-composer-hint" className="sr-only">
-            Appuyez sur Entrée pour envoyer, Maj + Entrée pour passer à la ligne.
+            {copy.sendHelp}
           </p>
         </div>
       </section>
 
       <TutorArtifactModal
         open={generatorOpen}
+        uiLang={uiLang}
         onClose={() => setGeneratorOpen(false)}
         generatorMode={generatorMode}
         setGeneratorMode={setGeneratorMode}

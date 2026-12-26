@@ -293,7 +293,7 @@ export const DailyGoalsWidget: React.FC<DailyGoalsWidgetProps> = ({
         <div className="flex flex-col gap-0.5">
           <span className="text-[10px] text-on-surface-variant inline-flex items-center justify-center gap-1">
             <Clock className="w-3 h-3 text-primary" />
-            <span>{uiLang === 'ar' ? 'التركيز' : uiLang === 'fr' ? 'Focus' : 'Focus'}</span>
+            <span>{uiLang === 'ar' ? 'التركيز' : uiLang === 'fr' ? 'Concentration' : 'Focus'}</span>
           </span>
           <span className="text-xs font-bold text-on-surface font-code-formula tabular-nums">
             {loggedMinutes}{uiLang === 'ar' ? 'د' : 'm'}
