@@ -1,4 +1,4 @@
-import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '../../_shared.ts';
+import { createD1Db, authenticateRequest, jsonResponse, errorResponse , authenticateRequestWithDb} from '../../_shared.ts';
 import { favorites } from '../../../../src/db/schema.d1.ts';
 import { eq, and } from 'drizzle-orm';
 
@@ -30,7 +30,7 @@ const toggleItem = async (db: any, token: any, itemType: string, itemId: number)
 
 export const onRequestPost = async (context: any) => {
   try {
-    const token = await authenticateRequest(context.request);
+    const token = await authenticateRequestWithDb(context.request, context.env);
     const db = await createD1Db(context.env);
 
     const examId = Number(context.params?.examId);

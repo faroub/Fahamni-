@@ -156,7 +156,7 @@ class CapturingStatement {
   sql: string;
   params: unknown[] = [];
   profileRole: string;
-  constructor(sql: string, profileRole: string, private exerciseRows: unknown[][] = []) {
+  constructor(sql: string, profileRole: string, private exerciseRows: unknown[][] = [], private profileActive: number = 1, private profileRevokedAt: string | null = null) {
     this.sql = sql;
     this.profileRole = profileRole;
   }
@@ -167,7 +167,7 @@ class CapturingStatement {
   private rowsFor(table: string): unknown[][] {
     if (table === 'profiles') {
       return [
-        ['uid-1', 'uid-1@fahamni.test', 'Admin', '', null, this.profileRole, 'ar', 1, null, new Date().toISOString(), new Date().toISOString()],
+        ['uid-1', 'uid-1@fahamni.test', 'Admin', '', null, this.profileRole, 'ar', this.profileActive, this.profileRevokedAt, new Date().toISOString(), new Date().toISOString()],
       ];
     }
     if (table === 'student_progress') {
@@ -226,9 +226,11 @@ class CapturingStatement {
 class CapturingD1 {
   queries: CapturedQuery[] = [];
   profileRole: string = 'ADMIN';
+  profileActive: number = 1;
+  profileRevokedAt: string | null = null;
   exerciseRows: unknown[][] = [];
   prepare(sql: string) {
-    const stmt = new CapturingStatement(sql, this.profileRole, this.exerciseRows);
+    const stmt = new CapturingStatement(sql, this.profileRole, this.exerciseRows, this.profileActive, this.profileRevokedAt);
     this.queries.push({ sql, params: [] });
     // Wrap bind to record params on the captured entry.
     const originalBind = stmt.bind.bind(stmt);
@@ -287,7 +289,7 @@ async function main() {
     };
 
     const resNoFilter = await exercisesListHandler.onRequestGet(mk('/practice/exercises'));
-    assert(resNoFilter.status === 200, `exercises list: no-filter request succeeds (got ${resNoFilter.status})`);
+    assert(resNoFilter.status === 200, `exercises list: no-filter request succeeds (got ${resNoFilter.status} ${await resNoFilter.clone().text()})`);
     const q1 = db.queries.find((q) => /from\s+"?exercises"?/i.test(q.sql));
     assert(q1 !== undefined, 'exercises list: issued an exercises SELECT');
     assert(q1!.sql.includes('is_published'), 'exercises list: SELECT includes is_published filter');
@@ -448,6 +450,33 @@ async function main() {
     const res = await telemetryHandler.onRequestPost(ctx);
     assert(res.status === 413, `telemetry: rejects >50 metrics with 413 (got ${res.status})`);
     assert((await res.json() as any).code === 'METRICS_TOO_LARGE', 'telemetry: returns METRICS_TOO_LARGE');
+  }
+
+  // --- route-level auth-state enforcement (favorite toggle, mutating) ---
+  {
+    const mkRoute = (db: CapturingD1) => {
+      const ctx = makeContext(db, 'attacker', { examId: '1' }, 'POST');
+      ctx.request = new Request('https://api.fahamni.test/exams/1/favorite', {
+        method: 'POST',
+        headers: { authorization: ctx.request.headers.get('authorization') || '', 'content-type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      return ctx;
+    };
+
+    const deactDb = new CapturingD1();
+    deactDb.profileActive = 0;
+    const deactRes = await favoriteHandler.onRequestPost(mkRoute(deactDb));
+    assert(deactRes.status === 403, `favorite: deactivated account rejected with 403 (got ${deactRes.status})`);
+    assert((await deactRes.json() as any).code === 'ACCOUNT_DEACTIVATED', 'favorite: returns ACCOUNT_DEACTIVATED');
+    assert(!deactDb.queries.some((q) => /insert\s+into\s+favorites/i.test(q.sql)), 'favorite: deactivated account wrote no favorites row');
+
+    const revDb = new CapturingD1();
+    revDb.profileRevokedAt = new Date(Date.now() + 60_000).toISOString();
+    const revRes = await favoriteHandler.onRequestPost(mkRoute(revDb));
+    assert(revRes.status === 401, `favorite: revoked session rejected with 401 (got ${revRes.status})`);
+    assert((await revRes.json() as any).code === 'SESSION_REVOKED', 'favorite: returns SESSION_REVOKED');
+    assert(!revDb.queries.some((q) => /insert\s+into\s+favorites/i.test(q.sql)), 'favorite: revoked session wrote no favorites row');
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);

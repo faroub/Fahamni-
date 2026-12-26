@@ -1,4 +1,4 @@
-import { createD1Db, authenticateRequest, jsonResponse, errorResponse } from '../_shared.ts';
+import { createD1Db, authenticateRequest, jsonResponse, errorResponse , authenticateRequestWithDb} from '../_shared.ts';
 import {
   educationLevels,
   academicYears,
@@ -12,7 +12,7 @@ import { eq } from 'drizzle-orm';
 
 export const onRequestGet = async (context: any) => {
   try {
-    await authenticateRequest(context.request);
+    await authenticateRequestWithDb(context.request, context.env);
     const db = await createD1Db(context.env);
 
     const [levels, years, branchList, subjectList, uniList, facultyList, deptList] =
