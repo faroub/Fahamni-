@@ -565,7 +565,16 @@ async function main() {
     document.body.appendChild(trigger);
     trigger.focus();
 
-    render(
+    // jsdom reports zero-size rects, which would make the focus trap's
+    // visibility filter drop every control; stub a non-zero rect so the
+    // trap can exercise its real tab-wrapping behaviour.
+    const originalGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      return { top: 0, left: 0, bottom: 10, right: 10, width: 10, height: 10, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    };
+
+    try {
+    const { rerender } = render(
       React.createElement(SubscriptionModal, {
         open: true,
         onClose: () => {
@@ -633,7 +642,17 @@ async function main() {
       assert.equal(closed, true, 'Escape must close the dialog');
     });
 
-    // Focus returns to the trigger.
+    // Focus returns to the trigger once the dialog closes.
+    rerender(
+      React.createElement(SubscriptionModal, {
+        open: false,
+        onClose: () => {
+          closed = true;
+        },
+        uiLang: 'fr',
+        onSubscriptionUpdated: () => {},
+      })
+    );
     await waitFor(() => {
       assert.equal(
         document.activeElement,
@@ -644,6 +663,9 @@ async function main() {
 
     trigger.remove();
     return 'focus is trapped, Escape dismisses and focus is restored to the trigger';
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect;
+    }
   });
 
   await runA11yTest('toggle buttons expose their state through aria-pressed', async () => {
