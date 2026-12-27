@@ -196,6 +196,9 @@ export const onRequestPost = async (context: any) => {
     if (!message) {
       return errorResponse('Message is required.', 400, 'AI_INVALID_REQUEST');
     }
+    if (message.length > 12000) {
+      return errorResponse('Message too long (max 12000 chars).', 413, 'AI_MESSAGE_TOO_LONG');
+    }
 
     const db = await createD1Db(context.env);
     const [conversation] = await db
@@ -253,6 +256,7 @@ export const onRequestPost = async (context: any) => {
           : body.dialect === 'en'
             ? 'Respond in clear English.'
             : 'Respond primarily in Algerian pedagogical Arabic with clear French mathematical terminology.';
+      // UNTRUSTED INPUT: the student's text is user-controlled. The tutor may only output the JSON shape below; output is zod-validated.
       const prompt = `You are FAHAMNI, an AI-only Algerian academic tutor.
 Subject: ${String(body.subject || conversation.subjectName).slice(0, 200)}
 ${dialect}
