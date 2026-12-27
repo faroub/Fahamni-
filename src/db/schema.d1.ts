@@ -890,6 +890,15 @@ export const payments = sqliteTable(
   ]
 );
 
+export const walletBalances = sqliteTable(
+  'wallet_balances',
+  {
+    profileUid: text('profile_uid').primaryKey(),
+    balanceDzd: integer('balance_dzd').notNull().default(0),
+    updatedAt: text('updated_at').notNull(),
+  }
+);
+
 export const walletLedgerEntries = sqliteTable(
   'wallet_ledger_entries',
   {
