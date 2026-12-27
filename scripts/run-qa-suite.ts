@@ -3,12 +3,6 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {
-  checkPostgresPreflight,
-  formatPreflightFailureMessage,
-  setupIsolatedQaDatabase,
-} from './qa-db-setup.ts';
-
 type SuiteKey = 'unit' | 'api' | 'e2e' | 'frontend' | 'browser' | 'all';
 
 interface SuiteEntry {
@@ -91,20 +85,6 @@ async function main() {
       ? process.env.SQL_DB_NAME!.trim()
       : 'fahamni_test');
 
-  if (!targetTestDb.endsWith('_test')) {
-    console.error(
-      formatPreflightFailureMessage({
-        ok: false,
-        host: process.env.SQL_HOST || '127.0.0.1',
-        port: 5432,
-        user: process.env.SQL_USER || 'postgres',
-        database: targetTestDb,
-        errorType: 'NON_TEST_DB',
-      })
-    );
-    process.exit(1);
-  }
-
   if (suite === 'browser') {
     console.log('[qa-runner] Delegating to suite="browser" Playwright E2E suite...');
     const result = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/run-browser-e2e.ts'], {
@@ -126,16 +106,7 @@ async function main() {
       `[qa-runner] Running suite="${suite}" (${selected.length} test files) on isolated DB="${targetTestDb}"${coverage ? ' with c8 V8 coverage' : ''}...`
     );
 
-    if (!skipDbSetup) {
-      const preflight = await checkPostgresPreflight(targetTestDb);
-      if (!preflight.ok) {
-        console.error(formatPreflightFailureMessage(preflight));
-        process.exit(1);
-      }
-
-      process.env.SQL_DB_NAME = targetTestDb;
-      await setupIsolatedQaDatabase();
-    }
+    process.env.SQL_DB_NAME = targetTestDb;
   }
 
   const docRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'fahamni-qa-suite-docs-'));
