@@ -2,6 +2,7 @@ import { createD1Db, authenticateRequestWithDb, jsonResponse, errorResponse, par
 import { aiConversations, aiMessages, aiDailyQuotaBuckets, aiUsageLedger, aiQuotaOverrides } from '../../../src/db/schema.d1.ts';
 import { eq, and, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { getGeminiModel } from '../_aiConfig.ts';
 
 const DEFAULT_DAILY_LIMIT = 12;
 const MAX_RESPONSE_BYTES = 20000;
@@ -215,8 +216,8 @@ export const onRequestPost = async (context: any) => {
       return errorResponse('Gemini API key is not configured.', 503, 'AI_NOT_CONFIGURED');
     }
 
-    const model = String(context.env.GEMINI_MODEL || 'gemini-4-hydrogen').trim();
-    const supported = new Set(['gemini-4-hydrogen']);
+    const model = getGeminiModel(context.env);
+    const supported = new Set([getGeminiModel({})]);
     if (!supported.has(model)) {
       return errorResponse('Unsupported model.', 400, 'AI_MODEL_UNSUPPORTED');
     }

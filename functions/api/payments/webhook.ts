@@ -56,12 +56,21 @@ async function claimEvent(env: any, event: any): Promise<ClaimResult> {
       if (Number.isFinite(ageMs) && ageMs < EVENT_CLAIM_TIMEOUT_MS) {
         return { acquired: false, status: existing.processing_status, referenceCode: existing.reference_code };
       }
-      // Recover stale in-flight/processing event.
-      await env.DB
-        .prepare("UPDATE payment_webhook_events SET processing_status = 'PROCESSING', received_at = ? WHERE provider = ? AND event_id = ?")
-        .bind(now, event.provider, event.eventId)
+      // Recover stale in-flight/processing event (conditional on the received_at we read).
+      const upd = await env.DB
+        .prepare("UPDATE payment_webhook_events SET processing_status = 'PROCESSING', received_at = ? WHERE provider = ? AND event_id = ? AND processing_status IN ('PROCESSING','RECEIVED') AND received_at = ?")
+        .bind(now, event.provider, event.eventId, existing.received_at)
         .run();
-      return { acquired: true, isNew: false };
+      const changes = (upd as { meta?: { changes?: number } })?.meta?.changes ?? 0;
+      if (changes === 1) {
+        return { acquired: true, isNew: false };
+      }
+      // Lost the race; re-read current status.
+      const current = await env.DB
+        .prepare('SELECT processing_status, reference_code FROM payment_webhook_events WHERE provider = ? AND event_id = ?')
+        .bind(event.provider, event.eventId)
+        .first() as { processing_status: string; reference_code: string | null } | undefined;
+      return { acquired: false, status: current?.processing_status ?? existing.processing_status, referenceCode: current?.reference_code ?? existing.reference_code };
     }
     return { acquired: false, status: existing.processing_status, referenceCode: existing.reference_code };
   }

@@ -1,4 +1,5 @@
 {
+  "_comment": "Values are public by design; restrict the API key in Google Cloud Console.",
   "projectId": "fahamni-15909",
   "appId": "1:545129807367:web:d349d903ee983d205df4a2",
   "apiKey": "AIzaSyBL5VNiiYsgDyextde5Bj1l9DbH1Mc-HxA",

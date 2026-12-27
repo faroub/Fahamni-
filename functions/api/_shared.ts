@@ -1,5 +1,6 @@
 import * as schema from '../../src/db/schema.d1.ts';
 import { eq } from 'drizzle-orm';
+import { jwtVerify, importX509, decodeProtectedHeader, decodeJwt } from 'jose';
 
 /**
  * Minimal D1Database interface matching Cloudflare's D1 binding.
@@ -33,7 +34,7 @@ export interface D1Result {
   error?: string;
 }
 
-const FIREBASE_PROJECT_ID = 'fahamni-15909';
+const FIREBASE_PROJECT_ID = (typeof process !== 'undefined' && process.env?.FIREBASE_PROJECT_ID) || 'fahamni-15909';
 const FIREBASE_EXPECTED_ISSUER = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
 const GOOGLE_X509_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
@@ -87,22 +88,6 @@ export function clearFirebasePublicKeysCache() {
 }
 
 /**
- * Base64url decode a string to bytes.
- */
-function base64urlDecode(input: string): Uint8Array {
-  let base64 = input.replace(/-/g, '+').replace(/_/g, '/');
-  while (base64.length % 4) {
-    base64 += '=';
-  }
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
-}
-
-/**
  * Convert Uint8Array to ArrayBuffer (copying only the used portion).
  */
 function uint8ArrayToBuffer(arr: Uint8Array): ArrayBuffer {
@@ -110,121 +95,8 @@ function uint8ArrayToBuffer(arr: Uint8Array): ArrayBuffer {
 }
 
 /**
- * Parse a PEM-encoded X.509 certificate and extract the SPKI (SubjectPublicKeyInfo)
- * in DER format for use with crypto.subtle.importKey.
- *
- * Walks the Certificate DER structure:
- *   Certificate ::= SEQUENCE { tbsCertificate, signatureAlgorithm, signatureValue }
- *   TBSCertificate ::= SEQUENCE { ..., subjectPublicKeyInfo SubjectPublicKeyInfo }
- *   SubjectPublicKeyInfo ::= SEQUENCE { algorithm, subjectPublicKey }
- *
- * Google's Firebase certificates are RSA 2048 with a consistent structure.
- */
-function extractSpkiFromCert(pemCert: string): ArrayBuffer {
-  const pemHeader = '-----BEGIN CERTIFICATE-----';
-  const pemFooter = '-----END CERTIFICATE-----';
-  const pemStart = pemCert.indexOf(pemHeader);
-  const pemEnd = pemCert.indexOf(pemFooter, pemStart);
-  if (pemStart === -1 || pemEnd === -1) {
-    throw new Error('Invalid PEM certificate format');
-  }
-  const b64 = pemCert.slice(pemStart + pemHeader.length, pemEnd).replace(/\s/g, '');
-  const binary = atob(b64);
-  const data = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    data[i] = binary.charCodeAt(i);
-  }
-
-  let pos = 0;
-  function readByte(): number {
-    return data[pos++];
-  }
-  function readLength(): number {
-    const b = readByte();
-    if (b < 0x80) return b;
-    const n = b & 0x7f;
-    let len = 0;
-    for (let i = 0; i < n; i++) {
-      len = (len << 8) | readByte();
-    }
-    return len;
-  }
-  function expectTag(tag: number) {
-    const t = readByte();
-    if (t !== tag) {
-      throw new Error(
-        `Expected DER tag 0x${tag.toString(16)}, got 0x${t.toString(16)} at offset ${pos - 1}`
-      );
-    }
-  }
-
-  // Certificate ::= SEQUENCE
-  expectTag(0x30);
-  readLength(); // outer length (ignored)
-
-  // TBSCertificate ::= SEQUENCE
-  expectTag(0x30);
-  const tbsLen = readLength();
-  const tbsEnd = pos + tbsLen;
-
-  // version [0] EXPLICIT (optional, present in Google certs)
-  if (pos < tbsEnd && data[pos] === 0xa0) {
-    pos++; // tag 0xA0
-    const verLen = readLength();
-    pos += verLen; // skip version value
-  }
-
-  // serialNumber INTEGER
-  expectTag(0x02);
-  const serialLen = readLength();
-  pos += serialLen; // skip serial number value
-
-  // signature AlgorithmIdentifier ::= SEQUENCE
-  expectTag(0x30);
-  const sigAlgLen = readLength();
-  pos += sigAlgLen; // skip AlgorithmIdentifier content
-
-  // issuer Name ::= SEQUENCE
-  expectTag(0x30);
-  const issuerLen = readLength();
-  pos += issuerLen; // skip issuer content
-
-  // validity ::= SEQUENCE (two Time values)
-  expectTag(0x30);
-  const validityLen = readLength();
-  pos += validityLen; // skip validity content
-
-  // subject Name ::= SEQUENCE
-  expectTag(0x30);
-  const subjectLen = readLength();
-  pos += subjectLen; // skip subject content
-
-  // subjectPublicKeyInfo SubjectPublicKeyInfo ::= SEQUENCE
-  const spkiStart = pos;
-  expectTag(0x30);
-  const spkiLen = readLength();
-  const spkiEnd = pos + spkiLen;
-  const spkiBytes = data.slice(spkiStart, spkiEnd);
-  return uint8ArrayToBuffer(spkiBytes);
-}
-
-/**
- * Import an RSA public key from SPKI DER format.
- */
-async function importRs256PublicKey(spkiDer: ArrayBuffer): Promise<CryptoKey> {
-  return crypto.subtle.importKey(
-    'spki',
-    spkiDer,
-    { name: 'RSASSA-PKCS1-v1_5', hash: { name: 'SHA-256' } },
-    true,
-    ['verify']
-  );
-}
-
-/**
- * Firebase ID token claims.
- * Firebase ID tokens use the `sub` claim for the user ID, not `uid`.
- * The `uid` field is derived from `sub` for compatibility with callers.
+ * Verify a Firebase ID token using jose. Pins RS256, validates signature and
+ * standard claims (iss, aud, exp, iat, auth_time, sub, email_verified).
  */
 export interface FirebaseDecodedToken {
   sub: string;
@@ -240,146 +112,90 @@ export interface FirebaseDecodedToken {
   auth_time?: number;
   [key: string]: unknown;
 }
-/**
- * Verify a Firebase ID token cryptographically and validate claims.
- * Verifies the RS256 signature BEFORE trusting any claims, then checks
- * sub, aud, iss, exp, iat, auth_time, and email_verified.
- * Returns the decoded token payload on success, throws on failure.
- * Error messages are generic to avoid leaking token internals.
- */
-export async function verifyFirebaseIdToken(token: string): Promise<FirebaseDecodedToken> {
-  const parts = token.split('.');
-  if (parts.length !== 3) {
-    const err = new Error('Invalid ID token') as Error & { code?: string };
-    err.code = 'auth/invalid-id-token';
-    throw err;
-  }
 
-  // Decode header to get kid and algorithm
-  let header: { alg?: string; kid?: string; typ?: string };
-  try {
-    const headerJson = new TextDecoder().decode(base64urlDecode(parts[0]));
-    header = JSON.parse(headerJson);
-  } catch {
+export async function verifyFirebaseIdToken(token: string): Promise<FirebaseDecodedToken> {
+  const invalid = () => {
     const err = new Error('Invalid ID token') as Error & { code?: string };
     err.code = 'auth/invalid-id-token';
-    throw err;
+    return err;
+  };
+
+  let header: { alg?: string; kid?: string };
+  try {
+    header = decodeProtectedHeader(token) as { alg?: string; kid?: string };
+  } catch {
+    throw invalid();
   }
 
   if (header.alg !== 'RS256') {
-    const err = new Error('Invalid ID token') as Error & { code?: string };
-    err.code = 'auth/invalid-id-token';
-    throw err;
+    throw invalid();
   }
-
   const kid = header.kid;
   if (!kid || typeof kid !== 'string') {
-    const err = new Error('Invalid ID token') as Error & { code?: string };
-    err.code = 'auth/invalid-id-token';
-    throw err;
+    throw invalid();
   }
 
-  // Decode payload
-  let payload: Record<string, unknown>;
-  try {
-    const payloadJson = new TextDecoder().decode(base64urlDecode(parts[1]));
-    payload = JSON.parse(payloadJson);
-  } catch {
-    const err = new Error('Invalid ID token') as Error & { code?: string };
-    err.code = 'auth/invalid-id-token';
-    throw err;
-  }
-
-  // --- Verify RS256 signature FIRST (before trusting any claims) ---
+  // Resolve public key cert (cached, with stale fallback)
   let keys = await fetchGooglePublicKeys();
   let certPem = keys[kid];
   if (!certPem) {
-    // Key rotation: force one refresh before rejecting an unknown kid.
     keys = await fetchGooglePublicKeys(true);
     certPem = keys[kid];
   }
   if (!certPem) {
+    throw invalid();
+  }
+
+  let publicKey;
+  try {
+    publicKey = await importX509(certPem, 'RS256');
+  } catch {
+    throw invalid();
+  }
+
+  let payload: Record<string, unknown>;
+  try {
+    const result = await jwtVerify(token, publicKey, {
+      algorithms: ['RS256'],
+      issuer: FIREBASE_EXPECTED_ISSUER,
+      audience: FIREBASE_PROJECT_ID,
+    });
+    payload = result.payload as Record<string, unknown>;
+  } catch {
+    // Distinguish expired tokens
+    let expired = false;
+    try {
+      const p = decodeJwt(token);
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (typeof p.exp === 'number' && p.exp <= nowSec) expired = true;
+    } catch {
+      // ignore
+    }
     const err = new Error('Invalid ID token') as Error & { code?: string };
-    err.code = 'auth/invalid-id-token';
+    err.code = expired ? 'auth/id-token-expired' : 'auth/invalid-id-token';
     throw err;
   }
 
-  const spkiDer = extractSpkiFromCert(certPem);
-  const publicKey = await importRs256PublicKey(spkiDer);
-
-  const signingInput = `${parts[0]}.${parts[1]}`;
-  const signature = base64urlDecode(parts[2]);
-
-  const valid = await crypto.subtle.verify(
-    { name: 'RSASSA-PKCS1-v1_5', hash: { name: 'SHA-256' } },
-    publicKey,
-    uint8ArrayToBuffer(signature),
-    new TextEncoder().encode(signingInput)
-  );
-
-  if (!valid) {
-    const err = new Error('Invalid ID token') as Error & { code?: string };
-    err.code = 'auth/invalid-id-token';
-    throw err;
-  }
-
-  // --- Claims are now trustworthy because the signature is valid ---
-
-  // Validate subject (Firebase uses `sub`, not `uid`)
   const sub = payload.sub;
   if (!sub || typeof sub !== 'string' || !sub.trim()) {
-    const err = new Error('Invalid ID token') as Error & { code?: string };
-    err.code = 'auth/invalid-id-token';
-    throw err;
+    throw invalid();
   }
 
-  // Validate audience
-  const aud = payload.aud;
-  if (!aud || typeof aud !== 'string' || aud !== FIREBASE_PROJECT_ID) {
-    const err = new Error('Invalid ID token') as Error & { code?: string };
-    err.code = 'auth/invalid-id-token';
-    throw err;
-  }
-
-  // Validate issuer
-  const iss = payload.iss;
-  if (!iss || typeof iss !== 'string' || iss !== FIREBASE_EXPECTED_ISSUER) {
-    const err = new Error('Invalid ID token') as Error & { code?: string };
-    err.code = 'auth/invalid-id-token';
-    throw err;
-  }
-
-  // Validate expiration
   const nowSec = Math.floor(Date.now() / 1000);
-  const exp = payload.exp;
-  if (!exp || typeof exp !== 'number' || exp <= nowSec) {
-    const err = new Error('Invalid ID token') as Error & { code?: string };
-    err.code = 'auth/id-token-expired';
-    throw err;
-  }
 
-  // Validate issued-at (not in the future, with 60s clock tolerance)
   const iat = payload.iat;
   if (iat !== undefined && (typeof iat !== 'number' || iat > nowSec + 60)) {
-    const err = new Error('Invalid ID token') as Error & { code?: string };
-    err.code = 'auth/invalid-id-token';
-    throw err;
+    throw invalid();
   }
 
-  // Validate auth-time (not in the future)
   const authTime = payload.auth_time;
   if (authTime !== undefined && (typeof authTime !== 'number' || authTime > nowSec + 60)) {
-    const err = new Error('Invalid ID token') as Error & { code?: string };
-    err.code = 'auth/invalid-id-token';
-    throw err;
+    throw invalid();
   }
 
-  // Validate email is present and verified
   const email = payload.email;
   if (!email || typeof email !== 'string') {
-    const err = new Error('Invalid ID token') as Error & { code?: string };
-    err.code = 'auth/invalid-id-token';
-    throw err;
+    throw invalid();
   }
   if (payload.email_verified !== true) {
     const err = new Error('Invalid ID token') as Error & { code?: string };
@@ -396,7 +212,7 @@ export async function verifyFirebaseIdToken(token: string): Promise<FirebaseDeco
     picture: typeof payload.picture === 'string' ? payload.picture : undefined,
     aud: FIREBASE_PROJECT_ID,
     iss: FIREBASE_EXPECTED_ISSUER,
-    exp: exp as number,
+    exp: typeof payload.exp === 'number' ? payload.exp : 0,
     iat: typeof iat === 'number' ? iat : 0,
     auth_time: typeof authTime === 'number' ? authTime : undefined,
   } as FirebaseDecodedToken;

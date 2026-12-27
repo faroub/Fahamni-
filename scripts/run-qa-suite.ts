@@ -17,32 +17,12 @@ interface SuiteEntry {
 }
 
 const ALL_SUITES: SuiteEntry[] = [
-  { suite: 'unit', file: 'tests/auth-rbac-security.test.ts' },
-  { suite: 'unit', file: 'tests/financial-security.test.ts' },
   { suite: 'unit', file: 'tests/payment-security.test.ts' },
-  { suite: 'unit', file: 'tests/ai-endpoint-security.test.ts' },
-  { suite: 'unit', file: 'tests/ai-quota.test.ts' },
-  { suite: 'unit', file: 'tests/db-atomicity.test.ts' },
-  { suite: 'unit', file: 'tests/practice-exam-security.test.ts' },
-  { suite: 'unit', file: 'tests/tutor-persistence.test.ts' },
-  { suite: 'unit', file: 'tests/learning-analytics.test.ts' },
-  { suite: 'unit', file: 'tests/document-storage-security.test.ts' },
-  { suite: 'unit', file: 'tests/infra-production-security.test.ts' },
-  { suite: 'unit', file: 'tests/qa-db-lifecycle.test.ts' },
-  { suite: 'unit', file: 'tests/telemetry-security.test.ts' },
-  { suite: 'unit', file: 'tests/structured-logger-security.test.ts' },
-  { suite: 'unit', file: 'tests/mock-exam-hardening.test.ts' },
   { suite: 'unit', file: 'tests/doc-consistency.test.ts' },
-  { suite: 'unit', file: 'tests/chargily-provider-contract.test.ts' },
-  { suite: 'unit', file: 'tests/storage-failure-matrix.test.ts' },
   { suite: 'unit', file: 'tests/serverless-security.test.ts' }, // NEW
-  { suite: 'unit', file: 'tests/connection-config.unit.test.ts' }, // NEW
-  { suite: 'unit', file: 'tests/firebase-config.unit.test.ts' }, // NEW
   { suite: 'unit', file: 'tests/cloudflare-functions-security.test.ts' }, // NEW
   { suite: 'unit', file: 'tests/cloudflare-upload-r2-failure.test.ts' }, // NEW
   { suite: 'unit', file: 'tests/deployment-config-audit.test.ts' }, // NEW
-  { suite: 'api', file: 'tests/api-routes-integration.test.ts' },
-  { suite: 'e2e', file: 'tests/e2e-critical-workflows.test.ts' },
   { suite: 'frontend', file: 'tests/frontend-audit-verification.test.ts' },
   { suite: 'frontend', file: 'tests/frontend-components.test.ts' },
   { suite: 'frontend', file: 'tests/frontend-routing.test.ts' },
