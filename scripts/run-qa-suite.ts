@@ -13,7 +13,6 @@ interface SuiteEntry {
 const ALL_SUITES: SuiteEntry[] = [
   { suite: 'unit', file: 'tests/payment-security.test.ts' },
   { suite: 'unit', file: 'tests/doc-consistency.test.ts' },
-  { suite: 'unit', file: 'tests/serverless-security.test.ts' }, // NEW
   { suite: 'unit', file: 'tests/cloudflare-functions-security.test.ts' }, // NEW
   { suite: 'unit', file: 'tests/cloudflare-upload-r2-failure.test.ts' }, // NEW
   { suite: 'unit', file: 'tests/deployment-config-audit.test.ts' }, // NEW

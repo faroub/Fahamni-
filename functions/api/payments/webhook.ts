@@ -1,15 +1,31 @@
 import { createD1Db, jsonResponse, errorResponse } from '../_shared.ts';
+import type { D1Database } from '../_shared.ts';
 import { payments, subscriptions, walletLedgerEntries, auditLogs, paymentWebhookEvents } from '../../../src/db/schema.d1.ts';
 import { eq, and } from 'drizzle-orm';
 import { verifyAndParsePaymentWebhook } from '../../../src/services/paymentGateway.ts';
+
+interface Env {
+  DB: D1Database;
+  CHARGILY_WEBHOOK_SECRET?: string;
+  [key: string]: unknown;
+}
 
 const CURRENCY = 'DZD';
 
 type ClaimResult = { acquired: true; isNew: boolean } | { acquired: false; status: string; referenceCode: string | null };
 
+interface WebhookEventLike {
+  provider: string;
+  eventId: string;
+  eventType: string;
+  referenceCode?: string | null;
+  signatureHash: string;
+  payloadSha256: string;
+}
+
 const EVENT_CLAIM_TIMEOUT_MS = 120_000;
 
-async function claimEvent(env: any, event: any): Promise<ClaimResult> {
+async function claimEvent(env: Env, event: WebhookEventLike): Promise<ClaimResult> {
   const now = new Date().toISOString();
   const insert = env.DB.prepare(
     `INSERT INTO payment_webhook_events
@@ -28,8 +44,8 @@ async function claimEvent(env: any, event: any): Promise<ClaimResult> {
   try {
     const res = await insert.run();
     return { acquired: true, isNew: true };
-  } catch (err: any) {
-    const msg = String(err?.message || '');
+  } catch (err: unknown) {
+    const msg = String((err as { message?: string })?.message || '');
     if (!msg.includes('UNIQUE') && !msg.includes('constraint')) {
       throw err;
     }
@@ -76,7 +92,7 @@ async function claimEvent(env: any, event: any): Promise<ClaimResult> {
   }
 }
 
-export const onRequestPost = async (context: any) => {
+export const onRequestPost = async (context: { request: Request; env: Env }) => {
   try {
     // Read raw body for signature verification
     const rawBodyBuffer = await context.request.arrayBuffer();
@@ -93,7 +109,7 @@ export const onRequestPost = async (context: any) => {
       rawBody,
       headers,
       nowMs: Date.now(),
-      env: context.env,
+      env: context.env as unknown as Record<string, string>,
     });
 
     if (!verification.ok) {
@@ -317,7 +333,7 @@ export const onRequestPost = async (context: any) => {
               .where(eq(walletLedgerEntries.profileUid, existingPayment.profileUid));
 
             const balanceBefore = existingEntries.reduce(
-              (sum: number, e: any) => sum + (e.deltaDzd ?? 0),
+              (sum: number, e: { deltaDzd?: number }) => sum + (e.deltaDzd ?? 0),
               0
             );
             const balanceAfter = balanceBefore + existingPayment.amountDzd;
@@ -363,10 +379,10 @@ export const onRequestPost = async (context: any) => {
             },
           });
         });
-      } catch (txErr: any) {
+      } catch (txErr: unknown) {
         await db
           .update(paymentWebhookEvents)
-          .set({ processingStatus: 'REJECTED', errorMessage: txErr.message, processedAt: new Date().toISOString() })
+          .set({ processingStatus: 'REJECTED', errorMessage: (txErr as { message?: string })?.message ?? String(txErr), processedAt: new Date().toISOString() })
           .where(eq(paymentWebhookEvents.eventId, event.eventId))
           .catch(() => {});
         return errorResponse(
@@ -428,10 +444,10 @@ export const onRequestPost = async (context: any) => {
             },
           });
         });
-      } catch (txErr: any) {
+      } catch (txErr: unknown) {
         await db
           .update(paymentWebhookEvents)
-          .set({ processingStatus: 'REJECTED', errorMessage: txErr.message, processedAt: new Date().toISOString() })
+          .set({ processingStatus: 'REJECTED', errorMessage: (txErr as { message?: string })?.message ?? String(txErr), processedAt: new Date().toISOString() })
           .where(eq(paymentWebhookEvents.eventId, event.eventId))
           .catch(() => {});
         return errorResponse(
@@ -492,10 +508,10 @@ export const onRequestPost = async (context: any) => {
             },
           });
         });
-      } catch (txErr: any) {
+      } catch (txErr: unknown) {
         await db
           .update(paymentWebhookEvents)
-          .set({ processingStatus: 'REJECTED', errorMessage: txErr.message, processedAt: new Date().toISOString() })
+          .set({ processingStatus: 'REJECTED', errorMessage: (txErr as { message?: string })?.message ?? String(txErr), processedAt: new Date().toISOString() })
           .where(eq(paymentWebhookEvents.eventId, event.eventId))
           .catch(() => {});
         return errorResponse(
@@ -511,9 +527,10 @@ export const onRequestPost = async (context: any) => {
       referenceCode: event.referenceCode,
       status: event.verifiedStatus === 'COMPLETED' ? 'COMPLETED' : event.verifiedStatus,
     });
-  } catch (err: any) {
-    if (err.status) {
-      return errorResponse(err.message, err.status, err.code || 'ERROR');
+  } catch (err: unknown) {
+    const e = err as { status?: number; message?: string; code?: string };
+    if (e.status) {
+      return errorResponse(e.message ?? 'Error', e.status, e.code || 'ERROR');
     }
     return errorResponse('Internal server error.', 500, 'INTERNAL_ERROR');
   }
