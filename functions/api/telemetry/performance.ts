@@ -15,7 +15,7 @@ export const onRequestPost = async (context: any) => {
     }
 
     const rows = body.metrics.map((m) => {
-      if (typeof m?.name !== 'string' || m.name.trim().length === 0 || m.name.length > 100) {
+      if (typeof m?.name !== 'string' || !/^[a-z0-9_.:-]{1,100}$/i.test(m.name.trim())) {
         throw Object.assign(new Error('Invalid metric name.'), { status: 400, code: 'INVALID_METRIC_NAME' });
       }
       if (typeof m?.value !== 'number' || !Number.isFinite(m.value)) {
@@ -30,12 +30,13 @@ export const onRequestPost = async (context: any) => {
       };
     });
 
-    await db.insert(telemetryPerformanceRecords).values(rows as any);
+    await db.insert(telemetryPerformanceRecords).values(rows);
 
     return jsonResponse({ status: 'ok', recorded: rows.length });
-  } catch (err: any) {
-    if (err.status) {
-      return errorResponse(err.message, err.status, err.code || 'ERROR');
+  } catch (err: unknown) {
+    const e = err as { status?: number; message?: string; code?: string };
+    if (e.status) {
+      return errorResponse(e.message ?? 'Error', e.status, e.code || 'ERROR');
     }
     return errorResponse('Internal server error.', 500, 'INTERNAL_ERROR');
   }
