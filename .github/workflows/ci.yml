@@ -57,7 +57,14 @@ jobs:
             echo "::error::Use of --legacy-peer-deps is strictly prohibited."
             exit 1
           fi
+          BEFORE_HASHES=$(sha256sum package.json bun.lock package-lock.json)
           npm install --dry-run
+          npm ci --dry-run
+          AFTER_HASHES=$(sha256sum package.json bun.lock package-lock.json)
+          if [ "$BEFORE_HASHES" != "$AFTER_HASHES" ]; then
+            echo "::error::npm dry-run unexpectedly altered committed dependency metadata."
+            exit 1
+          fi
 
       - name: "[Static Analysis] TypeScript typecheck"
         run: npm run lint

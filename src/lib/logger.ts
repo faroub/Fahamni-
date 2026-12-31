@@ -15,7 +15,7 @@ const requestContextStorage = new AsyncLocalStorage<RequestLogContext>();
 
 const SAFE_CORRELATION_ID_RE = /^[A-Za-z0-9._-]{8,64}$/;
 const SENSITIVE_KEY_RE =
-  /^(authorization|cookie|set-cookie|password|sql_password|sql_admin_password|token|idtoken|accesstoken|refreshtoken|secret|apikey|api_key|gemini_api_key|chargily_api_key|chargily_webhook_secret|payment_webhook_secret|admin_bootstrap_token|x-admin-confirm|x-chargily-signature|filebase64|attachmentbase64|dataurl|rawbody|prompt|prompttext|tutorprompt|userprompt|pdfbuffer|pdfbytes|privatekey|credentials)$/i;
+  /^(authorization|proxy-authorization|cookie|set-cookie|password|sql_password|sql_admin_password|token|idtoken|accesstoken|refreshtoken|secret|apikey|api_key|x-api-key|x-auth-token|gemini_api_key|chargily_api_key|chargily_webhook_secret|payment_webhook_secret|admin_bootstrap_token|database_url|database_url_unpooled|neon_database_url|neon_database_url_unpooled|postgres_url|postgres_url_non_pooling|connectionstring|firebase_service_account|x-admin-confirm|x-chargily-signature|filebase64|attachmentbase64|dataurl|rawbody|requestbody|reqbody|prompt|prompttext|tutorprompt|userprompt|pdfbuffer|pdfbytes|privatekey|credentials)$/i;
 
 const LEVEL_RANK: Record<LogLevel, number> = {
   debug: 10,
@@ -73,15 +73,22 @@ export function resolveOrGenerateCorrelationId(req: Request): string {
   return `req_${crypto.randomUUID()}`;
 }
 
-export function redactSensitiveText(input: string): string {
+export function redactSensitiveText(input: string, maxLength = 600): string {
   return input
     .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, 'Bearer [REDACTED]')
+    .replace(/Basic\s+[A-Za-z0-9+/=]{6,}/gi, 'Basic [REDACTED]')
     .replace(/AIza[0-9A-Za-z\-_]{20,}/g, '[REDACTED_API_KEY]')
     .replace(/\bsk-[A-Za-z0-9\-_]{16,}/g, '[REDACTED_SECRET_KEY]')
-    .replace(/postgres(?:ql)?:\/\/[^\s"'`]+/gi, 'postgresql://[REDACTED]')
-    .replace(/(password|secret|token|apikey|api_key)\s*[=:]\s*([^\s,;]+)/gi, '$1=[REDACTED]')
+    .replace(/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{20,}\b/g, '[REDACTED_TOKEN]')
+    .replace(/postgres(?:ql)?:\/\/[^\s"'`<>)]+/gi, 'postgresql://[REDACTED]')
+    .replace(/(?:mysql|mongodb(?:\+srv)?|rediss?):\/\/[^\s"'`<>)]+/gi, '[REDACTED_DB_URL]')
+    .replace(/(authorization)\s*:\s*([^\r\n,;]+)/gi, '$1: [REDACTED]')
+    .replace(
+      /(password|secret|token|apikey|api_key|database_url(?:_unpooled)?|neon_database_url(?:_unpooled)?|postgres_url(?:_non_pooling)?|connection_?string)\s*[=:]\s*([^\s,;]+)/gi,
+      '$1=[REDACTED]'
+    )
     .replace(/data:[^;,\s]+;base64,[A-Za-z0-9+/=]{24,}/gi, '[REDACTED_DATA_URL]')
-    .slice(0, 600);
+    .slice(0, maxLength);
 }
 
 export function redactSensitiveValue(value: unknown, depth = 0): unknown {
@@ -99,10 +106,20 @@ export function redactSensitiveValue(value: unknown, depth = 0): unknown {
       'code' in value && typeof (value as { code?: unknown }).code === 'string'
         ? (value as { code: string }).code
         : undefined;
+    const stack =
+      typeof value.stack === 'string' && value.stack.trim()
+        ? redactSensitiveText(value.stack, 1200)
+        : undefined;
+    const cause =
+      'cause' in value && (value as { cause?: unknown }).cause !== undefined
+        ? redactSensitiveValue((value as { cause?: unknown }).cause, depth + 1)
+        : undefined;
     return {
       name: value.name,
       ...(code ? { code } : {}),
       message: redactSensitiveText(value.message),
+      ...(stack ? { stack } : {}),
+      ...(cause !== undefined ? { cause } : {}),
     };
   }
   if (Array.isArray(value)) {
