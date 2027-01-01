@@ -39,6 +39,11 @@ import {
   resolveEffectiveDailyGoalForDate,
   scheduleDailyGoalChangeInTx,
 } from './learningAnalyticsService.ts';
+// NOTE (D1 transaction audit): this service uses the PostgreSQL pool
+// (src/db/index.ts, drizzle-orm/node-postgres), where BEGIN/COMMIT transactions
+// are natively supported. Its db.transaction calls remain as-is; they are not
+// affected by the D1 limitation that applies to functions/ (createD1Db /
+// drizzle-d1, which exposes db.batch instead of serializable transactions).
 import {
   computeOpaqueRecipientTag,
   createStudyGoalSseHub,

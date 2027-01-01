@@ -91,6 +91,10 @@ export const onRequestPost = async (context: any) => {
     const referenceCode = `SUB-${crypto.randomUUID().replace(/-/g, '').slice(0, 16).toUpperCase()}`;
 
     // Atomic creation
+    // NOTE (D1 audit): D1 has no real BEGIN/COMMIT transactions (drizzle-d1
+    // only exposes db.batch). The payment insert references newSubscription.id
+    // produced by the subscription insert, so these steps are data-dependent
+    // and must stay sequential; they cannot be expressed as a single db.batch.
     const result = await db.transaction(async (tx) => {
       const [newSubscription] = await tx
         .insert(subscriptions)

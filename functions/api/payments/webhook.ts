@@ -1,7 +1,7 @@
 import { createD1Db, jsonResponse, errorResponse } from '../_shared.ts';
 import type { D1Database } from '../_shared.ts';
 import { payments, subscriptions, walletLedgerEntries, auditLogs, paymentWebhookEvents } from '../../../src/db/schema.d1.ts';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, sql } from 'drizzle-orm';
 import { verifyAndParsePaymentWebhook } from '../../../src/services/paymentGateway.ts';
 
 interface Env {
@@ -24,6 +24,15 @@ interface WebhookEventLike {
 }
 
 const EVENT_CLAIM_TIMEOUT_MS = 120_000;
+
+// Subscription period length by billing cycle, matching src/db/subscriptions.ts:
+// MONTHLY => 30 days, YEARLY => 365 days.
+const SUBSCRIPTION_PERIOD_DAYS: Record<string, number> = { MONTHLY: 30, YEARLY: 365 };
+
+function computeSubscriptionPeriodEnd(billingCycle: string, nowMs: number): string {
+  const periodDays = SUBSCRIPTION_PERIOD_DAYS[billingCycle] ?? SUBSCRIPTION_PERIOD_DAYS.MONTHLY;
+  return new Date(nowMs + periodDays * 24 * 60 * 60 * 1000).toISOString();
+}
 
 async function claimEvent(env: Env, event: WebhookEventLike): Promise<ClaimResult> {
   const now = new Date().toISOString();
@@ -257,6 +266,13 @@ export const onRequestPost = async (context: { request: Request; env: Env }) => 
 
     const now = new Date().toISOString();
 
+    // NOTE (D1 transaction audit): Cloudflare D1 has no real BEGIN/COMMIT
+    // transactions (drizzle-d1 exposes db.batch, not serializable isolation).
+    // These steps are conditional read-then-write state transitions (payment
+    // status, subscription activation, ledger credits) that depend on prior
+    // results, so they must stay sequential and cannot be collapsed into one
+    // db.batch. On failure the claim is dropped (see catch below) so the
+    // provider can retry; REJECTED is reserved for validation failures.
     // Process based on verified status using D1 transaction
     if (event.verifiedStatus === 'COMPLETED') {
       try {
@@ -305,6 +321,11 @@ export const onRequestPost = async (context: { request: Request; env: Env }) => 
               .where(eq(subscriptions.profileUid, existingPayment.profileUid))
               .limit(1);
 
+            const effectiveBillingCycle = (
+              event.intendedBillingCycle ?? existingSub?.billingCycle ?? 'MONTHLY'
+            ) as 'MONTHLY' | 'YEARLY';
+            const periodEnd = computeSubscriptionPeriodEnd(effectiveBillingCycle, Date.now());
+
             if (existingSub) {
               await tx
                 .update(subscriptions)
@@ -312,6 +333,8 @@ export const onRequestPost = async (context: { request: Request; env: Env }) => 
                   planTier: event.intendedPlanTier ?? existingSub.planTier,
                   billingCycle: event.intendedBillingCycle ?? existingSub.billingCycle,
                   status: 'ACTIVE',
+                  currentPeriodStart: now,
+                  currentPeriodEnd: periodEnd,
                   priceDzd: existingPayment.amountDzd,
                   updatedAt: now,
                 })
@@ -322,39 +345,37 @@ export const onRequestPost = async (context: { request: Request; env: Env }) => 
                 planTier: event.intendedPlanTier ?? 'STUDENT_PRO',
                 billingCycle: event.intendedBillingCycle ?? 'MONTHLY',
                 status: 'ACTIVE',
+                currentPeriodStart: now,
+                currentPeriodEnd: periodEnd,
                 priceDzd: existingPayment.amountDzd,
                 updatedAt: now,
               });
             }
           } else if (existingPayment.paymentPurpose === 'WALLET_TOPUP') {
-            const existingEntries = await tx
-              .select()
-              .from(walletLedgerEntries)
-              .where(eq(walletLedgerEntries.profileUid, existingPayment.profileUid));
-
-            const balanceBefore = existingEntries.reduce(
-              (sum: number, e: { deltaDzd?: number }) => sum + (e.deltaDzd ?? 0),
-              0
-            );
-            const balanceAfter = balanceBefore + existingPayment.amountDzd;
-
             const ledgerIdempotencyKey = `wallet-topup:${event.referenceCode}`;
 
-            await tx.insert(walletLedgerEntries).values({
-              profileUid: existingPayment.profileUid,
-              paymentId: existingPayment.id,
-              entryType: 'TOPUP_CREDIT',
-              deltaDzd: existingPayment.amountDzd,
-              balanceBeforeDzd: balanceBefore,
-              balanceAfterDzd: balanceAfter,
-              currency: 'DZD',
-              referenceCode: event.referenceCode,
-              idempotencyKey: ledgerIdempotencyKey,
-              metadataJson: {
-                paymentPurpose: 'WALLET_TOPUP',
-                provider: event.provider,
-              },
-            });
+            // Idempotency: skip if this top-up was already credited to the ledger.
+            const [existingLedger] = await tx
+              .select()
+              .from(walletLedgerEntries)
+              .where(eq(walletLedgerEntries.idempotencyKey, ledgerIdempotencyKey))
+              .limit(1);
+
+            if (!existingLedger) {
+              // Atomic: compute balanceBefore/balanceAfter from the latest ledger
+              // entry for this profile inside the same statement, so concurrent
+              // top-ups cannot record divergent balances. Falls back to 0 when the
+              // user has no prior entries. The WHERE NOT EXISTS guard re-checks
+              // idempotency so a retry credits at most once.
+              await tx.run(sql`INSERT INTO wallet_ledger_entries
+                 (profile_uid, payment_id, entry_type, delta_dzd, balance_before_dzd, balance_after_dzd, currency, reference_code, idempotency_key, metadata_json, created_at)
+               SELECT
+                 ${existingPayment.profileUid}, ${existingPayment.id}, 'TOPUP_CREDIT', ${existingPayment.amountDzd},
+                 COALESCE((SELECT balance_after_dzd FROM wallet_ledger_entries WHERE profile_uid = ${existingPayment.profileUid} ORDER BY id DESC LIMIT 1), 0),
+                 COALESCE((SELECT balance_after_dzd FROM wallet_ledger_entries WHERE profile_uid = ${existingPayment.profileUid} ORDER BY id DESC LIMIT 1), 0) + ${existingPayment.amountDzd},
+                 'DZD', ${event.referenceCode}, ${JSON.stringify({ paymentPurpose: 'WALLET_TOPUP', provider: event.provider })}, datetime('now')
+               WHERE NOT EXISTS (SELECT 1 FROM wallet_ledger_entries WHERE idempotency_key = ${ledgerIdempotencyKey})`);
+            }
           }
 
           // Record webhook event as PROCESSED within transaction
@@ -380,9 +401,11 @@ export const onRequestPost = async (context: { request: Request; env: Env }) => 
           });
         });
       } catch (txErr: unknown) {
+        // Transient settlement failure: do NOT mark the event REJECTED (that is
+        // permanent and blocks retries). Drop the claim so a redelivery re-acquires
+        // and re-runs settlement, and return 500 so the provider retries.
         await db
-          .update(paymentWebhookEvents)
-          .set({ processingStatus: 'REJECTED', errorMessage: (txErr as { message?: string })?.message ?? String(txErr), processedAt: new Date().toISOString() })
+          .delete(paymentWebhookEvents)
           .where(eq(paymentWebhookEvents.eventId, event.eventId))
           .catch(() => {});
         return errorResponse(
@@ -445,9 +468,11 @@ export const onRequestPost = async (context: { request: Request; env: Env }) => 
           });
         });
       } catch (txErr: unknown) {
+        // Transient settlement failure: drop the claim so a redelivery can retry,
+        // and return 500 so the provider retries. REJECTED is reserved for
+        // validation failures (unknown reference, amount/customer mismatch, etc.).
         await db
-          .update(paymentWebhookEvents)
-          .set({ processingStatus: 'REJECTED', errorMessage: (txErr as { message?: string })?.message ?? String(txErr), processedAt: new Date().toISOString() })
+          .delete(paymentWebhookEvents)
           .where(eq(paymentWebhookEvents.eventId, event.eventId))
           .catch(() => {});
         return errorResponse(
@@ -509,9 +534,11 @@ export const onRequestPost = async (context: { request: Request; env: Env }) => 
           });
         });
       } catch (txErr: unknown) {
+        // Transient settlement failure: drop the claim so a redelivery can retry,
+        // and return 500 so the provider retries. REJECTED is reserved for
+        // validation failures (unknown reference, amount/customer mismatch, etc.).
         await db
-          .update(paymentWebhookEvents)
-          .set({ processingStatus: 'REJECTED', errorMessage: (txErr as { message?: string })?.message ?? String(txErr), processedAt: new Date().toISOString() })
+          .delete(paymentWebhookEvents)
           .where(eq(paymentWebhookEvents.eventId, event.eventId))
           .catch(() => {});
         return errorResponse(
@@ -528,7 +555,7 @@ export const onRequestPost = async (context: { request: Request; env: Env }) => 
       status: event.verifiedStatus === 'COMPLETED' ? 'COMPLETED' : event.verifiedStatus,
     });
   } catch (err: unknown) {
-    const e = err as { status?: number; message?: string; code?: string };
+    const e = err as { status?: number; message?: string; code?: string; stack?: string };
     if (e.status) {
       return errorResponse(e.message ?? 'Error', e.status, e.code || 'ERROR');
     }

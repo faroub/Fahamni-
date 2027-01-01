@@ -14,6 +14,12 @@ import {
 
 export type AiPlanTier = 'FREE' | 'STUDENT_PRO' | 'PREMIUM';
 
+// NOTE (D1 transaction audit): this service uses the PostgreSQL pool
+// (src/db/index.ts, drizzle-orm/node-postgres), where BEGIN/COMMIT transactions
+// are natively supported. Its db.transaction calls therefore remain as-is; they
+// are not affected by the D1 limitation that applies to functions/ (which use
+// createD1Db and drizzle-d1, exposing db.batch instead of serializable txns).
+
 export type AiTrackedEndpoint =
   | '/api/tutor/solve'
   | '/api/tutor/generate-artifact'

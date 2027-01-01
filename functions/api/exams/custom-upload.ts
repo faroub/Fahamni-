@@ -1,4 +1,4 @@
-import { createD1Db, authenticateRequest, authenticateRequestWithDb, jsonResponse, errorResponse, parseJsonBody } from '../_shared.ts';
+import { createD1Db, authenticateRequest, authenticateRequestWithDb, jsonResponse, errorResponse, parseJsonBody, requireAdmin } from '../_shared.ts';
 import { subjects, branches, exams, documents, examSolutions, auditLogs } from '../../../src/db/schema.d1.ts';
 import { eq } from 'drizzle-orm';
 import crypto from 'crypto';
@@ -28,6 +28,17 @@ export const onRequestPost = async (context: any) => {
   try {
     const token = await authenticateRequestWithDb(context.request, context.env);
     const db = await createD1Db(context.env);
+
+    // Authoritative admin state from the profile (not the unverified token claim).
+    // Non-admin uploads are always PRIVATE and may not create new global subjects/branches.
+    let isAdmin = false;
+    try {
+      await requireAdmin(context, token);
+      isAdmin = true;
+    } catch {
+      // Not an admin (or session invalid): restrict to existing subjects/branches + PRIVATE.
+    }
+
     const body = await parseJsonBody<{ title?: string; program?: string; year?: number; subjectName?: string; branchName?: string; examPdfBase64?: string; solutionPdfBase64?: string; visibility?: string }>(context.request, { maxBytes: 40 * 1024 * 1024 });
 
     if (!body.title || !body.program || !body.year || !body.subjectName || !body.examPdfBase64) {
@@ -53,6 +64,13 @@ export const onRequestPost = async (context: any) => {
 
     let subjectId = existingSub?.id;
     if (!subjectId) {
+      if (!isAdmin) {
+        return errorResponse(
+          `Subject "${body.subjectName}" does not exist. Choose an existing subject or ask an administrator to create it.`,
+          403,
+          'SUBJECT_NOT_FOUND'
+        );
+      }
       const subCode = `SUB_${body.subjectName.toUpperCase().replace(/[^A-Z0-9]/g, '_').slice(0, 15)}_${crypto.randomUUID().slice(0, 6)}`;
       const [newSub] = await db
         .insert(subjects)
@@ -76,6 +94,13 @@ export const onRequestPost = async (context: any) => {
       if (existingBranch) {
         branchId = existingBranch.id;
       } else {
+        if (!isAdmin) {
+          return errorResponse(
+            `Branch "${body.branchName}" does not exist. Choose an existing branch or ask an administrator to create it.`,
+            403,
+            'BRANCH_NOT_FOUND'
+          );
+        }
         const brCode = `BR_${body.branchName.toUpperCase().replace(/[^A-Z0-9]/g, '_').slice(0, 15)}_${crypto.randomUUID().slice(0, 6)}`;
         const [newBranch] = await db
           .insert(branches)
@@ -93,7 +118,13 @@ export const onRequestPost = async (context: any) => {
     const cleanTitle = body.title.trim();
     const slugTitle = cleanTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
     const slug = `custom-${slugTitle.slice(0, 40)}-${crypto.randomUUID().slice(0, 8)}`;
-    const pubStatus = body.visibility === 'PUBLIC' ? 'PUBLISHED' : 'PRIVATE';
+    let pubStatus = 'PRIVATE';
+    if (body.visibility === 'PUBLIC') {
+      if (!isAdmin) {
+        return errorResponse('Only administrators can publish exams publicly.', 403, 'ADMIN_REQUIRED');
+      }
+      pubStatus = 'PUBLISHED';
+    }
 
     const [newExam] = await db
       .insert(exams)

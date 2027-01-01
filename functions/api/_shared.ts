@@ -327,6 +327,10 @@ export async function authenticateRequestWithDb(
 
     const displayName = token.name?.trim() || email.split('@')[0] || 'Student';
     try {
+      // NOTE (D1 audit): Cloudflare D1 has no real BEGIN/COMMIT transactions
+      // (drizzle-d1 only exposes db.batch). Both inserts here are independent
+      // (keyed by token.uid), so they could be a db.batch, but the transaction
+      // is kept for atomic profile + student-profile creation on retry.
       await db.transaction(async (tx) => {
         // Insert profile without overwriting an existing account.
         await tx.insert(schema.profiles).values({
